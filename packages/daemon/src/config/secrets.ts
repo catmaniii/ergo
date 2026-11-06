@@ -5,6 +5,8 @@
 // 同时换进内存里的那一份，下一次模型调用就用新的——启动时注入的环境变量还是 LSM 那一份，子进程照旧经 stdin 拿 key。
 // 哪个服务商的 key 在哪个环境变量里，照服务商登记表（model-settings/providers.ts 的 MODEL_PROVIDERS）：DeepSeek 是 DEEPSEEK_API_KEY，
 // 自定义（OpenAI 兼容）服务商是 CUSTOM_MODEL_API_KEY（都按表里的 secretFile 由 LSM 注入，网页上填的写进同一个文件）。
+import fs from "node:fs";
+import path from "node:path";
 import { MODEL_PROVIDERS } from "../model-settings/providers.ts";
 
 /**
@@ -38,4 +40,22 @@ export function modelCredentials(env: Readonly<Record<string, string | undefined
     if (value) credentials[provider.id] = value;
   }
   return credentials;
+}
+
+/**
+ * 不经服务管家起守护进程时（Linux 上的 systemd 入口 systemd-main.ts）要注入的模型 key：服务商登记表里每个服务商的 secretFile
+ * （相对数据目录）读得到、不是空的，就交回它的 keyEnv → 值；环境里已经设了的、文件不在或读不了的不带（和服务管家登记里的 optional 一样）
+ */
+export function keysFromSecretFiles(env: Readonly<Record<string, string | undefined>>, dataDir: string): Record<string, string> {
+  const keys: Record<string, string> = {};
+  for (const provider of MODEL_PROVIDERS) {
+    if (env[provider.keyEnv]?.trim()) continue;
+    try {
+      const key = fs.readFileSync(path.join(dataDir, provider.secretFile), "utf8").trim();
+      if (key) keys[provider.keyEnv] = key;
+    } catch {
+      // 还没填过这个服务商的 key：网页上填了写进同一个文件，下次起动就有
+    }
+  }
+  return keys;
 }
