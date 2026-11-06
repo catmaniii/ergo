@@ -51,7 +51,7 @@ describe("签名探测（读 PE 文件头的签名表）", () => {
 describe("候选的顺序", () => {
   it("配置（写了才有）→ 系统 Chrome → 系统 Edge（454）", () => {
     const env = { programfiles: "C:\\PF", "ProgramFiles(x86)": "C:\\PF86", LOCALAPPDATA: "C:\\Users\\me\\AppData\\Local" };
-    const candidates = browserCandidates({ configured: "D:\\fake\\configured.exe", env });
+    const candidates = browserCandidates({ platform: "win32", configured: "D:\\fake\\configured.exe", env });
     expect(candidates.map((c) => c.path)).toEqual([
       "D:\\fake\\configured.exe",
       path.join("C:\\PF", "Google/Chrome/Application/chrome.exe"),
@@ -63,10 +63,10 @@ describe("候选的顺序", () => {
     expect(candidates[0]!.why).toBe("外部显式指定（二狗的配置 web.browserPath）");
     expect(candidates[1]!.why).toBe("系统 Chrome");
     // 没写配置（写空的一样）：从系统 Chrome 开始
-    expect(browserCandidates({ env }).map((c) => c.path)).toEqual(candidates.slice(1).map((c) => c.path));
-    expect(browserCandidates({ configured: "", env }).map((c) => c.path)).toEqual(candidates.slice(1).map((c) => c.path));
-    expect(systemChromePaths({})).toEqual([]);
-    expect(systemEdgePaths({})).toEqual([]);
+    expect(browserCandidates({ platform: "win32", env }).map((c) => c.path)).toEqual(candidates.slice(1).map((c) => c.path));
+    expect(browserCandidates({ platform: "win32", configured: "", env }).map((c) => c.path)).toEqual(candidates.slice(1).map((c) => c.path));
+    expect(systemChromePaths({}, "win32")).toEqual([]);
+    expect(systemEdgePaths({}, "win32")).toEqual([]);
     expect(candidates.at(-1)!.why).toBe("系统 Edge（没有 Chrome）");
   });
 
@@ -80,12 +80,21 @@ describe("候选的顺序", () => {
     // 变量名大小写都试（Windows 上不分）
     for (const name of ["AGENT_BROWSER_EXECUTABLE_PATH", "agent_browser_executable_path"]) {
       const env = { ProgramFiles: pf, USERPROFILE: home, HOME: home, [name]: fromEnv };
-      expect(browserCandidates({ env }).map((c) => c.path)).toEqual([path.join(pf, "Google/Chrome/Application/chrome.exe"), path.join(pf, "Microsoft/Edge/Application/msedge.exe")]);
+      expect(browserCandidates({ platform: "win32", env }).map((c) => c.path)).toEqual([path.join(pf, "Google/Chrome/Application/chrome.exe"), path.join(pf, "Microsoft/Edge/Application/msedge.exe")]);
       const logs: string[] = [];
-      expect(createBrowserLocator({ env, log: (l) => logs.push(l) }).path()).toBe(chrome);
+      expect(createBrowserLocator({ platform: "win32", env, log: (l) => logs.push(l) }).path()).toBe(chrome);
       expect(logs).toEqual([`浏览器用 ${chrome}：系统 Chrome，已验签`]);
     }
-    expect(createBrowserLocator({ configured: fromEnv, env: { ProgramFiles: pf }, log: () => undefined }).path()).toBe(fromEnv);
+    expect(createBrowserLocator({ platform: "win32", configured: fromEnv, env: { ProgramFiles: pf }, log: () => undefined }).path()).toBe(fromEnv);
+  });
+
+  it("Linux 上系统 Chrome 找发行版的固定位置，不看 Windows 的环境变量，没有 Edge", () => {
+    const paths = systemChromePaths({ ProgramFiles: "C:\\PF" }, "linux").map((c) => c.path);
+    expect(paths).toContain("/usr/bin/chromium");
+    expect(paths).toContain("/usr/bin/google-chrome");
+    expect(paths.every((p) => p.startsWith("/"))).toBe(true);
+    expect(systemEdgePaths({ ProgramFiles: "C:\\PF" }, "linux")).toEqual([]);
+    expect(browserCandidates({ platform: "linux", configured: "/opt/my/chrome", env: {} }).map((c) => c.path)).toEqual(["/opt/my/chrome", ...paths]);
   });
 
   it("没装 Chrome、只有系统 Edge（带签名）：选 Edge", () => {
@@ -95,7 +104,7 @@ describe("候选的顺序", () => {
     const edge = fakeExe(path.join(pf86, "Microsoft", "Edge", "Application", "msedge.exe"), peHeader(true));
     const env = { ProgramFiles: pf, "ProgramFiles(x86)": pf86, LOCALAPPDATA: local };
     const logs: string[] = [];
-    const locator = createBrowserLocator({ env, log: (l) => logs.push(l) });
+    const locator = createBrowserLocator({ platform: "win32", env, log: (l) => logs.push(l) });
     expect(locator.path()).toBe(edge);
     expect(logs[0]).toBe(`浏览器用 ${edge}：系统 Edge（没有 Chrome），已验签`);
     // 三处 Chrome 都不在：跳过的写进日志
@@ -103,9 +112,9 @@ describe("候选的顺序", () => {
     // Edge 只在 Program Files 下的也找得到；Chrome 在的时候 Chrome 排前面
     const pfOnly = makeTempDir("ergo-pf-");
     const edge64 = fakeExe(path.join(pfOnly, "Microsoft", "Edge", "Application", "msedge.exe"), peHeader(true));
-    expect(pickBrowser(browserCandidates({ env: { ProgramFiles: pfOnly } })).path).toBe(edge64);
+    expect(pickBrowser(browserCandidates({ platform: "win32", env: { ProgramFiles: pfOnly } })).path).toBe(edge64);
     const chrome = fakeExe(path.join(pfOnly, "Google", "Chrome", "Application", "chrome.exe"), peHeader(true));
-    expect(pickBrowser(browserCandidates({ env: { ProgramFiles: pfOnly } })).path).toBe(chrome);
+    expect(pickBrowser(browserCandidates({ platform: "win32", env: { ProgramFiles: pfOnly } })).path).toBe(chrome);
   });
 });
 
@@ -141,7 +150,7 @@ describe("守护进程里的探测", () => {
     const home = makeTempDir("ergo-home-");
     const configured = fakeExe(path.join(home, "browser", "chrome.exe"), peHeader(true));
     const logs: string[] = [];
-    const locator = createBrowserLocator({ configured, env: {}, log: (l) => logs.push(l) });
+    const locator = createBrowserLocator({ platform: "win32", configured, env: {}, log: (l) => logs.push(l) });
     expect(locator.path()).toBe(configured);
     fs.rmSync(configured);
     expect(locator.path()).toBe(configured);
@@ -152,7 +161,7 @@ describe("守护进程里的探测", () => {
     const home = makeTempDir("ergo-home-");
     const configured = path.join(home, "browser", "chrome.exe");
     const logs: string[] = [];
-    const locator = createBrowserLocator({ configured, env: {}, log: (l) => logs.push(l) });
+    const locator = createBrowserLocator({ platform: "win32", configured, env: {}, log: (l) => logs.push(l) });
     expect(locator.missingReason()).toMatch(/^找不到浏览器。在数据目录的配置里写 web\.browserPath（Chrome 或 Edge 的可执行文件的绝对路径），或者装上 Chrome 或 Edge，然后重启二狗/);
     expect(locator.missingReason()).toContain(`${configured} —— 文件不存在`);
     expect(locator.path()).toBeUndefined();

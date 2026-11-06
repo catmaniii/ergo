@@ -1,7 +1,7 @@
 // 用哪个浏览器：联网搜索、读网页（playwright-core 驱动，不下载浏览器）用的那一个，选择和探测只在这里有一份。
 // 它是无头的、在后台跑，不往用户的浏览器里开标签页；agent 操作网页用的是 ego 浏览器（web/ego-browser.ts），和这里无关。
 //
-// 选法：候选的顺序（用户在二狗的配置里显式写的 web.browserPath → 系统 Chrome → 系统 Edge）、读 PE 签名表的探测、
+// 选法：候选的顺序（用户在二狗的配置里显式写的 web.browserPath → 系统 Chrome → 系统 Edge；Linux 上找发行版的 Chrome、Chromium）、读 PE 签名表的探测、
 // "先跳过没签名的，一个不剩才按存在兜底"、结果一个进程只探一次（没找到也记住，不设环境变量）。
 // 487 起二狗不再依赖 agent-browser：原来排在配置后面的两项（守护进程环境里的 AGENT_BROWSER_EXECUTABLE_PATH、
 // agent-browser 自带的那份 Chrome）去掉了，环境变量设着也不认，想换浏览器写 web.browserPath。
@@ -25,11 +25,15 @@ function envValue(env: Readonly<Record<string, string | undefined>>, name: strin
   return value === undefined || value.trim() === "" ? undefined : value;
 }
 
+/** Linux 上发行版装 Chrome、Chromium 的常见位置（Debian 的 chromium 包在 /usr/bin/chromium） */
+const LINUX_CHROME_PATHS = ["/usr/bin/google-chrome", "/usr/bin/google-chrome-stable", "/usr/bin/chromium", "/usr/bin/chromium-browser", "/snap/bin/chromium"];
+
 /**
- * 系统装的 Chrome（Program Files、Program Files (x86)、LocalAppData 三处）：用户日常用的那个，配置里没写浏览器时先用它。
- * 不判签名——交给 pickBrowser，好让"跳过了没签名的那个"在日志里说清楚
+ * 系统装的 Chrome（Windows 上是 Program Files、Program Files (x86)、LocalAppData 三处；Linux 上是发行版的固定位置）：
+ * 用户日常用的那个，配置里没写浏览器时先用它。不判签名——交给 pickBrowser，好让"跳过了没签名的那个"在日志里说清楚
  */
-export function systemChromePaths(env: Readonly<Record<string, string | undefined>>): BrowserCandidate[] {
+export function systemChromePaths(env: Readonly<Record<string, string | undefined>>, platform: NodeJS.Platform = process.platform): BrowserCandidate[] {
+  if (platform === "linux") return LINUX_CHROME_PATHS.map((p) => ({ path: p, why: "系统 Chrome" })); // @i18n-ignore log：选浏览器的理由只进日志
   const chrome = "Google/Chrome/Application/chrome.exe";
   return [envValue(env, "ProgramFiles"), envValue(env, "ProgramFiles(x86)"), envValue(env, "LOCALAPPDATA")].flatMap((root) =>
     root ? [{ path: path.join(root, chrome), why: "系统 Chrome" }] : [], // @i18n-ignore log：选浏览器的理由只进日志
@@ -40,7 +44,8 @@ export function systemChromePaths(env: Readonly<Record<string, string | undefine
  * 系统的 Edge（Program Files (x86)、Program Files 两处）：每台 Windows 10 / 11 都带、有签名，没装 Chrome 的电脑上靠它联网，
  * 排在系统 Chrome 后面（454）
  */
-export function systemEdgePaths(env: Readonly<Record<string, string | undefined>>): BrowserCandidate[] {
+export function systemEdgePaths(env: Readonly<Record<string, string | undefined>>, platform: NodeJS.Platform = process.platform): BrowserCandidate[] {
+  if (platform === "linux") return [];
   const edge = "Microsoft/Edge/Application/msedge.exe";
   return [envValue(env, "ProgramFiles(x86)"), envValue(env, "ProgramFiles")].flatMap((root) =>
     root ? [{ path: path.join(root, edge), why: "系统 Edge（没有 Chrome）" }] : [], // @i18n-ignore log：选浏览器的理由只进日志
@@ -48,16 +53,16 @@ export function systemEdgePaths(env: Readonly<Record<string, string | undefined>
 }
 
 /**
- * 全部候选，按优先级排：① 用户在二狗的配置里显式写的 web.browserPath（写了才有）→ ② 系统 Chrome → ③ 系统 Edge。
+ * 全部候选，按优先级排：① 用户在二狗的配置里显式写的 web.browserPath（写了才有）→ ② 系统 Chrome → ③ 系统 Edge（Linux 上没有）。
  * 环境变量只拿来找 Program Files、LocalAppData 在哪，不认指定浏览器的变量（AGENT_BROWSER_EXECUTABLE_PATH 设着也不认，487）
  */
-export function browserCandidates(input: { configured?: string | undefined; env: Readonly<Record<string, string | undefined>> }): BrowserCandidate[] {
+export function browserCandidates(input: { configured?: string | undefined; env: Readonly<Record<string, string | undefined>>; platform?: NodeJS.Platform }): BrowserCandidate[] {
   return [
     // @i18n-ignore-start log：选浏览器的理由只进日志
     ...(input.configured ? [{ path: input.configured, why: "外部显式指定（二狗的配置 web.browserPath）" }] : []),
     // @i18n-ignore-end
-    ...systemChromePaths(input.env),
-    ...systemEdgePaths(input.env),
+    ...systemChromePaths(input.env, input.platform),
+    ...systemEdgePaths(input.env, input.platform),
   ];
 }
 
@@ -161,6 +166,8 @@ export interface BrowserLocator {
 export function createBrowserLocator(input: {
   configured?: string | undefined;
   env: Readonly<Record<string, string | undefined>>;
+  /** 测试用：换掉系统（系统 Chrome、Edge 的位置按它找） */
+  platform?: NodeJS.Platform;
   log: (line: string) => void;
   /** 测试用：换掉签名探测 */
   probe?: (p: string) => SignatureProbe;

@@ -116,7 +116,7 @@ describe("466：ego lite 的进程一律不杀", () => {
   });
 });
 
-describe.runIf(process.platform === "win32")("进程快照和创建时间（Windows）", () => {
+describe.runIf(process.platform === "win32" || process.platform === "linux")("进程快照和创建时间（Windows、Linux）", () => {
   it("快照里有父进程号和可执行文件名；创建时间按毫秒（和 Date.now 同一个钟）；不存在的进程取不到", () => {
     const self = processSnapshot().get(process.pid);
     expect(self?.parent).toBe(process.ppid);

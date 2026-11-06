@@ -206,7 +206,7 @@ import { type ConnectionAddressesService, createConnectionAddresses } from "./pa
 import { createAppPackages } from "./pairing/app-package.ts";
 import { daemonRunning, removePidFile, writePidFile } from "./process/pid-file.ts";
 import { ownersText, portProblem } from "./process/port-owner.ts";
-import { createJobObject, type JobObject } from "./process/job-object.ts";
+import { jobObjectProblem, newJobObject, type JobObject } from "./process/job-object.ts";
 import { recoverAfterRestart, scanBeforeStart } from "./recovery/recovery.ts";
 import {
   createQuickActionService,
@@ -1221,7 +1221,7 @@ export async function startDaemon(options: StartDaemonOptions): Promise<Daemon> 
       browser: () => playwrightDriver({ executablePath: browserPath, missing: () => browserLocator.missingReason() }),
       // project_ops 跟负责人说一句：和秘书转达、网关发消息同一条路（下面 userMessageScopeOf、userMessagePreludeOf）
       relay: { scopeOf: (c, taskId) => sayingScopeOf(c, taskId), preludeOf: (c, key, taskId) => userMessagePreludeOf(c, key, taskId) },
-      newJob: () => (process.platform === "win32" ? createJobObject() : undefined),
+      newJob: newJobObject,
       // 触发底座、事件来源的分发要项目系统的派单器，建在它之后：现转给它们
       scheduledJobs: () => wired("scheduledJobs"),
       checkEventTrigger: (trigger) => wired("eventTriggers").check(trigger),
@@ -1276,7 +1276,7 @@ export async function startDaemon(options: StartDaemonOptions): Promise<Daemon> 
       parentEnv: options.env,
       cwd: defaultMcpCwd(layout.tmp),
       nodePath: process.execPath,
-      newJob: () => (process.platform === "win32" ? createJobObject() : undefined),
+      newJob: newJobObject,
       callTimeoutMs: config.agentLimits.toolCallMs,
       log,
     });
@@ -1789,7 +1789,10 @@ export async function startDaemon(options: StartDaemonOptions): Promise<Daemon> 
     // 挪到接线段之后，和别的内部作业一起 start。
     const streams = createStreamHub({ lastSeq: (channel) => store.lastSeq(channel) });
     teardown.push(() => streams.close());
-    const job = process.platform === "win32" ? createJobObject() : undefined;
+    const jobProblem = jobObjectProblem();
+    // 建不了 Job 时子进程照常起，只是守护进程死了时孙进程可能留下、孤儿回收也停了：起动时说一句
+    if (jobProblem !== undefined) log(`没有 Job 对象：agent 和工具起的进程不能整组清理（${jobProblem}）`);
+    const job = jobProblem === undefined ? newJobObject() : undefined;
     // 活动状态：上次被杀时还在干活、排队的改记休眠（有待处理的审批卡、提问卡的是等你）；之后 agent 管家报的和待处理的卡片合起来，
     // 变了就记一条；干活中在做什么节流后作为临时事件推送
     // 369：提问卡放久了（materials.staleCardDays）不再算在等，待办里也不再算要紧

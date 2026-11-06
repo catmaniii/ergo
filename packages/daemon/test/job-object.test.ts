@@ -5,7 +5,7 @@ import path from "node:path";
 import { describe, expect, it, onTestFinished } from "vitest";
 import { createJobObject } from "../src/process/job-object.ts";
 import { readJsonLines } from "../src/runtime/line-channel.ts";
-import { forceKill, isProcessAlive, waitUntil } from "./helpers/process.ts";
+import { forceKill, hasJobObjects, isProcessAlive, waitUntil } from "./helpers/process.ts";
 import { makeTempDir } from "./helpers/temp-dir.ts";
 
 const daemonHost = path.join(import.meta.dirname, "fixtures", "daemon-host.ts");
@@ -29,7 +29,7 @@ const ALL_IN_JOB_THEN_GONE = {
   survivorsAfterKill: [],
 };
 
-describe.runIf(process.platform === "win32")("Job 对象", () => {
+describe.runIf(hasJobObjects)("Job 对象", () => {
   it("强杀守护进程后，agent 子进程、孙进程和父进程已退出的孤儿曾孙进程都不再存在", async () => {
     expect(await killDaemonScenario({ daemonInOuterJob: false })).toMatchObject(ALL_IN_JOB_THEN_GONE);
   });

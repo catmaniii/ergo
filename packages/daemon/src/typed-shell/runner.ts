@@ -5,7 +5,7 @@
 //   命令行上只有固定的脚本；值经 stdin 按 NUL 分隔送进去，脚本开头（VALUES_PRELUDE）读进 "$@"，脚本里只用 "$@"、"$1"…，
 //   不拼进脚本，也不被 shell 再解释；
 // - 环境由调用方显式给出（buildChildEnv：系统变量白名单，不带守护进程的密钥）；
-// - 每次调用建一个 Job 对象（只在 Windows 上有：KILL_ON_JOB_CLOSE、不允许脱离），先经闸门进程（process/gated-spawn.ts，
+// - 每次调用建一个 Job 对象（Windows 上 KILL_ON_JOB_CLOSE、不允许脱离；Linux 上是 cgroup，见 process/cgroup-job.ts），先经闸门进程（process/gated-spawn.ts，
 //   和 MCP 服务进程共用）放进去再起 Git Bash，所以它起的进程、孙进程都在里面。结束时（跑完、超时、被中止）关掉这个 Job，
 //   还活着的（比如测试起的后台进程）一起结束。不放进 agent 管家的那个 Job：那里按"从活着的 agent 子进程走不到"回收孤儿，
 //   守护进程直接起的进程会被当成孤儿；这个 Job 的句柄只在守护进程手里，守护进程怎么死，里面的进程都跟着结束；

@@ -14,7 +14,10 @@
 //   所以孙进程、以及父进程已退出的孤儿进程，都留在会随守护进程一起被清掉的范围里。
 //
 // Node 没有现成的 API，这里用 koffi（预编译的 FFI，不需要本机编译）直接调 kernel32。
+//
+// Linux 上同一个接口由 cgroup 实现（cgroup-job.ts）；建 Job 一律经 newJobObject()，建不了的系统上是 undefined。
 import koffi from "koffi";
+import { cgroupJobProblem, createCgroupJob } from "./cgroup-job.ts";
 
 export interface JobObject {
   /** 把一个进程放进 Job；它之后起的进程自动在 Job 里 */
@@ -118,8 +121,21 @@ function loadKernel32(): NonNullable<typeof kernel32> {
   return kernel32;
 }
 
-/** 建一个 KILL_ON_JOB_CLOSE、不允许脱离的 Job 对象（只在 Windows 上可用） */
+/** 这台机器上建不了 Job 的原因（不是 Windows、Linux；Linux 上自己的 cgroup 不可写……）；建得了是 undefined */
+export function jobObjectProblem(platform: NodeJS.Platform = process.platform): string | undefined {
+  if (platform === "win32") return undefined;
+  if (platform === "linux") return cgroupJobProblem();
+  return `${platform} 上没有 Job 对象`;
+}
+
+/** 建得了就建一个 Job（Windows 是 Job 对象，Linux 是 cgroup）；建不了是 undefined，子进程照常起、只是不能整组清理 */
+export function newJobObject(): JobObject | undefined {
+  return jobObjectProblem() === undefined ? createJobObject() : undefined;
+}
+
+/** 建一个 KILL_ON_JOB_CLOSE、不允许脱离的 Job 对象（Windows；Linux 上是 cgroup，见 cgroup-job.ts） */
 export function createJobObject(): JobObject {
+  if (process.platform === "linux") return createCgroupJob();
   const { api, extendedLimitSize } = loadKernel32();
   const job = api.CreateJobObjectW(null, null);
   if (!job) throw new Error(`CreateJobObjectW 失败，错误码 ${api.GetLastError()}`);

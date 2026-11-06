@@ -33,7 +33,7 @@ import type { PluginDataRemoval } from "../plugins/removal.ts";
 import type { PluginDefinition } from "../plugins/host.ts";
 import { KERNEL } from "../plugins/kernel.ts";
 import { buildChildEnv } from "../process/child-env.ts";
-import { createJobObject } from "../process/job-object.ts";
+import { newJobObject } from "../process/job-object.ts";
 import { agentVoicePurge, agentVoicesIn, purgedAgentVoice, voiceMaterialSource, voicePurge, voicesIn } from "../voice-records/index.ts";
 import { agentIdOfConversation, ownVoiceOfAgent, voiceOfAgent } from "./agent-voice-ref.ts";
 import { VOICE, type VoiceApi } from "./api.ts";
@@ -160,7 +160,7 @@ export const voicePlugin: PluginDefinition = {
         init: recognizerInit,
         idleMs: recognizerConfig.idleMs,
         timeout: recognizerConfig.timeout,
-        newJob: () => (process.platform === "win32" ? createJobObject() : undefined),
+        newJob: newJobObject,
         stripRules,
         log,
       });
