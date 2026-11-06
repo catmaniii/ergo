@@ -44,7 +44,8 @@ describe("检测", () => {
     expect(createComponentProbes({ config: config({ mode: "spawn", python: "python" }), env: {}, speechProvided: () => "在用它" }).provided("voice-speech")).toBe("在用它");
   });
 
-  test("识别：配置写的 Python 是 stat 不了的链接（WindowsApps 里商店版 Python 的应用执行别名那种）也算有，PATH 上找也一样", () => {
+  // 找的是 python.exe（Windows 的 PATHEXT），商店版 Python 的应用执行别名也只有 Windows 有
+  test.runIf(process.platform === "win32")("识别：配置写的 Python 是 stat 不了的链接（WindowsApps 里商店版 Python 的应用执行别名那种）也算有，PATH 上找也一样", () => {
     const dir = makeTempDir();
     const alias = path.join(dir, "python.exe");
     // 链到不存在的地方：existsSync、stat 都说没有，lstat 看得到是个链接——和应用执行别名一样
@@ -54,7 +55,7 @@ describe("检测", () => {
     expect(createComponentProbes({ config: config({ mode: "spawn", python: "python" }), env: { PATH: dir, PATHEXT: ".exe" }, hasFasterWhisper: () => true }).provided("voice-recognizer")).toBe(`已有自己配的语音识别，在用它（配置里的 Python：${alias}）`);
   });
 
-  test("识别：默认的 python 光在 PATH 上不算，要真的装了 faster-whisper；问一次记住。不然随便有个 Python 就装不了组件", () => {
+  test.runIf(process.platform === "win32")("识别：默认的 python 光在 PATH 上不算，要真的装了 faster-whisper；问一次记住。不然随便有个 Python 就装不了组件", () => {
     const dir = makeTempDir();
     const python = path.join(dir, "python.exe");
     fs.writeFileSync(python, "");

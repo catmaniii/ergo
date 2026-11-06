@@ -43,7 +43,7 @@ const PROJECT: Record<string, string> = {
 /** PATH 上排在最前面的一个假的 pnpm（bash 脚本）：把收到的参数一行一个打出来，不连网 */
 function fakePackageManagerDir(): string {
   const bin = makeTempDir("ergo-fake-pm-");
-  fs.writeFileSync(path.join(bin, "pnpm"), "#!/bin/sh\nfor a in \"$@\"; do printf 'fake-pm-arg:[%s]\\n' \"$a\"; done\n");
+  fs.writeFileSync(path.join(bin, "pnpm"), "#!/bin/sh\nfor a in \"$@\"; do printf 'fake-pm-arg:[%s]\\n' \"$a\"; done\n", { mode: 0o755 });
   return bin;
 }
 

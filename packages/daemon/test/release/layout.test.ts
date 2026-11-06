@@ -130,7 +130,9 @@ describe("安装布局", () => {
     fs.mkdirSync(target);
     createJunction(target, path.join(base, "link"));
     expect(fs.readlinkSync(path.join(base, "link")).replace(/[\\/]+$/, "")).toBe(target);
-    fs.rmdirSync(path.join(base, "link"));
+    // 目录联接在 Windows 上用 rmdir 删，Linux 上是符号链接、用 unlink 删
+    if (process.platform === "win32") fs.rmdirSync(path.join(base, "link"));
+    else fs.unlinkSync(path.join(base, "link"));
   });
 
   it("install.json 读写（不在时是空的）", () => {

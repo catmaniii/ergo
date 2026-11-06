@@ -918,7 +918,8 @@ describe("update / rollback", () => {
   });
 });
 
-describe("uninstall", () => {
+// 卸载是 Windows 安装包的那一套（撤用户 PATH、批处理在后台删安装目录）；Linux 上从源码跑，没有安装包
+describe.runIf(process.platform === "win32")("uninstall", () => {
   it("撤 PATH、删安装目录；数据默认留着，--delete-data 才删；问了说不就不卸", async () => {
     const t = await installedCli({ answers: ["n"] });
     const store = fileUserPathStore(t.ctx.env.ERGO_USER_ENV_FILE!);

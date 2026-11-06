@@ -183,7 +183,8 @@ describe("项目开始的时间", () => {
   });
 });
 
-describe("交给守卫的任务自己的东西", () => {
+// 产出区是虚构的 Windows 路径（D:\ergo-data\outputs），实现按真实路径（realPathOf）认它：只有 Windows 上查得出同样的结果
+describe.runIf(process.platform === "win32")("交给守卫的任务自己的东西", () => {
   const OUTPUTS = "D:\\ergo-data\\outputs";
   function ownWorkOf(t: Task, p: Plan | undefined, events: (store: EventStore, at: (ms: number) => void) => void) {
     const { store, at } = harness();
@@ -236,7 +237,8 @@ describe("交给守卫的任务自己的东西", () => {
   });
 });
 
-describe("交给守卫的项目的东西", () => {
+// 产出区是虚构的 Windows 路径（D:\ergo-data\outputs），实现按真实路径（realPathOf）认它：只有 Windows 上查得出同样的结果
+describe.runIf(process.platform === "win32")("交给守卫的项目的东西", () => {
   const OUTPUTS = "D:\\ergo-data\\outputs";
   const HANDED = T0 + 30 * MIN;
   const OUT = `${OUTPUTS}\\t-1`;
