@@ -13,7 +13,7 @@ import {
   attributedTask,
   comparable,
   isSecretFile,
-  isWindowsAbsolutePath,
+  isAbsoluteGuardPath,
   normalizeArgs,
   redactSecretShapes,
   redactSecretValues,
@@ -116,7 +116,7 @@ function secretFilesRead(input: GuardInput, judgement: GuardJudgement): { file: 
       if (rule.kind !== "path" || rule.access === "write" || rule.access === "delete") continue;
       const value = args[name];
       for (const p of Array.isArray(value) ? value : [value]) {
-        if (typeof p !== "string" || !isWindowsAbsolutePath(p) || out.has(comparable(p))) continue;
+        if (typeof p !== "string" || !isAbsoluteGuardPath(p) || out.has(comparable(p))) continue;
         const real = Object.entries(input.facts.files ?? {}).find(([key]) => comparable(key) === comparable(p))?.[1].realPath;
         if (isSecretFile(p)) out.set(comparable(p), { file: p, named: p });
         else if (real !== undefined && isSecretFile(real)) out.set(comparable(p), { file: p, named: real });

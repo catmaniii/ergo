@@ -3,13 +3,12 @@
 // - 名字不能是空的；规则至少要有一个条件；
 // - 工具名不查登记：可以为还没登记的工具（比如以后接上的 MCP 工具）建类别，登记了才会命中（界面上提示）；
 //   规则里的工具后来没了，也不妨碍只改处置；
-// - 路径要写完整的 Windows 路径（盘符或网络路径；Git Bash 的盘符写法 /d/x 换成 D:\x），统一成反斜杠、去掉末尾的分隔符：
-//   守卫按"在这个目录之内"比，相对路径没有意义；
+// - 路径要写完整的绝对路径（Windows 上是盘符或网络路径，Git Bash 的盘符写法 /d/x 换成 D:\x，统一成反斜杠；Linux 上是 / 开头的），
+//   去掉末尾的分隔符：守卫按"在这个目录之内"比，相对路径没有意义；
 // - 列表去掉首尾空白、空的和重复的。
-// 守卫自己匹配时不分大小写、不分斜杠方向（guard/paths.ts、judge.ts 的 matchCustomCategory）。
-import { win32 } from "node:path";
+// 守卫自己匹配时 Windows 上不分大小写、不分斜杠方向（guard/paths.ts、judge.ts 的 matchCustomCategory）。
 import { t, type WatchCategoryMatch } from "@ergo/protocol";
-import { fromShellDrivePath, isWindowsAbsolutePath } from "../guard/index.ts";
+import { fromShellDrivePath, guardPath, guardPathFlavor, isAbsoluteGuardPath } from "../guard/index.ts";
 
 export interface CheckedCategory {
   title: string;
@@ -35,12 +34,13 @@ export function normalizeCategoryMatch(category: { title: string; match: WatchCa
   if (paths.length > 0) {
     out.paths = paths.map((raw) => {
       const p = fromShellDrivePath(raw) ?? raw;
-      if (!isWindowsAbsolutePath(p)) {
+      if (!isAbsoluteGuardPath(p)) {
         problems.push(t("watchCategories.match.notAbsolute", { path: raw }));
         return raw;
       }
-      const n = win32.normalize(p);
-      return n.length > 3 && /[\\/]$/.test(n) ? n.slice(0, -1) : n;
+      const n = guardPath().normalize(p);
+      // 根（Windows 的 D:\、Linux 的 /）留着末尾的分隔符
+      return n.length > (guardPathFlavor() === "win32" ? 3 : 1) && /[\\/]$/.test(n) ? n.slice(0, -1) : n;
     });
   }
   const recipients = list(match.recipients);

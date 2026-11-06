@@ -9,6 +9,9 @@ import { BUILTIN_TOOL_REGISTRY, type GuardAgent, type JudgedCall, judgeToolCall 
 import { authorizedFolderRoots, gatherFacts, gatherFileFacts } from "../../src/guard-runtime/facts.ts";
 import { isAutoVersioned } from "../../src/projects/records.ts";
 import { makeTempDir } from "../helpers/temp-dir.ts";
+import { judgeHostPaths } from "../helpers/host-guard-paths.ts";
+
+judgeHostPaths();
 
 const real = (p: string) => fs.realpathSync.native(p);
 
@@ -236,11 +239,11 @@ describe("授权的文件夹（真的目录联接）", () => {
     ownPorts: [],
   });
 
-  it("判定用的名单：写的和真实路径都在，不分大小写去重", () => {
+  it("判定用的名单：写的和真实路径都在，Windows 上不分大小写去重（Linux 上大小写不同是两个目录）", () => {
     const { photos, outside } = folders();
     const link = path.join(photos, "link");
     expect(authorizedFolderRoots([link])).toEqual([link, outside]);
-    expect(authorizedFolderRoots([photos, photos.toUpperCase()])).toEqual([photos]);
+    expect(authorizedFolderRoots([photos, photos.toUpperCase()])).toEqual(process.platform === "win32" ? [photos] : [photos, photos.toUpperCase()]);
     expect(authorizedFolderRoots([])).toEqual([]);
   });
 

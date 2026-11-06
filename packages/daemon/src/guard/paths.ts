@@ -1,6 +1,10 @@
 // 路径：把 agent 写的路径解析成绝对路径，判断落在哪一区。纯字符串运算，不碰文件系统。
 //
-// - 二狗只跑在 Windows 上、bash 只认 Git Bash，所以一律按 Windows 语义（path.win32），在哪个系统上跑测试结果都一样；
+// 按哪种写法算（guardPathFlavor）：默认是 Windows 语义（path.win32，bash 只认 Git Bash）；Linux 上由宿主进程起动时设成 POSIX 语义
+// （path.posix，分大小写，/tmp、/mnt/d 就是那个目录；guard-runtime 的 useHostGuardPaths）。判定核心自己不看是什么系统（不读环境），
+// 宿主漏设时按 Windows 语义判：Linux 的绝对路径都算"项目外的未知位置"，往保守的方向错。
+// 下面说的是 Windows 语义；POSIX 语义只去掉其中 Windows 特有的那几条：
+//
 // - 解析方式和 pi 的文件工具一致（pi 1.0.4 utils/paths.js）：去掉开头的 `@`、Unicode 空格换成普通空格、
 //   Git Bash / MSYS / Cygwin / WSL 的盘符路径（`/d/x`、`/mnt/d/x`、`/cygdrive/d/x`）换成 `D:\x`、展开 `~`、`file://`，
 //   再相对 agent 的工作目录解析；
@@ -11,9 +15,36 @@
 //
 // 判定函数自己不展开符号链接、目录联接和 8.3 短名：调用方可以在环境事实里给出真实路径，判定时一并检查。
 import { t } from "@ergo/protocol";
-import { win32 } from "node:path";
+import { posix, win32 } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { GuardAgent } from "./types.ts";
+
+/** 守卫按哪种写法算路径：win32（Windows 语义，不分大小写）或 posix（Linux，分大小写） */
+export type GuardPathFlavor = "win32" | "posix";
+
+let flavor: GuardPathFlavor = "win32";
+
+/** 现在按哪种写法算 */
+export function guardPathFlavor(): GuardPathFlavor {
+  return flavor;
+}
+
+/** 换一种写法（宿主进程起动时按所在的系统设一次；测试里 Linux 专用的用例也用它）；交回原来的 */
+export function setGuardPathFlavor(next: GuardPathFlavor): GuardPathFlavor {
+  const before = flavor;
+  flavor = next;
+  return before;
+}
+
+/** 守卫用的路径运算（join、relative、basename……），跟着 guardPathFlavor */
+export function guardPath(): typeof win32 {
+  return flavor === "win32" ? win32 : posix;
+}
+
+/** 分隔符：Windows 语义是 `\`，POSIX 语义是 `/` */
+export function guardSep(): string {
+  return flavor === "win32" ? "\\" : "/";
+}
 
 const UNICODE_SPACES = /[\u00A0\u2000-\u200A\u202F\u205F\u3000]/g;
 /** Git Bash / MSYS / Cygwin / WSL 的盘符写法的开头（`/d`、`/mnt/d`、`/cygdrive/d`），盘符是第一个分组 */
@@ -76,6 +107,7 @@ export function isUnresolvedPath(raw: string): boolean {
 /** 相对路径（要靠工作目录才能解析） */
 export function isRelativePath(raw: string): boolean {
   const p = raw.replace(UNICODE_SPACES, " ").replace(/^@/, "");
+  if (flavor === "posix") return !(p.startsWith("/") || p.startsWith("~") || /^file:/i.test(p) || isUnresolvedPath(p));
   return !(/^[a-z]:/i.test(p) || p.startsWith("/") || p.startsWith("\\") || p.startsWith("~") || /^file:/i.test(p) || isUnresolvedPath(p));
 }
 
@@ -84,6 +116,8 @@ export function isRelativePath(raw: string): boolean {
  * 不是这种写法（或者里面已经有反斜杠）返回 undefined
  */
 export function fromShellDrivePath(p: string): string | undefined {
+  // Linux 上 /d/x、/mnt/d/x 就是那个目录，不是盘符写法
+  if (flavor === "posix") return undefined;
   const drive = SHELL_DRIVE.exec(p);
   if (!drive || p.includes("\\")) return undefined;
   return `${drive[1]!.toUpperCase()}:\\${(drive[2] ?? "").replaceAll("/", "\\")}`;
@@ -94,8 +128,50 @@ export function isWindowsAbsolutePath(p: string): boolean {
   return WINDOWS_ABSOLUTE.test(p);
 }
 
-/** 把 agent 写的路径解析成绝对路径（Windows 语义） */
+/**
+ * 规范化之后的绝对路径（按 guardPathFlavor）：Windows 语义是盘符或网络路径开头的，POSIX 语义是 `/` 开头的；
+ * `/dev/null` 这类伪设备不算
+ */
+export function isAbsoluteGuardPath(p: string): boolean {
+  if (flavor === "win32") return WINDOWS_ABSOLUTE.test(p);
+  return p.startsWith("/") && !PSEUDO_DEVICES.test(p);
+}
+
+/** 把 agent 写的路径解析成绝对路径（按 guardPathFlavor） */
 export function resolveAgentPath(raw: string, env: ShellEnv): ResolvedPath {
+  return flavor === "win32" ? resolveWindowsPath(raw, env) : resolvePosixPath(raw, env);
+}
+
+/**
+ * POSIX 语义：去掉开头的 `@`、Unicode 空格换成普通空格、展开 `~`、`file://`，再相对工作目录解析。
+ * 没有盘符、Git Bash 挂载点这些：`/` 开头的就是那个绝对路径（`/tmp`、`/mnt/d` 也是），反斜杠是文件名里的普通字符
+ */
+function resolvePosixPath(raw: string, env: ShellEnv): ResolvedPath {
+  const { cwd, homeDir } = env;
+  if (isUnresolvedPath(raw)) return { kind: "unknown", raw: raw.slice(UNRESOLVED_PREFIX.length, -1), why: t("guard.paths.variable") };
+  if (isUnresolvedPath(cwd) && isRelativePath(raw)) return { kind: "unknown", raw, why: t("guard.paths.cdUnknown") };
+  let p = raw.replace(UNICODE_SPACES, " ");
+  if (p.startsWith("@")) p = p.slice(1);
+  if (PSEUDO_DEVICES.test(p)) return { kind: "device", raw };
+  if (/^file:\/\//i.test(p)) {
+    try {
+      p = fileURLToPath(p, { windows: false });
+    } catch {
+      return { kind: "unknown", raw, why: t("guard.paths.fileUrl") };
+    }
+  }
+  const homeRelative = p === "~" || p.startsWith("~/");
+  if (homeRelative && isUnresolvedPath(homeDir)) return { kind: "unknown", raw, why: t("guard.paths.homeUnknown") };
+  if (p === "~") p = homeDir;
+  else if (homeRelative) p = posix.join(homeDir, p.slice(2));
+  else if (p.startsWith("~")) return { kind: "unknown", raw, why: t("guard.paths.otherHome") };
+  // 工作目录不是绝对路径（事后从参数里认路径、不知道调用时在哪）：相对路径没法确定
+  if (!p.startsWith("/") && !cwd.startsWith("/")) return { kind: "unknown", raw, why: t("guard.paths.cdUnknown") };
+  return { kind: "absolute", path: posix.resolve(cwd, p) };
+}
+
+/** Windows 语义 */
+function resolveWindowsPath(raw: string, env: ShellEnv): ResolvedPath {
   const { cwd, homeDir } = env;
   if (isUnresolvedPath(raw)) return { kind: "unknown", raw: raw.slice(UNRESOLVED_PREFIX.length, -1), why: t("guard.paths.variable") };
   if (isUnresolvedPath(cwd) && isRelativePath(raw)) return { kind: "unknown", raw, why: t("guard.paths.cdUnknown") };
@@ -127,8 +203,12 @@ export function resolveAgentPath(raw: string, env: ShellEnv): ResolvedPath {
   return { kind: "absolute", path: win32.resolve(cwd, p) };
 }
 
-/** 规范化成可比较的形式：Windows 语义、去掉末尾分隔符、小写 */
+/** 规范化成可比较的形式：Windows 语义去掉末尾分隔符、小写；POSIX 语义去掉末尾的 `/`（根除外），分大小写 */
 export function comparable(p: string): string {
+  if (flavor === "posix") {
+    const n = posix.normalize(p);
+    return n.length > 1 && n.endsWith("/") ? n.slice(0, -1) : n;
+  }
   let n = win32.normalize(p);
   if (n.length > 3 && (n.endsWith("\\") || n.endsWith("/"))) n = n.slice(0, -1);
   return n.toLowerCase();
@@ -139,7 +219,8 @@ export function isWithin(target: string, dir: string): boolean {
   const target2 = comparable(target);
   const d = comparable(dir);
   if (target2 === d) return true;
-  return target2.startsWith(d.endsWith("\\") ? d : `${d}\\`);
+  const sep = guardSep();
+  return target2.startsWith(d.endsWith(sep) ? d : `${d}${sep}`);
 }
 
 export function isWithinAny(target: string, dirs: readonly string[]): boolean {
@@ -152,6 +233,7 @@ export function isWithinAny(target: string, dirs: readonly string[]): boolean {
  * （包括带类型的 bash 工具的提交、状态）执行任意命令，所以写入按"越出项目目录"判
  */
 export function isGitControlPath(p: string): boolean {
+  if (flavor === "posix") return /\/\.git(?:\/(?:worktrees|modules)\/[^/]+)*\/(?:config(?:\.worktree)?|hooks(?:\/.*)?)$/.test(posix.normalize(p));
   return /\\\.git(?:\\(?:worktrees|modules)\\[^\\]+)*\\(?:config(?:\.worktree)?|hooks(?:\\.*)?)$/i.test(win32.normalize(p));
 }
 
@@ -159,14 +241,20 @@ export function isGitControlPath(p: string): boolean {
 const PATH_END = String.raw`[^\s'"\x60<>|,;()\[\]{}]*`;
 const WINDOWS_PATH_IN_TEXT = new RegExp(String.raw`(?<![\w])[a-z]:[\\/]${PATH_END}`, "gi");
 const SHELL_PATH_IN_TEXT = new RegExp(String.raw`(?<![\w.:\\/~-])${SHELL_DRIVE_PREFIX}\/${PATH_END}`, "gi");
+/** POSIX 的绝对路径：`/` 开头、后面至少一段（前面不是字母数字、`.`、`:`、`/`、`~`、`-`、`$`：网址、相对路径、变量拼的不算） */
+const POSIX_PATH_IN_TEXT = new RegExp(String.raw`(?<![\w.:\\/~$-])\/[^\s'"\x60<>|,;()\[\]{}/]${PATH_END}`, "g");
 
 /**
  * 一段文字（内联脚本、脚本文件的内容）里写着的绝对路径，解析成 Windows 路径（尽力而为：只认写死的盘符路径和 Git Bash 的盘符写法，
  * 字符串里转义过的反斜杠 `\\` 也认；拼出来的、用变量的认不出）。守卫据此判断脚本会不会碰受保护区域
  */
 export function absolutePathsIn(text: string): string[] {
-  const unescaped = text.replaceAll("\\\\", "\\");
   const found = new Set<string>();
+  if (flavor === "posix") {
+    for (const m of text.matchAll(POSIX_PATH_IN_TEXT)) if (!PSEUDO_DEVICES.test(m[0])) found.add(posix.normalize(m[0]));
+    return [...found];
+  }
+  const unescaped = text.replaceAll("\\\\", "\\");
   for (const m of unescaped.matchAll(WINDOWS_PATH_IN_TEXT)) found.add(win32.normalize(m[0]));
   // 文字里的 Git Bash 写法后面可能混着反斜杠（`/d/app\\x`）：统一成正斜杠再换
   for (const m of unescaped.matchAll(SHELL_PATH_IN_TEXT)) found.add(win32.normalize(fromShellDrivePath(m[0].replaceAll("\\", "/"))!));
@@ -183,14 +271,15 @@ export const PROJECT_HISTORY_DIR = ".history";
 export function projectHistoryOf(target: string, projectsDir: string): string | undefined {
   if (!isWithin(target, projectsDir)) return undefined;
   const base = comparable(projectsDir);
-  const rest = win32.normalize(target).slice(base.length).split(/[\\/]/).filter((s) => s !== "");
-  if (rest.length < 2 || rest[1]!.toLowerCase() !== PROJECT_HISTORY_DIR) return undefined;
-  return historyDirOf(win32.join(projectsDir, rest[0]!));
+  const rest = guardPath().normalize(target).slice(base.length).split(/[\\/]/).filter((s) => s !== "");
+  const second = flavor === "win32" ? rest[1]?.toLowerCase() : rest[1];
+  if (rest.length < 2 || second !== PROJECT_HISTORY_DIR) return undefined;
+  return historyDirOf(guardPath().join(projectsDir, rest[0]!));
 }
 
 /** 一个项目档案（<项目区>\<项目>）的历史区 */
 export function historyDirOf(recordsRoot: string): string {
-  return win32.join(recordsRoot, PROJECT_HISTORY_DIR);
+  return guardPath().join(recordsRoot, PROJECT_HISTORY_DIR);
 }
 
 /** agent 能碰的范围：负责人和子 agent 是项目档案和工作目录，秘书是草稿区 */

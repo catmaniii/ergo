@@ -11,9 +11,12 @@ import { createTypedShell, type TypedShellOptions, typedShellTools } from "../..
 import { realPathOf } from "../../src/util/real-path.ts";
 import { GIT_BASH_SHELL, hasGitBash } from "../helpers/git-bash.ts";
 import { bareRemote, git, initRepo, put } from "../helpers/git-repo.ts";
-import { isProcessAlive, waitUntil } from "../helpers/process.ts";
+import { hasJobObjects, isProcessAlive, waitUntil } from "../helpers/process.ts";
 import { makeTempDir } from "../helpers/temp-dir.ts";
 import { tempUserProfileEnv, withEnv } from "../helpers/user-profile.ts";
+import { judgeHostPaths } from "../helpers/host-guard-paths.ts";
+
+judgeHostPaths();
 
 /** 工具交回模型的结果：第一行一句话，第二行结构化的 JSON，后面可能跟着差异或输出原文 */
 function parsed(out: HostToolOutput): { headline: string; data: Record<string, unknown>; body: string } {
@@ -381,7 +384,7 @@ const PID_FILES = ["grandchild.pid", "orphan.pid"];
 const pidsIn = (dir: string) => PID_FILES.map((f) => Number(fs.readFileSync(path.join(dir, f), "utf8")));
 const pidsWritten = (dir: string) => PID_FILES.every((f) => fs.existsSync(path.join(dir, f)) && fs.readFileSync(path.join(dir, f), "utf8") !== "");
 
-describe.runIf(process.platform === "win32" && hasGitBash)("超时、被中止：工具起的进程（含孙进程、孤儿）都在这次调用的 Job 里，一起结束", () => {
+describe.runIf(hasJobObjects && hasGitBash)("超时、被中止：工具起的进程（含孙进程、孤儿）都在这次调用的 Job 里，一起结束", () => {
   const GRANDCHILD = path.join(import.meta.dirname, "../fixtures/grandchild.mjs");
 
   /** test 脚本起一个一直挂着的孙进程，它再留下一个父进程已经退出的孤儿 */
@@ -460,7 +463,7 @@ describe.skipIf(!hasGitBash)("在工作目录里装依赖", () => {
 /** PATH 上排在最前面的一个假的 pnpm（bash 脚本）：把收到的参数一行一个打出来，不连网 */
 function fakePackageManagerEnv(): Record<string, string | undefined> {
   const bin = makeTempDir("ergo-fake-pm-");
-  fs.writeFileSync(path.join(bin, "pnpm"), "#!/bin/sh\nfor a in \"$@\"; do printf 'fake-pm-arg:[%s]\\n' \"$a\"; done\n");
+  fs.writeFileSync(path.join(bin, "pnpm"), "#!/bin/sh\nfor a in \"$@\"; do printf 'fake-pm-arg:[%s]\\n' \"$a\"; done\n", { mode: 0o755 });
   return withEnv(process.env, tempUserProfileEnv(makeTempDir("ergo-home-")), { PATH: `${bin}${path.delimiter}${process.env.PATH ?? ""}` });
 }
 const fakeArgs = (body: string) => [...body.matchAll(/^fake-pm-arg:\[(.*)\]$/gm)].map((m) => m[1]);

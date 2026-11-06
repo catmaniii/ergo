@@ -461,8 +461,8 @@ const projectEvent = (project: Project, change: ProjectChange, from: ProjectStat
 const maintainerNote = (project: Project, text: string, key: string): NewEvent =>
   buildMessage({ conversation: maintainerChannel(project.maintainerId), speaker: "system", parts: [{ type: "text", text }] }, { projectId: project.id, idempotencyKey: key }).event;
 
-/** Windows 的绝对路径（盘符或 UNC 开头） */
-const isWindowsAbsolute = (p: string) => /^[a-z]:[\\/]/i.test(p) || p.startsWith("\\\\");
+/** 完整的绝对路径：Windows 上盘符或 UNC 开头的，Linux 上 / 开头的 */
+const isFullPath = (p: string) => (process.platform === "win32" ? /^[a-z]:[\\/]/i.test(p) || p.startsWith("\\\\") : p.startsWith("/"));
 
 export function createProjectService(options: ProjectServiceOptions): ProjectService {
   const { store, cards, inbox, tasks, now, log } = options;
@@ -915,7 +915,7 @@ export function createProjectService(options: ProjectServiceOptions): ProjectSer
   const checkedExternalPath = (raw: string | undefined): string => {
     const value = raw?.trim() ?? "";
     if (!value) throw new RequestRejected("bad_params", t("projects.errors.externalPathMissing"));
-    if (!isWindowsAbsolute(value)) throw new RequestRejected("bad_params", t("projects.errors.externalPathNotAbsolute", { value }));
+    if (!isFullPath(value)) throw new RequestRejected("bad_params", t("projects.errors.externalPathNotAbsolute", { value }));
     const resolved = path.resolve(value);
     const candidates = [resolved, realPathOf(resolved) ?? resolved];
     for (const [what, dir] of [

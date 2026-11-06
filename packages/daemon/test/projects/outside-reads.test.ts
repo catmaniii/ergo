@@ -18,6 +18,9 @@ import { expandWildcards, outsideReadsOf, pathsOfCall } from "../../src/projects
 import { projectRecordsPaths } from "../../src/projects/records.ts";
 import { realPathOf } from "../../src/util/real-path.ts";
 import { makeTempDir } from "../helpers/temp-dir.ts";
+import { judgeHostPaths } from "../helpers/host-guard-paths.ts";
+
+judgeHostPaths();
 
 const project = (id: string, name: string): Project => ({
   id,
@@ -197,7 +200,10 @@ test("通配符展开：* ? [...] 按现有的文件展开（不分大小写）�
   fs.writeFileSync(path.join(scratch, "a[1].txt"), "名字里有方括号");
   // p-10 里没有 spec.md：和 bash 一样只展开成现有的
   expect(expandWildcards(path.join(projectsDir, "*", "spec.md")).toSorted()).toEqual([path.join(a.root, "spec.md"), path.join(b.root, "spec.md")].toSorted());
-  expect(expandWildcards(path.join(projectsDir, "P-?", "spec.md")).toSorted()).toEqual([path.join(a.root, "spec.md"), path.join(b.root, "spec.md")].toSorted());
+  // Windows 上不分大小写；Linux 上 P-? 对不上 p-1、p-2，退回通配符之前的那段目录
+  expect(expandWildcards(path.join(projectsDir, "P-?", "spec.md")).toSorted()).toEqual(
+    process.platform === "win32" ? [path.join(a.root, "spec.md"), path.join(b.root, "spec.md")].toSorted() : [projectsDir],
+  );
   expect(expandWildcards(path.join(projectsDir, "p-[!1]", "spec.md"))).toEqual([path.join(b.root, "spec.md")]);
   expect(expandWildcards(path.join(scratch, "a[1].txt"))).toEqual([path.join(scratch, "a[1].txt")]);
   expect(expandWildcards(path.join(projectsDir, "p-9*"))).toEqual([projectsDir]);

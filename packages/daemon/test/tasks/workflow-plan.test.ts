@@ -11,6 +11,9 @@ import { gatherFacts } from "../../src/guard-runtime/facts.ts";
 import { toGuardPlan } from "../../src/tasks/plan.ts";
 import { reviewWorkflowDraft } from "../../src/tasks/workflow-plan.ts";
 import { makeTempDir } from "../helpers/temp-dir.ts";
+import { judgeHostPaths } from "../helpers/host-guard-paths.ts";
+
+judgeHostPaths();
 
 const real = (p: string) => fs.realpathSync.native(p);
 
@@ -75,7 +78,9 @@ describe("流程的计划按真实路径推授权项、标出真实路径在工�
     expect(judgeCommit().withinGrant).toBe(true);
 
     // 联接改指别处：真实路径对不上，照常问用户
-    fs.rmdirSync(sub);
+    // 目录联接在 Windows 上用 rmdir 删，Linux 上是符号链接、用 unlink 删
+    if (process.platform === "win32") fs.rmdirSync(sub);
+    else fs.unlinkSync(sub);
     fs.symlinkSync(other, sub, "junction");
     const moved = judgeCommit();
     expect(moved.withinGrant).toBe(false);

@@ -2186,6 +2186,12 @@ const PROGRAMS: Readonly<Record<string, Handler>> = {
   // 计划任务、服务、开机项、防火墙这类系统设置（能让命令以后自己跑起来）
   schtasks: accountCommand, sc: scCommand, crontab: accountCommand, at: accountCommand, launchctl: accountCommand,
   systemctl: accountCommand, service: accountCommand, bcdedit: accountCommand, netsh: accountCommand, wmic,
+  // Linux 上的：systemd-run 起的进程在 systemd 自己的单元里，不在二狗的 Job（cgroup）里、二狗停了它还在，和计划任务一样；
+  // loginctl enable-linger 让用户服务没登录也跑；防火墙、内核参数、挂载、文件属性和能力、开机脚本、sudo 的设置
+  "systemd-run": accountCommand, loginctl: accountCommand, "update-rc.d": accountCommand, chkconfig: accountCommand,
+  iptables: accountCommand, ip6tables: accountCommand, nft: accountCommand, ufw: accountCommand, "firewall-cmd": accountCommand,
+  sysctl: accountCommand, mount: accountCommand, umount: accountCommand, chattr: accountCommand, setcap: accountCommand,
+  modprobe: accountCommand, insmod: accountCommand, rmmod: accountCommand, visudo: accountCommand,
   msiexec,
   // 杀进程（419）
   taskkill, tskill, pskill: tskill, kill, pkill, killall, "stop-process": stopProcess, spps: stopProcess,

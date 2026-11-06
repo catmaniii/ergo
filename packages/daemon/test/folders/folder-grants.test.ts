@@ -13,6 +13,9 @@ import { RequestRejected } from "../../src/errors.ts";
 import { createFolderGrantExpiryNotices } from "../../src/folders/folder-grant-expiry.ts";
 import { folderGrantsView, openFolderGrants } from "../../src/folders/folder-grants.ts";
 import { makeTempDir } from "../helpers/temp-dir.ts";
+import { judgeHostPaths } from "../helpers/host-guard-paths.ts";
+
+judgeHostPaths();
 
 const DAY = 24 * 60 * 60 * 1000;
 const NOW = Date.UTC(2026, 10, 3, 4, 0, 0);
@@ -51,7 +54,8 @@ describe("登记", () => {
   it("存真实路径、操作按读写删排好、到期时间写成协议时间", () => {
     const { notes, grants } = setup();
     const at = nowIso(new Date(NOW + 7 * DAY));
-    const g = grants.add({ agentId: "pm-1", path: `${notes}\\`, modes: ["delete", "read"], expiresAt: at, note: " 导入账单 ", addedBy: "user" });
+    // 末尾带分隔符的照样认（Windows 上是反斜杠）
+    const g = grants.add({ agentId: "pm-1", path: `${notes}${path.sep}`, modes: ["delete", "read"], expiresAt: at, note: " 导入账单 ", addedBy: "user" });
     expect(g).toMatchObject({ agentId: "pm-1", path: fs.realpathSync.native(notes), modes: ["read", "delete"], note: "导入账单", addedBy: "user" });
     expect(Date.parse(g.expiresAt!)).toBe(NOW + 7 * DAY);
     expect(grants.forAgent("pm-1")).toEqual([{ grantId: g.id, dir: fs.realpathSync.native(notes), modes: ["read", "delete"], expiresAt: NOW + 7 * DAY }]);
@@ -82,7 +86,8 @@ describe("登记", () => {
   it("同一个 agent 同一个目录再加：换掉（编号不变）；别的 agent 的另算", () => {
     const { notes, grants } = setup();
     const first = grants.add({ agentId: "pm-1", path: notes, modes: ["read"], addedBy: "user" });
-    const second = grants.add({ agentId: "pm-1", path: notes.toUpperCase(), modes: ["write"], note: "改成只写", addedBy: "user" });
+    // Windows 上换个大小写也是同一个目录（Linux 上大小写不同是另一个目录）
+    const second = grants.add({ agentId: "pm-1", path: process.platform === "win32" ? notes.toUpperCase() : notes, modes: ["write"], note: "改成只写", addedBy: "user" });
     grants.add({ agentId: "tm-1", path: notes, modes: ["read"], addedBy: "user" });
     expect(second.id).toBe(first.id);
     expect(grants.list().map((g) => [g.agentId, g.modes, g.note])).toEqual([

@@ -122,7 +122,7 @@ import { createHttpApi, type FolderGrantsApi } from "./gateway/http-api.ts";
 import { createLanguageService, createLocales, type LanguageService, type Locales, withLanguageLine } from "./i18n/index.ts";
 import { createAgentSettings } from "./agent-settings/index.ts";
 import { openAgentRoles, type AgentRoles } from "./agent-roles/index.ts";
-import { BUILTIN_TOOL_REGISTRY, type GuardPlaces, protectedAreasOf, type ToolRegistry } from "./guard/index.ts";
+import { BUILTIN_TOOL_REGISTRY, type GuardPlaces, protectedAreasOf, setGuardPathFlavor, type ToolRegistry } from "./guard/index.ts";
 import { createToolCallDetailRetention, type ToolCallDetailRetention } from "./guard-runtime/detail-retention.ts";
 import { effectLogView, effectRecordPurge } from "./guard-runtime/effect-log.ts";
 import { executionPurges, executionsView, interruptedToolResults } from "./guard-runtime/executions.ts";
@@ -735,6 +735,8 @@ export interface Daemon {
 
 export async function startDaemon(options: StartDaemonOptions): Promise<Daemon> {
   const log = options.log ?? ((line: string) => process.stderr.write(`${line}\n`));
+  // 守卫按这台机器的路径写法判（判定核心不看系统，由宿主告诉它；只有守护进程跑守卫，子进程把调用交回这里判）
+  setGuardPathFlavor(process.platform === "win32" ? "win32" : "posix");
   let config = loadConfig({ env: options.env, homeDir: options.homeDir });
   const layout = dataDirLayout(config.dataDir);
   const localPort = options.localPort ?? config.ports.local;

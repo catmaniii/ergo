@@ -19,12 +19,12 @@
 // 说明和依据的话走 t()，按判定时的语言写：守护进程判给 agent 的那一次在中文下判（model-language.ts 的 inModelLanguage），
 // 审批卡、"交给我做"这些给用户看的在用户的语言下照同样的输入再判一遍（判定是纯函数，结论一样）。
 import { type FolderGrantMode, t } from "@ergo/protocol";
-import { win32 } from "node:path";
 import { DISPOSITION_INFO, executes, strictest, type Disposition } from "./disposition.ts";
 import { findCoveringGrant, planConcernsCategory } from "./grants.ts";
 import {
   absolutePathsIn,
   agentShellEnv,
+  guardPath,
   agentScope,
   comparable,
   isGitControlPath,
@@ -794,8 +794,8 @@ function neverGranted(ctx: JudgeContext, path: string): boolean {
 function secretLikeIn(paths: readonly string[], grants: readonly GuardFolderGrant[]): boolean {
   return paths.some((path) => {
     if (isSecretFile(path.replace(/[. ]+$/, ""))) return true;
-    if (grants.length === 0) return isSecretLikeFile(win32.basename(path));
-    return grants.some((g) => isWithin(path, g.dir) && isSecretLikeFile(win32.relative(g.dir, path)));
+    if (grants.length === 0) return isSecretLikeFile(guardPath().basename(path));
+    return grants.some((g) => isWithin(path, g.dir) && isSecretLikeFile(guardPath().relative(g.dir, path)));
   });
 }
 
