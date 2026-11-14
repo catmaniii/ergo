@@ -29,7 +29,8 @@ const ALL_IN_JOB_THEN_GONE = {
   survivorsAfterKill: [],
 };
 
-describe.runIf(hasJobObjects)("Job 对象", () => {
+// 一条用例要在子进程里起一个守护进程、再拉起 agent、bash 和孙进程：慢机器上（树莓派满载时）超过默认的 30 秒，超时放宽
+describe.runIf(hasJobObjects)("Job 对象", { timeout: 90_000 }, () => {
   it("强杀守护进程后，agent 子进程、孙进程和父进程已退出的孤儿曾孙进程都不再存在", async () => {
     expect(await killDaemonScenario({ daemonInOuterJob: false })).toMatchObject(ALL_IN_JOB_THEN_GONE);
   });
@@ -83,7 +84,7 @@ async function killDaemonScenario({ daemonInOuterJob }: { daemonInOuterJob: bool
 
 function readStatus(stdout: NodeJS.ReadableStream, stderr: () => string): Promise<HostStatus> {
   return new Promise((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error(`守护进程宿主没有报告状态；stderr：\n${stderr()}`)), 25_000);
+    const timer = setTimeout(() => reject(new Error(`守护进程宿主没有报告状态；stderr：\n${stderr()}`)), 60_000);
     readJsonLines<HostStatus | { error: unknown }>(
       stdout,
       (message) => {
