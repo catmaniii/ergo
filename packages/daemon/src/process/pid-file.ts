@@ -4,9 +4,13 @@
 // pid 被别的进程复用时不会误杀。
 //
 // 进程的启动时间用 kernel32 的 GetProcessTimes 取（Windows 上；koffi 调用，和 Job 对象一样不需要本机编译）。
+// Linux 上不比启动时间，比进程的身份（identity：这次开机的编号 + 开机后的启动时刻，process-list.ts 的 linuxProcessIdentity）：
+// 树莓派这类没有实时时钟的机器联网后时钟一拨就是几个小时，按时钟算的启动时间对不上；重启后 pid 被别的进程占了（开机顺序几乎每次一样，
+// 上次二狗的 pid 这次常是别的进程），不核对就会当成"已经有一个在跑"、一直起不来。
 import fs from "node:fs";
 import net from "node:net";
 import koffi from "koffi";
+import { linuxProcessIdentity, processCreationTimes } from "./process-list.ts";
 
 export interface PidRecord {
   pid: number;
@@ -14,6 +18,8 @@ export interface PidRecord {
   startedAt: string;
   /** 本机端口 */
   port: number;
+  /** 进程的身份（Linux 上有，见文件头）：核对时比它，不比启动时间 */
+  identity?: string;
 }
 
 /**
@@ -23,7 +29,8 @@ export interface PidRecord {
  */
 export function writePidFile(file: string, port: number): PidRecord {
   const started = processStartTime(process.pid) ?? new Date(Date.now() - process.uptime() * 1000);
-  const record: PidRecord = { pid: process.pid, startedAt: started.toISOString(), port };
+  const identity = process.platform === "linux" ? linuxProcessIdentity(process.pid) : undefined;
+  const record: PidRecord = { pid: process.pid, startedAt: started.toISOString(), port, ...(identity === undefined ? {} : { identity }) };
   fs.writeFileSync(file, `${JSON.stringify(record)}\n`);
   return record;
 }
@@ -33,7 +40,7 @@ export function readPidFile(file: string): PidRecord | undefined {
   try {
     const value = JSON.parse(fs.readFileSync(file, "utf8")) as Partial<PidRecord>;
     if (typeof value.pid === "number" && typeof value.startedAt === "string" && typeof value.port === "number") {
-      return { pid: value.pid, startedAt: value.startedAt, port: value.port };
+      return { pid: value.pid, startedAt: value.startedAt, port: value.port, ...(typeof value.identity === "string" ? { identity: value.identity } : {}) };
     }
   } catch {
     // 没有文件或内容坏了
@@ -49,25 +56,32 @@ export function removePidFile(file: string, pid = process.pid): void {
 /** pid 文件里记的启动时间和那个进程实际的启动时间相差不超过这么多，就算同一个进程 */
 const START_TIME_TOLERANCE_MS = 2_000;
 
-/** pid 文件记的是不是这个正在运行的进程（pid 相同、启动时间对得上） */
-export function matchesRunningProcess(record: Pick<PidRecord, "pid" | "startedAt">, pid: number): boolean {
+/**
+ * pid 文件记的是不是这个正在运行的进程：pid 相同，Windows 上启动时间对得上，Linux 上身份对得上
+ * （没记身份的老文件在 Linux 上一律对不上：认不准，宁可当它已经不在——守护进程起动时还会真连一下本机端口）
+ */
+export function matchesRunningProcess(record: Pick<PidRecord, "pid" | "startedAt" | "identity">, pid: number): boolean {
   if (record.pid !== pid) return false;
+  if (process.platform === "linux") {
+    const actual = linuxProcessIdentity(pid);
+    return actual !== undefined && record.identity === actual;
+  }
   const actual = processStartTime(pid);
   return actual !== undefined && Math.abs(actual.getTime() - Date.parse(record.startedAt)) <= START_TIME_TOLERANCE_MS;
 }
 
 /**
- * pid 文件里记的进程现在还在运行：进程没退出，Windows 上启动时间也对得上（pid 可能被别的进程复用）。
+ * pid 文件里记的进程现在还在运行：进程没退出，而且就是记的那个（Windows 上启动时间、Linux 上身份对得上；pid 可能被别的进程复用）。
  * 恢复命令据此判断守护进程停了没有。
  */
-export function processRunning(record: Pick<PidRecord, "pid" | "startedAt">): boolean {
+export function processRunning(record: Pick<PidRecord, "pid" | "startedAt" | "identity">): boolean {
   try {
     // 只问在不在（Windows 上也会看进程是不是已经退出）
     process.kill(record.pid, 0);
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code !== "EPERM") return false;
   }
-  return process.platform === "win32" ? matchesRunningProcess(record, record.pid) : true;
+  return process.platform === "win32" || process.platform === "linux" ? matchesRunningProcess(record, record.pid) : true;
 }
 
 /**
@@ -119,8 +133,12 @@ function loadApi(): ProcessTimesApi {
   return api;
 }
 
-/** 某个进程的启动时间（Windows）；进程不在或查不到时是 undefined */
+/** 某个进程的启动时间（Windows 上系统记的创建时间，Linux 上按 /proc 换算）；进程不在或查不到时是 undefined */
 export function processStartTime(pid: number): Date | undefined {
+  if (process.platform === "linux") {
+    const at = processCreationTimes([pid]).get(pid);
+    return at === undefined ? undefined : new Date(at);
+  }
   if (process.platform !== "win32") return undefined;
   const { OpenProcess, GetProcessTimes, CloseHandle } = loadApi();
   const handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid);

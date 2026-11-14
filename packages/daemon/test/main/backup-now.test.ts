@@ -12,6 +12,7 @@ import { backupLockFile } from "../../src/backup/lock.ts";
 import { RestoreRefused, restoreSnapshot } from "../../src/backup/restore.ts";
 import { listSnapshotDates, readSnapshot, verifySnapshot } from "../../src/backup/snapshot.ts";
 import { processStartTime } from "../../src/process/pid-file.ts";
+import { linuxProcessIdentity } from "../../src/process/process-list.ts";
 import { put, startBackupDaemon } from "../helpers/backup.ts";
 import { TestFrontend } from "../helpers/frontend.ts";
 import { backupApi } from "../helpers/http.ts";
@@ -57,7 +58,7 @@ function gatedFiles() {
 }
 
 /** 一个一直活着的进程（当作拿着锁的命令行脚本），测试结束时结束它 */
-async function liveProcess(): Promise<{ child: ChildProcess; startedAt: string; exited: Promise<void> }> {
+async function liveProcess(): Promise<{ child: ChildProcess; startedAt: string; identity: Record<string, string>; exited: Promise<void> }> {
   const child = spawn(process.execPath, ["-e", "setTimeout(() => {}, 120000)"], { stdio: "ignore", windowsHide: true });
   const exited = new Promise<void>((resolve) => child.once("exit", () => resolve()));
   onTestFinished(async () => {
@@ -66,7 +67,9 @@ async function liveProcess(): Promise<{ child: ChildProcess; startedAt: string; 
   });
   let started: Date | undefined;
   await waitUntil(() => (started = processStartTime(child.pid!)) !== undefined, { timeoutMs: 5_000 });
-  return { child, startedAt: started!.toISOString(), exited };
+  // Linux 上锁文件还记进程的身份（和产品写锁时一样），核对时比它
+  const identity: Record<string, string> = process.platform === "linux" ? { processIdentity: linuxProcessIdentity(child.pid!)! } : {};
+  return { child, startedAt: started!.toISOString(), identity, exited };
 }
 
 describe("设置里的备份接口", () => {
@@ -124,7 +127,7 @@ describe("备份锁", () => {
     const holder = await liveProcess();
     const since = nowIso();
     fs.mkdirSync(layout.backups, { recursive: true });
-    fs.writeFileSync(backupLockFile(layout), JSON.stringify({ pid: holder.child.pid, processStartedAt: holder.startedAt, by: "script", since }));
+    fs.writeFileSync(backupLockFile(layout), JSON.stringify({ pid: holder.child.pid, processStartedAt: holder.startedAt, ...holder.identity, by: "script", since }));
 
     let settled = false;
     const result = daemon.backup.backupNow().finally(() => (settled = true));
@@ -145,7 +148,7 @@ describe("备份锁", () => {
     // 恢复命令：守护进程停了，但有一份备份正拿着锁
     await daemon.stop();
     const another = await liveProcess();
-    fs.writeFileSync(backupLockFile(layout), JSON.stringify({ pid: another.child.pid, processStartedAt: another.startedAt, by: "script", since: nowIso() }));
+    fs.writeFileSync(backupLockFile(layout), JSON.stringify({ pid: another.child.pid, processStartedAt: another.startedAt, ...another.identity, by: "script", since: nowIso() }));
     const date = listSnapshotDates(layout.backups).at(-1)!;
     await expect(restoreSnapshot({ config: daemon.config, layout, date })).rejects.toThrow(RestoreRefused);
     await expect(restoreSnapshot({ config: daemon.config, layout, date })).rejects.toThrow(`有一份备份正在做（命令行，PID ${another.child.pid}`);

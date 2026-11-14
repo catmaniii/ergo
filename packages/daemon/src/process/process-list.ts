@@ -128,6 +128,21 @@ function linuxImagePaths(pids: readonly number[]): Map<number, string> {
 /** 每秒的时钟滴答数（/proc 里的 starttime 按它算）；几乎所有 Linux 都是 100 */
 const CLOCK_TICKS = 100;
 
+/**
+ * Linux 上一个进程的身份：这次开机的编号（/proc/sys/kernel/random/boot_id）加上它从开机起算的启动时刻（/proc/<pid>/stat 的 starttime）。
+ * 不随墙上时钟变（树莓派没有实时时钟，联网后 NTP 一拨就是几个小时，按时钟换算的启动时间会跟着跳）；换一次开机、换一个进程就不同。
+ * 进程不在、读不了是 undefined
+ */
+export function linuxProcessIdentity(pid: number): string | undefined {
+  const ticks = procStat(pid)?.fields[19];
+  if (ticks === undefined || !/^\d+$/.test(ticks)) return undefined;
+  try {
+    return `${fs.readFileSync("/proc/sys/kernel/random/boot_id", "utf8").trim()}:${ticks}`;
+  } catch {
+    return undefined;
+  }
+}
+
 function linuxCreationTimes(pids: readonly number[]): Map<number, number> {
   const times = new Map<number, number>();
   let bootedAt: number;
