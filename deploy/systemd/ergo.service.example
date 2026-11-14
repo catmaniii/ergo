@@ -26,6 +26,9 @@ ExecStart=<Node 路径> <仓库路径>/packages/daemon/src/systemd-main.ts
 #Environment=ERGO_DATA_DIR=%h/.ergo
 Restart=on-failure
 RestartSec=5
+# 起动一直失败（端口被占……）时重起的间隔逐步拉长到 10 分钟，不一直每 5 秒空转（RestartSteps 要 systemd 254 或更新的）
+RestartSteps=10
+RestartMaxDelaySec=10min
 Delegate=yes
 TimeoutStopSec=30
 
