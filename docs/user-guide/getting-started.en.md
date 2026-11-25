@@ -51,7 +51,7 @@ The page says **0 of 5 steps done**. The row below it has the five steps, and th
 
 1. **Interface language:** This row shows the language in use. To change it, click **Settings · Language**. See [Language](settings.en.md#语言--language).
 2. **My name:** Type your name in the box, say "Alex", and click **Save**. 8 characters at most. ergo calls you this when it talks or reads to you. If you leave it empty, it just says "you".
-3. **Assistant name:** **ergo** by default. To change it, click **Settings · Roles & voices**. The whole interface follows the change. See [Roles & voices](voice.en.md#roles--voices).
+3. **Assistant name:** **ergo** by default. To change it, click **Settings · Roles & voice**. The whole interface follows the change. See [Roles & voice](voice.en.md#roles--voice).
 4. Click **This is fine**.
 
 **Good to know:** Clicking **Settings · …** leaves the wizard. When you've made the change, come back to **Settings · Setup wizard** and carry on.

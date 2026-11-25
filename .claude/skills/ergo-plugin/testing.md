@@ -32,7 +32,7 @@ vi.mock("../../src/app/build-info.ts", () => ({ APP_VERSION: "0.0.0-test", CHANG
 | 英文标题列表 `"Data source - Looki"` | `plugin-status.test.ts` | 都动 |
 | 按位置写的状态数组 `["running", "running", …]` | `plugin-status.test.ts`、`plugin-settings.test.ts` | 都动 |
 | 取尾部 `.slice(-2)` | `packages/web/test/plugins/assembly.test.ts`：新插件排在最后，尾部的个数和内容都变 | 都动 |
-| 设置页列表 `list("settingsPages")`、`settingsShown` | `packages/web/test/plugins/voice.test.ts`、`packages/web/test/pages/settings-groups.test.ts` | 插件有设置页 |
+| 设置页列表 `list("settingsPages")`、`settingsShown` | `packages/web/test/plugins/voice.test.ts`（471 起语音不再有自己的设置页，断言的是只剩 Claude Code、Codex）、`packages/web/test/pages/settings-groups.test.ts` | 插件有设置页 |
 | 工具先后 `[tool] …` | `reminders.test.ts`、`tasks.test.ts`、`memory-plugin.test.ts`：新工具排在插件贡献的工具那一处的最后 | 插件带工具 |
 
 这样找全，然后把列出来的文件都跑一遍，红的才改：

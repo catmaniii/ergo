@@ -53,9 +53,25 @@ For a full walk-through see [Getting started](getting-started.en.md).
 
 See [Memory](memory.en.md) for more.
 
-### Roles & voices
+### Roles & voice
 
-**What it is:** A name and a voice bound into a role; pick one for each agent. The assistant's name is changed here too: it's the default role's name. Until you name it, the name follows the interface language: ergo in English, 二狗 in Chinese. Once you've named it, it stays the same in every language.
+**What it is:** A name and a voice bound into a role; pick one for each agent. You set the name and the voice together on this page. The assistant's name is changed here too: it's the default role's name. Until you name it, the name follows the interface language: ergo in English, 二狗 in Chinese. Once you've named it, it stays the same in every language.
+
+**On the page, from top to bottom:**
+
+- **Roles:** The radio button in the first column marks the default role. Rename a role, change its voice, listen, or delete it in its row. The last item in the **Voice** dropdown is **Import a new voice…**: pick it, fill in a name and choose a recording, and once it's imported the role uses the new voice right away.
+- **New role:** Set the name and the voice in the same box. The voice dropdown has **Import a new voice…** too, and picks the new voice once it's imported.
+- **Which role each agent uses.**
+- **Voice library:** The reference voices you've imported. Listen or delete; each one says which roles use it. **+ Import reference voice** is at the top.
+- **Recognition & synthesis:** The status of the speech recognition and speech synthesis models. When a component isn't installed, it says so with a link to install it.
+- **Playback:** The **Auto-play agents' voice replies** switch.
+
+**Good to know:**
+
+- Changing the default role's voice changes ergo's own voice: roles that follow the default voice change with it.
+- If you delete a voice that roles still use, those roles switch to the default voice.
+- When the Voice plugin is off, this page only has names: no voice column, voice library, recognition & synthesis or playback.
+- The old **Voice** item was merged into this page; old links open this page.
 
 See [Voice](voice.en.md) for more.
 
@@ -85,12 +101,6 @@ See [Voice](voice.en.md) for more.
 - **Accent color:** With Classic selected a row of swatches appears: Blue, Indigo, Teal, Green, Orange, Red, Pink, Graphite.
 
 **Effect:** Immediately, on this device only.
-
-### Voice
-
-**What it is:** The status of speech recognition and speech synthesis, reference voices, and the **Auto-play agents' voice replies** switch.
-
-See [Voice](voice.en.md) for more. This item isn't in the list when the Voice plugin is off.
 
 ### Send and new line
 

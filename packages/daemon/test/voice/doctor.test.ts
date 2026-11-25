@@ -233,7 +233,7 @@ describe("语音识别：三种来源各按各的", () => {
     expect(broken.probed).toEqual([]);
     expect(say(broken.fact)).toBe("二狗自己拉起的识别进程（faster-whisper）用不了：数据目录配置里的 voice.recognizer.python 还是示例里的占位符。你发的语音识别不了");
     expect(broken.fix).toEqual({ key: "voice.recognizer.hint" });
-    expect(broken.action).toEqual({ kind: "open", route: "#/more/voice" });
+    expect(broken.action).toEqual({ kind: "open", route: "#/more/roles" });
     // 加载好了三小时也不探（没有端口可探）
     const ready = await run({ speechUrl, recognizerUrl, features: on, mode: "spawn", recognizer: state("ready", { model: "large-v3" }) }, "recognizer");
     expect(ready.level).toBe("ok");
@@ -283,13 +283,13 @@ describe("语音识别：三种来源各按各的", () => {
 });
 
 describe("参考音色、ffmpeg、N 卡", () => {
-  it("参考音色：一条都没有 → 注意（跳设置 · 语音）；有就说用的哪一条；没开语音回复不适用", async () => {
+  it("参考音色：一条都没有 → 注意（跳设置 · 角色与语音）；有就说用的哪一条；没开语音回复不适用", async () => {
     const { speechUrl, recognizerUrl } = await urls();
     const on = [COMPONENT_FEATURES.voiceReply];
     const none = await run({ speechUrl, recognizerUrl, features: on, references: { count: 0 } }, "references");
     expect(none.level).toBe("warn");
     expect(say(none.fact)).toBe("一条参考音色都没有：语音回复合成不了，退回只发文字");
-    expect(none.action).toEqual({ kind: "open", route: "#/more/voice" });
+    expect(none.action).toEqual({ kind: "open", route: "#/more/roles" });
     const some = await run({ speechUrl, recognizerUrl, features: on, references: { count: 2, current: "小张" } }, "references");
     expect(some.level).toBe("ok");
     expect(say(some.fact)).toBe("有 2 条，语音回复用「小张」");

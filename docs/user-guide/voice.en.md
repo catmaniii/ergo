@@ -25,7 +25,7 @@ None of these are in the installer; install them when you need them. If you only
 These also lead to that page:
 
 - The grayed-out microphone next to the input box: click it.
-- The line in Settings · Identity · Voice that says **Needs …**: click **Install ›**.
+- The line under **Recognition & synthesis** in Settings · Identity · Roles & voice that says **Needs …**: click **Install ›**.
 
 The **Capabilities** step of the setup wizard lets you tick them as well; see [Getting started](getting-started.en.md).
 
@@ -49,7 +49,7 @@ The **Capabilities** step of the setup wizard lets you tick them as well; see [G
    ![The speech program running](images/voice/04-running.png)
 
 7. To have ergo reply by voice, install **Speech model Fish S2 Pro** as well. The steps are the same.
-8. Take a look at Settings · Identity · Voice: both recognition and synthesis should say **Ready**.
+8. Take a look at **Recognition & synthesis** in Settings · Identity · Roles & voice: both recognition and synthesis should say **Ready**.
 
 **How big it is:**
 
@@ -59,7 +59,7 @@ The **Capabilities** step of the setup wizard lets you tick them as well; see [G
 | audio.cpp | 813.3 MB with an NVIDIA graphics card (1023.5 MB for the CUDA 12.4 build used with older drivers and cards), 29.1 MB without | Installed first automatically when you install a model. Picked by your card and driver: driver 580 or newer on an RTX 20 / GTX 16 series or newer card gets the CUDA 13.3 build; driver 551.78 or newer on a GTX 10 series or newer card gets the CUDA 12.4 build; older drivers and cards get the CPU build (slow). The **Build** line says why |
 | Fish S2 Pro | 5.88 GB | About 7.3 GB of video memory. It also works without a graphics card, but very slowly. Free for personal, non-commercial use; commercial use needs separate authorization from Fish Audio. Built with Fish Audio |
 
-With both models installed, the graphics card needs room for over 9 GB. Whichever doesn't fit gives an error when loading, and the Components and Voice pages state the reason.
+With both models installed, the graphics card needs room for over 9 GB. Whichever doesn't fit gives an error when loading, and the Components page and Settings · Roles & voice state the reason.
 
 **If the download fails:**
 
@@ -169,7 +169,7 @@ When the switch is off, the owner's updates come as text, and the secretary asks
 
 **What it is:** new voice replies play automatically. You can turn this off where sound isn't convenient.
 
-**Where to open it:** Settings · Identity · Voice, **Auto-play agents' voice replies** under **Playback** at the bottom. On by default, and it only applies to this device.
+**Where to open it:** Settings · Identity · Roles & voice, **Auto-play agents' voice replies** under **Playback** at the bottom. On by default, and it only applies to this device.
 
 **When it plays automatically:**
 
@@ -187,16 +187,16 @@ When the switch is off, the owner's updates come as text, and the secretary asks
 
 **What it is:** a recording that ergo uses as the voice to speak in. One comes built in, **Xiaoman**. It's synthesized and doesn't contain any real person's voice.
 
-**Where to open it:** Settings · Identity · Voice, the **Synthesis** block.
+**Where to open it:** Settings · Identity · Roles & voice, the **Voice library** block.
 
-![The Voice page: recognition and synthesis status, reference voices, autoplay](images/voice/08-voice-page.png)
+![The lower half of Roles & voice: voice library, recognition & synthesis, playback](images/voice/08-voice-page.png)
 
 **Importing one:**
 
-1. Click **+ Import reference voice**.
+1. Click **+ Import reference voice** at the top of the voice library. You can also pick **Import a new voice…** in the **Voice** dropdown of the roles table or of a new role; once it's imported, that role uses it right away.
 2. Fill in **Name** and pick a **Reference recording** file.
 3. Click **Import**. The button changes to **Converting and transcribing…**; wait a moment.
-4. When it's done, it's listed below with its length and the recognized transcript.
+4. When it's done, it's listed in the voice library with its length, the recognized transcript and which roles use it.
 
 ![Import reference voice](images/voice/09-import.png)
 
@@ -205,8 +205,8 @@ When the switch is off, the owner's updates come as text, and the secretary asks
 **Managing:**
 
 - **Play:** plays the recording itself.
-- **Use this:** switches to this one, and **In use** appears next to it.
-- **Delete:** click **Delete**, then **Confirm delete**.
+- **Changing ergo's own voice:** pick this voice for the default role in the roles table. Roles that don't have their own voice change with it.
+- **Delete:** click **Delete**, then **Confirm delete**. You can delete a voice that roles still use; those roles switch to the default voice.
 
 **Good to know:**
 
@@ -215,24 +215,24 @@ When the switch is off, the owner's updates come as text, and the secretary asks
 - The voice library that comes with audio.cpp isn't listed. To use one of those, import its recording.
 - When the data folder's path has Chinese characters (a Chinese Windows user name), the speech synthesis installed from the Components page still reads the recording. A hand-configured audio.cpp service can't, and it says **your own audio.cpp service can't read**: switch to the one from the Components page, or move the data folder to an all-English path.
 
-## Roles & voices
+## Roles & voice
 
 **What it is:** a role is a name plus a voice. For example, you could call the ledger's owner "Lin" and give it a different voice. When it reports progress, you know who it is just by listening.
 
-**Where to open it:** Settings · Identity · Roles & voices.
+**Where to open it:** Settings · Identity · Roles & voice. You set the name and the voice together on this page; below are the voice library, recognition & synthesis, and playback.
 
-![The roles table, and which role each agent uses](images/voice/10-roles.png)
+![The roles table, new role, and which role each agent uses](images/voice/10-roles.png)
 
 **Changing ergo's own name and voice:**
 
 1. Look at **Roles**. The radio button selected in the first column marks the default role, which is ergo itself.
 2. To change the name: edit it in the **Role** cell, then click **Save name** when it appears.
-3. To change the voice: pick in the **Voice** dropdown. Click **Listen** to hear it.
+3. To change the voice: pick in the **Voice** dropdown. Click **Listen** to hear it. If the voice you want isn't imported yet, pick the last item, **Import a new voice…**; once it's imported, this row uses it.
 
 **Creating a role:**
 
 1. Click **New role**.
-2. Fill in **Name** and pick a **Voice**. If you don't pick, it follows the default voice.
+2. Fill in **Name** and pick a **Voice**. If you don't pick, it follows the default voice. For a new voice, pick **Import a new voice…**; it's picked for you once it's imported.
 3. Click **New role**. A new row appears in the table.
 
 **Choosing a role for an agent:**
@@ -262,7 +262,7 @@ If the owner has no voice set, its voice is the same as the secretary's, or its 
 
 ## Checking how voice is doing
 
-**Where to see it:** Settings · Identity · Voice.
+**Where to see it:** Settings · Identity · Roles & voice, the **Recognition & synthesis** block.
 
 Recognition and synthesis each have a tag:
 
@@ -289,8 +289,8 @@ Recognition and synthesis each have a tag:
 | Nothing was recorded. Press again to retry | What was recorded was silence | Check whether the microphone is muted and whether the right one is selected |
 | The bubble says **Recognition failed** and Inbox has **Speech recognition unavailable** | The recognition service has a problem. The recording is still there | Fix it according to the reason in Inbox, then long-press the bubble and click **Transcribe again** |
 | Transcribing again says **there is no ffmpeg on this computer to convert it** | This clip was recorded before the switch to Fun-ASR Nano | Install ffmpeg, put it on PATH, and click **Transcribe again** |
-| The chat says **Couldn't create the voice reply (The speech service isn't running…)** | The speech program isn't running | Click **Start** on the Components page, and check that the Voice page says **Ready** |
-| Inbox has **Import a reference voice to get voice replies** | There are no voices at all | Import one on the Voice page. This item archives itself after that |
+| The chat says **Couldn't create the voice reply (The speech service isn't running…)** | The speech program isn't running | Click **Start** on the Components page, and check that **Recognition & synthesis** in Settings · Roles & voice says **Ready** |
+| Inbox has **Import a reference voice to get voice replies** | There are no voices at all | Import one in the voice library in Settings · Roles & voice. This item archives itself after that |
 | The Components page says **The speech service could not be connected**, followed by which step and why | A step failed while connecting the service. This attempt's registration and config were removed; the program and model stay | Deal with the reason and click **Retry**. No need to download again |
 | The Components page says **The CUDA runtime is incomplete** | The graphics card build's runtime package wasn't fully installed | Remove this component and install it again, or extract the runtime package into that folder as prompted |
 | It reads very slowly | No graphics card, or the graphics card is busy | This is normal. An NVIDIA graphics card is much faster |
@@ -299,7 +299,7 @@ Recognition and synthesis each have a tag:
 
 **Where to open it:** Settings · Capabilities · Plugins, find **Voice**.
 
-- **Turn off:** no microphone in the input box, typing only; new voice messages don't play automatically; there's no **Voice** page in Settings. Older voice bubbles can still be clicked and played. Turn it back on to restore everything.
+- **Turn off:** no microphone in the input box, typing only; new voice messages don't play automatically; Settings · Roles & voice only has names: no voice column, voice library, recognition & synthesis or playback. Older voice bubbles can still be clicked and played. Turn it back on to restore everything.
 - **Remove:** click **Remove**, tick **Also delete its data completely**, click **Next**. The dialog lists what will and won't be deleted. Then click **Remove and delete**.
 
 Deleted along with it: recordings you sent, voice ergo synthesized, the text in voice records, reference voices, and the two kinds of voice notices in Inbox.

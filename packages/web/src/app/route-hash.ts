@@ -19,7 +19,8 @@ export type Tab = "secretary" | "tasks" | "projects" | "inbox" | "browse" | "cal
  * "记忆"（memory）挪进记忆插件（网页插件的页面，见下面的 PluginPageId）；设置下面加回"删除素材"（materials-delete，
  * 内核的成批删除：记忆插件停用时记忆页不在了，删除照常的保证落在这里——只在记忆页不在时列在设置里，见 plugins/slots.ts 的 PageSlot.covers）
  * 设置下面的"插件"（plugins）：看装了哪些插件，运行中停用、启用、移除（热插拔）
- * 设置下面的"角色与声音"（roles）：名字 + 音色绑成一个角色，每个 agent 选一个（替掉语音页底部那张两列表）
+ * 设置下面的"角色与声音"（roles，471 起叫"角色与语音"）：名字 + 音色绑成一个角色，每个 agent 选一个（替掉语音页底部那张两列表）；
+ * 471 起和"语音"（voice）并成一页"角色与语音"（还是 roles）：语音那几块由语音插件画进这一页，旧地址 #/more/voice 认作这一页
  * "更多"下面的"个人档案"（files）：内核的页面，不是设置下面的一页（navItemOf 认作"更多"）；点进一个人是下一级（#/more/files/<编号>）
  * 设置下面的"组件"（components）：模型、语音这些大件装了哪些、多大、哪个版本，装 / 删 / 更新、从文件导入；
  * 没装的组件对应的功能在界面上灰掉，点一下来这一页装
@@ -32,7 +33,7 @@ export type Tab = "secretary" | "tasks" | "projects" | "inbox" | "browse" | "cal
  * 数据源分两层——#/more/data-sources 是卡片总览，点一张卡是单独全屏的详情（#/more/data-sources/<数据源 id>），
  * 共用的导入文件夹也是一张卡（#/more/data-sources/import_folder：数据源的 id 只有小写英文、数字和连字符，撞不上）
  */
-export const MORE_PAGES = ["usage", "settings", "setup", "roles", "language", "appearance", "models", "watch", "workday-rules", "skills", "prompts", "voice", "browsing", "devices", "plugins", "components", "claude-code", "codex", "data-sources", "folder-grants", "materials-delete", "backup", "doctor", "services", "about", "debug", "files"] as const;
+export const MORE_PAGES = ["usage", "settings", "setup", "roles", "language", "appearance", "models", "watch", "workday-rules", "skills", "prompts", "browsing", "devices", "plugins", "components", "claude-code", "codex", "data-sources", "folder-grants", "materials-delete", "backup", "doctor", "services", "about", "debug", "files"] as const;
 
 export type MorePage = (typeof MORE_PAGES)[number];
 
@@ -49,11 +50,12 @@ export function isMorePage(s: string): s is MorePage {
   return (MORE_PAGES as readonly string[]).includes(s);
 }
 
-/** 改了名的页的旧地址 */
-const RENAMED_MORE_PAGES: Readonly<Record<string, MorePage>> = { "workday-calendar": "workday-rules", "authorized-folders": "folder-grants" };
+/** 改了名、并掉了的页的旧地址（471：设置 · 语音并进了角色与语音） */
+const RENAMED_MORE_PAGES: Readonly<Record<string, MorePage>> = { "workday-calendar": "workday-rules", "authorized-folders": "folder-grants", voice: "roles" };
 
 /**
- * 旧地址换成新地址（地址栏里换掉，不压新记录）：#/more/workday-calendar、#/more/authorized-folders（并进了目录授权），以前设置里删除素材的 #/more/materials[/<素材 id>]
+ * 旧地址换成新地址（地址栏里换掉，不压新记录）：#/more/workday-calendar、#/more/authorized-folders（并进了目录授权）、#/more/voice（并进了角色与语音），
+ * 以前设置里删除素材的 #/more/materials[/<素材 id>]
  * （认作记忆插件的记忆 · 素材，记忆是插件的页面；记忆插件停用时那一页写"没启用"）。不是旧地址的给 undefined
  */
 export function legacyHashRedirect(hash: string): string | undefined {
@@ -115,7 +117,7 @@ export type Route =
   | { tab: "app"; app: string; path?: string };
 
 /** 设置下面的几页（最前面还有"设置向导"） */
-const SETTINGS_PAGES: readonly MorePage[] = ["setup", "roles", "language", "appearance", "models", "watch", "workday-rules", "skills", "prompts", "voice", "browsing", "devices", "plugins", "components", "claude-code", "codex", "data-sources", "folder-grants", "backup", "materials-delete", "doctor", "services", "about", "debug"];
+const SETTINGS_PAGES: readonly MorePage[] = ["setup", "roles", "language", "appearance", "models", "watch", "workday-rules", "skills", "prompts", "browsing", "devices", "plugins", "components", "claude-code", "codex", "data-sources", "folder-grants", "backup", "materials-delete", "doctor", "services", "about", "debug"];
 
 /** 这一页属于主导航的哪一项："更多"本身是 more；配对等待页独占整页，不属于任何一项 */
 export function navItemOf(route: Route): NavItem | "more" | undefined {

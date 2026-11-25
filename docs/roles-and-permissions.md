@@ -4,7 +4,7 @@
 
 > **以代码为准，改实现请同步改这篇。** 每一行都写着依据：文件加函数或常量名。路径不写包名的都在 `packages/daemon/src/` 下，别的包写全路径。对不上时信代码，再回来改这里。拿不准的标"未核实"。
 
-这里的"角色"指二狗里的几种 agent，讲它们各能做什么、凭什么。它不是设置 · 角色与声音里的"角色"（名字加音色）。二狗也不给负责人配"工程师""研究员"这类工种，负责人能做什么由工具包定（[ADR-0003](architecture/adr/0003-no-roles-toolkit-per-project.md)）。术语见 [CONTEXT.md](../CONTEXT.md)。
+这里的"角色"指二狗里的几种 agent，讲它们各能做什么、凭什么。它不是设置 · 角色与语音里的"角色"（名字加音色）。二狗也不给负责人配"工程师""研究员"这类工种，负责人能做什么由工具包定（[ADR-0003](architecture/adr/0003-no-roles-toolkit-per-project.md)）。术语见 [CONTEXT.md](../CONTEXT.md)。
 
 ## 有哪几种 agent
 

@@ -348,9 +348,15 @@ export class FakeDaemonHttp implements DaemonHttp {
   private memorySettingsValue: MemorySettingsView = { ...DEFAULT_MEMORY_SETTINGS };
   /** 原型里开着的访谈（点了记忆管理员对话里的"开始访谈"才有） */
   private fakeInterview: string | undefined;
-  /** 原型的参考音色（只在内存里） */
-  private voices: ReferenceVoice[] = [];
-  private currentVoice: string | undefined;
+  /**
+   * 原型的参考音色（只在内存里）：编的两条，和体检里"有 2 条，语音回复用「示例音色」"、会话里那两段语音对得上——
+   * 示例音色是全局默认的那个（默认角色用它），小张的声音给角色"小明"用（fake-agent-settings.ts）。原型里没有录音本身，试听没声
+   */
+  private voices: ReferenceVoice[] = [
+    { id: "v-sample", name: "示例音色", referenceText: "你好，我是你的个人助理，有什么事尽管交给我。", durationMs: 6400, sha256: "", importedAt: "2026-10-20T10:12:00+08:00" },
+    { id: "v-sample-2", name: "小张的声音", referenceText: "记账本这周的报表做好了，我给你念一下重点。", durationMs: 8200, sha256: "", importedAt: "2026-11-02T21:30:00+08:00" },
+  ];
+  private currentVoice: string | undefined = "v-sample";
   /** 原型的工具调用完整内容：编的一份，"现在就清理"后可清的清掉 */
   private storage: ToolCallStorageView = {
     bytes: 327_155_712,
@@ -371,12 +377,12 @@ export class FakeDaemonHttp implements DaemonHttp {
     () => this.userNames?.userNameView().name,
     (name) => void this.userNames?.setUserName(name),
   );
-  /** 原型里每个 agent 的 ⚙ */
-  private readonly agentPanels = new FakeAgentSettings(
-    this.prompts,
-    () => this.models,
-    () => this.voiceList(),
-  );
+  /** 原型里每个 agent 的 ⚙（角色表也在这里：给默认角色换音色选的是这里的全局默认，语音插件停用了没有参考音色） */
+  private readonly agentPanels = new FakeAgentSettings(this.prompts, () => this.models, {
+    list: () => this.voiceList(),
+    select: (voiceId) => void (this.currentVoice = voiceId),
+    on: () => this.pluginOn("voice"),
+  });
 
   /** fake：原型的假连接（它在工作日历频道、名字频道上推事件，和守护进程一样） */
   constructor(fake?: FakeWorkdayCalendar & FakeAssistantName & FakeUserName & FakeRollbacks & FakeLanguage & FakePluginSettings & FakeSafetyPush) {

@@ -118,7 +118,7 @@
   "gateway.http.badAgentModel": "Bad parameters for the agent's own model: {message}",
   "gateway.http.badAutoCompact": "Bad parameters for the auto-compact point: {message}",
   "gateway.http.badAgentProfile": "Bad parameters for the agent's name or voice: {message}",
-  "gateway.http.agentProfileGone": "Names and voices are roles now: pick a role for this agent under Settings · Roles & voices (PUT /api/agent-roles/assignments/<agent id>)",
+  "gateway.http.agentProfileGone": "Names and voices are roles now: pick a role for this agent under Settings · Roles & voice (PUT /api/agent-roles/assignments/<agent id>)",
   "gateway.http.badAgentRole": "Bad parameters for the role: {message}",
   "gateway.http.badAgentRoleDefault": "Bad parameters for the default role: {message}",
   "gateway.http.badAgentRoleAssignment": "Bad parameters for the agent's role: {message}",

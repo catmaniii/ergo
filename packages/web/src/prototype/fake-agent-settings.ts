@@ -7,6 +7,8 @@
 // 换运行时假装写一会儿交接摘要（1.5 秒）再换，只改选的值的马上记下。
 // 自动压缩点（420）：默认取原型的模型设置（设置 · 模型里改了这里跟着变），记账本的负责人单独设了 30 万；
 // 用 Claude Code 的个人博客的负责人这一项灰着（它自己管压缩）。范围照守护进程同一个函数查。
+// 角色（设置 · 角色与语音）：和守护进程一样，给默认角色换音色等于换全局选中的那个参考音色（471 起没有"用这个"了，只剩这一条路）；
+// 语音插件停用了（?demo-plugins-off=voice）时角色表里没有参考音色、写"语音插件没启用"，写音色被拒。
 import {
   type AgentCompactResult,
   type AgentIdentityView,
@@ -51,10 +53,18 @@ import {
   TASK_KIND_LABEL,
 } from "../state/index.ts";
 import { nowIso } from "../util/time.ts";
+import { fakeText } from "./fake-content.ts";
 import { at, FAKE_REMOTE_TASK, FAKE_TAKEOVER_TASK } from "./fake-conversations.ts";
 import { FAKE_BOARD, FAKE_PROJECTS, FAKE_TASK_DETAILS } from "./fake-data.ts";
 import { FAKE_CLAUDE_CODE, fakeRuntimes } from "./fake-runtimes.ts";
 import type { FakeSystemPrompts } from "./fake-system-prompts.ts";
+
+/** 原型的语音那一边（fake-http.ts 的）：参考音色、选全局默认的那个；语音插件停用了时 on 是 false */
+export interface FakeVoiceSide {
+  list(): ReferenceVoiceList;
+  select(voiceId: string): void;
+  on(): boolean;
+}
 
 /** 原型里模型的上下文窗口（编的：100 万，和 DeepSeek 的一样） */
 const WINDOW = 1_000_000;
@@ -113,8 +123,8 @@ export class FakeAgentSettings {
   private readonly prompts: FakeSystemPrompts;
   /** 原型的模型设置（fake-http.ts 的，设置 · 模型里改了跟着变） */
   private readonly modelSettings: () => ModelSettings;
-  /** 原型设置的参考音色（fake-http.ts 的，设置 · 语音里导入了跟着变） */
-  private readonly voices: () => ReferenceVoiceList;
+  /** 原型的参考音色（fake-http.ts 的，设置 · 角色与语音里导入、删除了跟着变） */
+  private readonly voice: FakeVoiceSide;
   /** 单独配了模型的负责人，只在内存里 */
   private readonly ownModels = new Map<string, ModelChoice>(SEEDED_MODELS);
   /** 单独设了自动压缩点的 agent，只在内存里 */
@@ -134,16 +144,33 @@ export class FakeAgentSettings {
   /** 角色，只在内存里：名字 + 音色绑成一个，每个 agent 选一个；默认角色的名字是全局名字（原型里就是默认的"二狗"） */
   private roles: { id: string; name: string; voiceId?: string }[] = [
     { id: "role-default", name: defaultAssistantName() },
-    { id: "role-xiaoming", name: "小明" },
+    { id: "role-xiaoming", name: "小明", voiceId: "v-sample-2" },
   ];
   private defaultRoleId = "role-default";
   private readonly assignments = new Map<string, string>();
   private nextRoleSeq = 1;
 
-  constructor(prompts: FakeSystemPrompts, modelSettings: () => ModelSettings, voices: () => ReferenceVoiceList) {
+  constructor(prompts: FakeSystemPrompts, modelSettings: () => ModelSettings, voice: FakeVoiceSide) {
     this.prompts = prompts;
     this.modelSettings = modelSettings;
-    this.voices = voices;
+    this.voice = voice;
+  }
+
+  /** 参考音色：语音插件停用了时一条都没有（和守护进程一样：没有清单、没有全局默认的那个） */
+  private voices(): ReferenceVoiceList {
+    return this.voice.on() ? this.voice.list() : { voices: [] };
+  }
+
+  /** 语音插件停用了时角色表、⚙ 面板里写的那一句（守护进程的 voiceUnavailable） */
+  private voiceOff(): string | undefined {
+    return this.voice.on() ? undefined : fakeText("语音插件没启用");
+  }
+
+  /** 写音色前查一下：语音插件停用了拒，没有这个参考音色拒 */
+  private checkVoice(voiceId: string): void {
+    const off = this.voiceOff();
+    if (off !== undefined) throw new Error(off);
+    if (!this.voices().voices.some((v) => v.id === voiceId)) throw new Error(`没有这个参考音色：${voiceId}`);
   }
 
   /** 设置 · 模型页上列出的单独配了模型的负责人 */
@@ -308,7 +335,7 @@ export class FakeAgentSettings {
     return this.roles.map((role) => ({ id: role.id, name: role.id === this.defaultRoleId ? defaultAssistantName() : role.name, isDefault: role.id === this.defaultRoleId }));
   }
 
-  /** 设置 · 角色与声音那一页：编的，和守护进程的 GET /api/agent-roles 一个样子 */
+  /** 设置 · 角色与语音那一页：编的，和守护进程的 GET /api/agent-roles 一个样子 */
   rolesView(): AgentRolesView {
     const agents = this.configurableAgentIds().map((agentId) => {
       const who = this.who(agentId);
@@ -330,7 +357,8 @@ export class FakeAgentSettings {
         usedBy: usedBy.get(role.id) ?? [],
       };
     });
-    return { defaultRoleId: this.defaultRoleId, roles, agents, voices: list.voices, ...(fallback ? { defaultVoiceId: fallback.id } : {}) };
+    const off = this.voiceOff();
+    return { defaultRoleId: this.defaultRoleId, roles, agents, ...(off === undefined ? { voices: list.voices } : { voiceUnavailable: off }), ...(fallback ? { defaultVoiceId: fallback.id } : {}) };
   }
 
   /** 新建一个角色：名字照起名的规矩查，音色要现在有的 */
@@ -338,7 +366,7 @@ export class FakeAgentSettings {
     const checked = checkAssistantName(body.name);
     if (!checked.ok) throw new Error(checked.error);
     const voiceId = body.voiceId === undefined || body.voiceId === null ? undefined : body.voiceId;
-    if (voiceId !== undefined && !this.voices().voices.some((v) => v.id === voiceId)) throw new Error(`没有这个参考音色：${voiceId}`);
+    if (voiceId !== undefined) this.checkVoice(voiceId);
     this.roles.push({ id: `role-fake-${this.nextRoleSeq++}`, name: checked.name, ...(voiceId === undefined ? {} : { voiceId }) });
     return this.rolesView();
   }
@@ -354,8 +382,12 @@ export class FakeAgentSettings {
     }
     if (body.voiceId !== undefined) {
       if (body.voiceId === null) delete role.voiceId;
-      else if (!this.voices().voices.some((v) => v.id === body.voiceId)) throw new Error(`没有这个参考音色：${body.voiceId}`);
-      else role.voiceId = body.voiceId;
+      else {
+        this.checkVoice(body.voiceId);
+        role.voiceId = body.voiceId;
+        // 默认角色的音色就是全局选中的那个：给它换音色等于换全局默认的那个
+        if (role.id === this.defaultRoleId) this.voice.select(body.voiceId);
+      }
     }
     return this.rolesView();
   }
@@ -413,7 +445,7 @@ export class FakeAgentSettings {
       ...(who.readOnly ? { readOnly: who.readOnly } : {}),
       identity: this.identityOf(agentId),
       roles: this.roleOptions(),
-      voices: list.voices,
+      ...(this.voiceOff() === undefined ? { voices: list.voices } : { voiceUnavailable: this.voiceOff()! }),
       ...(fallback ? { defaultVoiceId: fallback.id } : {}),
       prompt: {
         state: own?.mode ?? "template",

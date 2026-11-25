@@ -1,5 +1,5 @@
 // "更多"：主导航放不下、收进来的那些项（消耗、记忆、设置，从末尾起收）；直接显示在导航里的项
-// 各自是一页，不再出现在"更多"里。设置下面的几页（外观与风格、关注类别、工作日规则、skill 库、语音、已配对设备……）照旧在设置里。
+// 各自是一页，不再出现在"更多"里。设置下面的几页（外观与风格、关注类别、工作日规则、skill 库、角色与语音、已配对设备……）照旧在设置里。
 // 工作日历升为主导航的日历（CalendarPage），设置里只留"工作日规则"（额外上班规则）。主导航收不下日历时，它也收进"更多"。
 // 地址都还是 #/more/<页>：同一页显示在"更多"里还是自己一页，看它现在收没收起。
 // 外观和风格不再摊在设置列表上，合成设置下面的一页"外观与风格"（#/more/appearance），和别的设置项一样点进去改。
@@ -21,7 +21,9 @@
 // 设置下面加一页"插件"（#/more/plugins，排在已配对设备后面）：看装了哪些插件，运行中停用、启用、移除（pages/more/PluginsPage.tsx）。
 // 日历挪进日历插件（网页插件的页面，plugins/calendar/）：它有自己的地址（PageSlot.route，#/calendar），"更多"里点了照旧去那一页，
 // 不在"更多"右边那一栏；日历插件停用时"更多"里没有它。
-// 设置 · 语音的页面内容是语音插件画的（settingsPages 插槽，plugins/voice/VoicePage.tsx）；地址、名字、在设置列表里的位置照旧在这里。
+// （471 以前）设置 · 语音的页面内容是语音插件画的（settingsPages 插槽，plugins/voice/VoicePage.tsx）；地址、名字、在设置列表里的位置在这里。
+// 471：「角色与声音」「语音」两页并成一页「角色与语音」（#/more/roles，内核的页面 pages/more/RolesPage.tsx），设置列表里只剩这一项；
+// 语音那几块（音色库、识别和合成、播放）是语音插件经 roleVoice 插槽画进这一页的。旧地址 #/more/voice 认作这一页。
 // 插件拥有、却没在用（停用了）的设置页：设置列表里不列，地址写"X插件没启用"。
 // "更多"的菜单里在收进来的导航项后面多一项"个人档案"（#/more/files，内核的页面，一直在；不是导航项，主导航放得下全部时
 // 导航上没有"更多"，就从设置 · 身份"我的名字"下面那一行、记忆页的链接进）。点进一个人是下一级，返回回到列表；列表的返回回到来处
@@ -33,7 +35,7 @@
 // 记忆插件停用时照旧："更多"里有个人档案，就是这一页。"加一个人"在标题栏上（PersonalFilesColumn）。
 // 设置 · 能力组里插件后面加一页"组件"（#/more/components，内核的页面，pages/more/ComponentsPage.tsx）：模型、语音这些大件
 // 装了哪些、多大、哪个版本，装 / 删 / 更新、暂停 / 继续 / 取消、从文件导入；没装的组件对应的功能在界面上灰掉，点一下来这里装。
-// 设置列表从 12 项平铺改成四组可折叠——身份（名字、语言、外观与风格、语音）、能力（模型、skill 和 MCP、插件、浏览与填框）、
+// 设置列表从 12 项平铺改成四组可折叠——身份（名字、角色与语音、语言、外观与风格）、能力（模型、skill 和 MCP、插件、浏览与填框）、
 // 规则（关注类别、系统提示、工作日规则）、数据与设备（删除素材、工具调用的完整内容、已配对设备、关于二狗）。组标题一行，点一下收起 / 展开，
 // 四组默认都展开，这台设备记住收起了哪几组（state/settings-groups.ts、app/page-settings-fold.ts）。组只是列表上的组织：地址照旧
 // #/more/<页>，插件停用时那一页不列的规矩、记忆页里已经有"删除素材"就不重复列的规矩都不变（settingsShown / settingsGroups）。
@@ -98,7 +100,6 @@ const PAGE_TITLES: Readonly<Record<Exclude<Sub, "language">, string>> = tTable({
   skills: "shell.pages.skills.title",
   prompts: "shell.pages.prompts.title",
   roles: "shell.pages.roles.title",
-  voice: "shell.pages.voice.title",
   browsing: "shell.pages.browsing.title",
   devices: "shell.pages.devices.title",
   plugins: "shell.pages.plugins.title",
@@ -127,7 +128,6 @@ const PAGE_SUBS: Readonly<Record<Exclude<Sub, "language">, string>> = tTable({
   skills: "shell.pages.skills.sub",
   prompts: "shell.pages.prompts.sub",
   roles: "shell.pages.roles.sub",
-  voice: "shell.pages.voice.sub",
   browsing: "shell.pages.browsing.sub",
   devices: "shell.pages.devices.sub",
   plugins: "shell.pages.plugins.sub",
@@ -159,12 +159,12 @@ const isPage = (row: SettingsRow): row is Sub => row !== "user-name" && row !== 
 
 /**
  * 设置的四组和组里的项，按显示顺序。组只是列表上的组织，每页的地址照旧 #/more/<页>。
- * 语音（音色）放"身份"（"二狗这个人"的声音）；会把它和名字合成"角色与声音"。
+ * 角色与语音（名字 + 音色）放"身份"（"二狗这个人"叫什么、什么声音）。
  */
 const SETTINGS_GROUPS: readonly { id: SettingsGroupId; rows: readonly SettingsRow[] }[] = [
-  // "角色与声音"紧挨着"我的名字"（助理的名字不再单独设：就是默认角色的名字，在这一页里改），语音页只留引擎状态和自动播放
+  // "角色与语音"紧挨着"我的名字"（助理的名字不再单独设：就是默认角色的名字，在这一页里改）；471 起原来的"语音"并进了这一页
   // "我的名字"下面一行去个人档案的链接（本人那份的姓名就是我的名字）
-  { id: "identity", rows: ["user-name", "personal-files-link", "roles", "language", "appearance", "voice", "enter-key"] },
+  { id: "identity", rows: ["user-name", "personal-files-link", "roles", "language", "appearance", "enter-key"] },
   // 设置 · Claude Code、设置 · Codex（各自的插件画的页，新建时的默认文件夹）排在插件后面；插件停用时不列
   // 设置 · 组件（模型、语音这些大件按需下载）紧挨着插件
   { id: "ability", rows: ["models", "skills", "plugins", "components", "claude-code", "codex", "browsing"] },
@@ -178,7 +178,7 @@ const SETTINGS_GROUPS: readonly { id: SettingsGroupId; rows: readonly SettingsRo
 
 /**
  * 设置列表里列哪几页（按显示顺序）：在用的网页插件页面里已经有的设置页不再列（记忆页里有成批删除，记忆插件停用时才列"删除素材"）；
- * 插件画的设置页（设置 · 语音），插件没在用时不列。顺序按四组摊平（组见 SETTINGS_GROUPS）
+ * 插件画的设置页（设置 · Claude Code、设置 · Codex），插件没在用时不列。顺序按四组摊平（组见 SETTINGS_GROUPS）
  */
 export function settingsShown(plugins: Pick<WebPluginHost, "list" | "unavailable">): Sub[] {
   const covered = new Set(plugins.list("pages").flatMap((p) => p.covers ?? []));
@@ -357,7 +357,7 @@ function SubPageCol({ page, item, onBack, go, navigate }: { page: Sub; item?: st
 }
 
 function SubPage({ page, item, go, navigate }: { page: Sub; item?: string; go(p: Sub): void; navigate: Navigate }) {
-  // 插件画的设置页（设置 · 语音）：在用的插件登记了就画它的；插件停用了写"X插件没启用"
+  // 插件画的设置页（设置 · Claude Code、设置 · Codex）：在用的插件登记了就画它的；插件停用了写"X插件没启用"
   const plugins = usePlugins();
   const drawn = plugins.get("settingsPages", page);
   if (drawn) return <drawn.Page navigate={navigate} />;
@@ -383,11 +383,8 @@ function SubPage({ page, item, go, navigate }: { page: Sub; item?: string; go(p:
     case "prompts":
       return <PromptsPage item={item} onOpen={(id) => navigate({ tab: "more", page: "prompts", item: id })} />;
     case "roles":
-      // 角色与声音：角色表、默认角色、每个 agent 用哪个角色
+      // 角色与语音：角色表、新建角色、每个 agent 用哪个角色；语音插件在用时下面还有音色库、识别和合成、播放
       return <RolesPage />;
-    case "voice":
-      // 语音插件画的（上面），谁都不认得时（只渲染一个组件的测试）空着
-      return null;
     case "browsing":
       return <BrowsingPage onOpenAuthorizedFolders={() => go("folder-grants")} />;
     case "folder-grants":
@@ -505,7 +502,7 @@ function MoreMenu({ wide, folded, current, go, navigate }: { wide: boolean; fold
  * 第一组"身份"的第一块是个人助理的名字（存在守护进程、各设备一样），紧挨着是"我的名字"（用户自己的名字，
  * 和助理的名字是两回事，两项挨着、各自写明"这是谁的名字"）；组里各页的名字、说明照 PAGE_TITLES / PAGE_SUBS，
  * 外观与风格的副标题是现在选的（外观和风格合成一项，点进去才是具体选项；"自动播放 agent 的语音"
- * 开关在语音页里）。四组之后是网页插件的设置分节；内核的"删除素材"只在没有哪个在用的插件页面包含它时列出
+ * 开关在角色与语音那一页最下面）。四组之后是网页插件的设置分节；内核的"删除素材"只在没有哪个在用的插件页面包含它时列出
  * （记忆插件停用时）。"数据与设备"里有工具调用的完整内容占了多大、"现在就清理"，最下面是"关于二狗"；
  * 在关于页连点版本号打开了 Debug 工具集的，它下面多一项"Debug 工具集"（1 小时内有效，到期就没了）
  */

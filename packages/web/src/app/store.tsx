@@ -171,7 +171,7 @@ interface Store {
    * 取失败时抛错（界面上按"跟默认"显示）
    */
   loadAgentRoles(): Promise<void>;
-  /** 新建一个角色（设置 · 角色与声音）：接口回的整份并进状态层 */
+  /** 新建一个角色（设置 · 角色与语音）：接口回的整份并进状态层 */
   createAgentRole(body: AgentRoleBody): Promise<AgentRolesView>;
   /** 改名 / 换音色（默认角色会同时改全局名字 / 全局选中的音色） */
   updateAgentRole(roleId: string, body: AgentRoleUpdateBody): Promise<AgentRolesView>;

@@ -2,7 +2,8 @@
 // - 从接口取回的那一份（UiState.agentRoles = GET /api/agent-roles）里认这个 agent 现在用哪个角色、名字和音色是什么；
 // - 写成话：⚙ 面板和角色页都写"现在：小明 · 音色：示例音色"；
 // - 改角色的名字时边打边查：和守护进程用同一个函数（协议包的 checkAssistantName），不合规的当场说、存不进去；
-// - "谁在用"是角色 id → agent 的 label（秘书那个 label 是名字占位，界面上换成名字）。
+// - "谁在用"是角色 id → agent 的 label（秘书那个 label 是名字占位，界面上换成名字）；
+// - 471：音色库里每个参考音色写哪些角色在用（按现在生效的音色算），音色下拉最后那一项「导入新音色…」的值。
 import {
   type AgentIdentityView,
   AGENT_PROFILE_NAME_SOURCE_LABEL,
@@ -99,4 +100,26 @@ export function roleUsageCount(role: AgentRoleView): string {
 export function defaultVoiceOptionLabel(view: AgentRolesView | undefined): string {
   const voice = view?.voices?.find((item) => item.id === view.defaultVoiceId);
   return voice === undefined ? t("state.agentRoles.followDefaultVoiceNone") : t("state.agentRoles.followDefaultVoice", { name: voice.name });
+}
+
+/**
+ * 音色下拉最后那一项「导入新音色…」的值（471）：选了不存，弹出导入框，导入成了那个角色当场用上新音色。
+ * 参考音色的 id 是 v-xxxxxxxx、"跟默认音色"是空串，撞不上
+ */
+export const IMPORT_VOICE_OPTION = "import-voice:";
+
+/**
+ * 用这个参考音色的角色（设置 · 角色与语音的音色库里每一条写"在用"）：按角色表里现在生效的音色算——
+ * 默认角色用的是全局选中的那个，没指定音色的角色跟它，指定的音色被删了的也跟它（和守护进程同一套）。按角色表的顺序
+ */
+export function rolesUsingVoice(view: AgentRolesView | undefined, voiceId: string): AgentRoleView[] {
+  return view?.roles.filter((role) => role.voiceId === voiceId) ?? [];
+}
+
+/** 音色库那一条写的："在用的角色：二狗（默认）、小明"；没有角色用它时"还没有角色用它" */
+export function voiceUsageText(view: AgentRolesView | undefined, voiceId: string): string {
+  const roles = rolesUsingVoice(view, voiceId);
+  if (roles.length === 0) return t("state.agentRoles.voiceUnused");
+  const names = roles.map((role) => (role.isDefault ? t("state.agentRoles.defaultRoleMark", { name: role.name }) : role.name));
+  return t("state.agentRoles.voiceUsedBy", { roles: names.join(t("common.listSeparator")) });
 }

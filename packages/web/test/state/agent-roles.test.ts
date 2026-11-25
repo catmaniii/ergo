@@ -20,8 +20,10 @@ import {
   reduce,
   replay,
   roleNameProblem,
+  rolesUsingVoice,
   roleUsageText,
   type UiInput,
+  voiceUsageText,
 } from "../../src/state/index.ts";
 import { frame } from "./events.ts";
 
@@ -145,6 +147,38 @@ describe("写成话", () => {
   test("没起过名：秘书的叫法是默认的名字", () => {
     const state = replay([withRoles(view({ agents: [{ agentId: "secretary", kind: "secretary", label: ASSISTANT_NAME_MARK, identity: identity() }] }))]);
     expect(agentLabelText(state, "secretary")).toBe("二狗");
+  });
+});
+
+// 471：设置 · 角色与语音的音色库里每个参考音色写哪些角色在用——按角色表里现在生效的音色算（默认角色用全局选中的那个，
+// 没指定音色的、指定的被删了的都跟它），和守护进程同一套
+describe("音色库：哪些角色在用这个音色", () => {
+  const roles = view({
+    roles: [
+      { id: "role-default", name: "阿福", isDefault: true, voiceId: "v-1", voiceName: "音色甲", usedBy: ["secretary"] },
+      { id: "role-xiaoming", name: "小明", isDefault: false, voiceId: "v-2", voiceName: "音色乙", usedBy: [] },
+      // 没指定音色：跟默认的音色甲
+      { id: "role-follow", name: "小周", isDefault: false, voiceId: "v-1", voiceName: "音色甲", usedBy: [] },
+    ],
+    voices: [
+      { id: "v-1", name: "音色甲", referenceText: "", durationMs: 0, sha256: "", importedAt: "" },
+      { id: "v-2", name: "音色乙", referenceText: "", durationMs: 0, sha256: "", importedAt: "" },
+      { id: "v-3", name: "音色丙", referenceText: "", durationMs: 0, sha256: "", importedAt: "" },
+    ],
+    defaultVoiceId: "v-1",
+  });
+
+  test("按角色表的顺序列出；默认角色标\"（默认）\"；没有角色用的写一句", () => {
+    expect(rolesUsingVoice(roles, "v-1").map((role) => role.id)).toEqual(["role-default", "role-follow"]);
+    expect(voiceUsageText(roles, "v-1")).toBe("在用的角色：阿福（默认）、小周");
+    expect(voiceUsageText(roles, "v-2")).toBe("在用的角色：小明");
+    expect(rolesUsingVoice(roles, "v-3")).toEqual([]);
+    expect(voiceUsageText(roles, "v-3")).toBe("还没有角色用它");
+  });
+
+  test("角色表还没取到：没有角色在用", () => {
+    expect(rolesUsingVoice(undefined, "v-1")).toEqual([]);
+    expect(voiceUsageText(undefined, "v-1")).toBe("还没有角色用它");
   });
 });
 

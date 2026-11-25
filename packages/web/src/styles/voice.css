@@ -322,7 +322,7 @@
   animation: v2-rise var(--fx-1) var(--ease) both;
 }
 
-/* 设置 · 语音：参考音色 */
+/* 设置 · 角色与语音的音色库：参考音色（471 起在这一页，原来是设置 · 语音） */
 .voice-ref-row {
   align-items: flex-start;
   margin-bottom: 8px;
@@ -349,7 +349,7 @@
 }
 
 /*
- * 角色：⚙ 面板里的那块（ui/agent-roles.tsx），和设置 · 角色与声音这一页（pages/more/RolesPage.tsx）。
+ * 角色：⚙ 面板里的那块（ui/agent-roles.tsx），和设置 · 角色与语音这一页（pages/more/RolesPage.tsx）。
  * 这一页是两张规整的表（2026-10-23 用户："做成规整的表格，现在都没对齐，太随意了"）：角色表（角色名 ｜ 音色 ｜ 谁在用 ｜ 操作）、
  * agent 表（agent ｜ 角色 ｜ 名字 ｜ 音色 ｜ 当前状态）。表格本身用全站那套 .tbl（pages.css），这里只管三件事：
  * 窄了横向滚（.tbl-scroll）、单元格里的输入框和下拉占满自己那一列、操作那一列不折行。
@@ -399,6 +399,10 @@
 .role-table .col-voice {
   width: 26%;
 }
+/* 语音插件停用时没有音色那一列（471）：名字那一列吃掉多出来的宽度，第一列照旧窄窄的只放单选钮 */
+.role-table.no-voice .col-role {
+  width: auto;
+}
 .role-table .col-used {
   width: 18%;
   font-size: var(--fs-s);
@@ -426,7 +430,31 @@
   width: 22%;
 }
 
-/* 设置 · 语音：识别、合成两个模型的状态。小签在前，说明（用的模型、设备、加载耗时；原因）跟在后面，窄了就折行 */
+/* 新建角色（471：名字和音色在同一个框里一次设好）：名字、音色两格并排，标签在上（照 .field），窄了换行；按钮照内容宽，不铺满一行 */
+.agent-role-line {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 16px;
+}
+.agent-role-line .inline-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 10px;
+  flex: 1 1 180px;
+  max-width: 320px;
+  font-size: var(--fs-m);
+  color: var(--muted);
+}
+.role-create-actions .btn {
+  flex: 0 0 auto;
+}
+/* 设置 · 角色与语音的音色库：每一条最后一行写哪些角色在用 */
+.voice-ref-usage {
+  margin-top: 2px;
+}
+
+/* 设置 · 角色与语音的"识别和合成"：两个模型的状态。小签在前，说明（用的模型、设备、加载耗时；原因）跟在后面，窄了就折行 */
 .voice-model-status {
   display: flex;
   align-items: baseline;

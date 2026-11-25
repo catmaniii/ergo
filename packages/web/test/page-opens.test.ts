@@ -7,7 +7,8 @@
 // 再在中文下打开设置 · 语言点 English，导航不刷新就换成英文。迁完一块就往 EN_DONE 里加。
 // 再走一遍停用记忆、提醒插件的（原型地址带 ?demo-plugins-off=memory,reminders）。
 // 日历也是插件：停用日历插件（?demo-plugins-off=calendar）后导航、"更多"、工作日规则、待办里都没有去日历的入口，#/calendar 写没启用。
-// 语音也是插件：停用语音插件（?demo-plugins-off=voice）后输入框没有话筒、设置里没有语音，#/more/voice 写没启用，每一页照样打得开。
+// 语音也是插件：停用语音插件（?demo-plugins-off=voice）后输入框没有话筒、设置 · 角色与语音里只剩名字相关的部分，每一页照样打得开。
+// 471：设置 · 角色与语音一页里名字和音色一起设（音色下拉最后一项「导入新音色…」当场导入并用上），旧地址 #/more/voice 跳到这一页。
 // 加了停用浏览插件的（"浏览"、侧边栏模式写没启用）。
 // 每套风格量聊天里收成一行的那几种（一样宽、和对话气泡最宽处一样宽、左边对齐、行尾 › 在同一条竖线上、窄窗口下露全点得到），
 // 侧边栏模式收到交来的外观马上换风格；"浏览"页把浏览侧边栏开合交给页面桥（关着悬浮按钮常驻右下角）。
@@ -190,7 +191,9 @@ const EN_DONE: { hash: string; selector: string; except?: string; wideOnly?: boo
   { hash: "#/more/about", selector: ".about-head" },
   { hash: "#/more/about", selector: ".about-facts dt" },
   { hash: "#/more/about", selector: ".about-log .sec-head" },
-  ...["devices", "voice", "watch", "models", "workday-rules", "browsing", "appearance"].map((p) => ({ hash: `#/more/${p}`, selector: ".sec-head" })),
+  ...["devices", "roles", "watch", "models", "workday-rules", "browsing", "appearance"].map((p) => ({ hash: `#/more/${p}`, selector: ".sec-head" })),
+  // 设置 · 角色与语音（471）：角色表的表头、音色下拉（「导入新音色…」、跟默认音色）、音色库每一条的时长、导入时间、在用的角色（音色名、逐字稿是内容）
+  { hash: "#/more/roles", selector: ".role-table th, .role-table option[value='import-voice:'], .voice-ref-usage" },
   // 目录授权：最上面授权的文件夹（"添加文件夹"那一排），说明、每条授权的标签和为什么给、使用记录（个人助理的名字是用户起的，不算）
   { hash: "#/more/folder-grants", selector: ".af-actions" },
   { hash: "#/more/folder-grants", selector: ".sec-head", except: ".assistant-name" },
@@ -2460,15 +2463,20 @@ describe.skipIf(!CHROME)("打开页面不崩（构建产物在真的 Chrome 里�
     }, 60_000);
   }
 
-  // 语音插件停用时输入框没有话筒（一律打字）、设置里没有语音；默认全开时都在
-  test("停用语音插件（?demo-plugins-off=voice）手机宽：每一页都打得开；输入框没有话筒，设置里没有语音，#/more/voice 写没启用；默认全开时都在", async () => {
+  // 语音插件停用时输入框没有话筒（一律打字）、设置 · 角色与语音里只剩名字相关的部分；默认全开时都在
+  test("停用语音插件（?demo-plugins-off=voice）手机宽：每一页都打得开；输入框没有话筒，角色与语音里没有音色那一列和语音那几块；默认全开时都在", async () => {
+    const VOICE_PARTS = ".role-table th.col-voice, .voice-ref-row, .voice-engines, .autoplay-switch";
     const on = await open({ width: 390, height: 844 });
     await on.page.evaluate(`window.location.hash = "#/secretary"`);
     await on.page.waitForTimeout(300);
     expect(await on.page.locator(".voice-toggle").count()).toBe(1);
     await on.page.evaluate(`window.location.hash = "#/more/settings"`);
     await on.page.waitForTimeout(300);
-    expect(await on.page.locator('[data-page="voice"]').count()).toBe(1);
+    // 471：设置列表里只有"角色与语音"，没有单独的"语音"
+    expect([await on.page.locator('[data-page="roles"]').count(), await on.page.locator('[data-page="voice"]').count()]).toEqual([1, 0]);
+    await on.page.evaluate(`window.location.hash = "#/more/roles"`);
+    await on.page.waitForSelector(".voice-engines");
+    expect(await on.page.locator(VOICE_PARTS).count()).toBeGreaterThanOrEqual(4);
     await on.page.close();
     expect(on.errors).toEqual([]);
 
@@ -2485,13 +2493,68 @@ describe.skipIf(!CHROME)("打开页面不崩（构建产物在真的 Chrome 里�
     expect(await page.locator(".composer textarea").count()).toBeGreaterThan(0);
     await page.evaluate(`window.location.hash = "#/more/settings"`);
     await page.waitForTimeout(300);
-    expect(await page.locator('[data-page="voice"]').count()).toBe(0);
+    expect([await page.locator('[data-page="roles"]').count(), await page.locator('[data-page="voice"]').count()]).toEqual([1, 0]);
+    // 旧地址照样跳到角色与语音：名字照常能设，音色那一列、音色库、识别和合成、播放都没有，写着语音插件没启用
     await page.evaluate(`window.location.hash = "#/more/voice"`);
+    await page.waitForSelector(".role-table");
     await page.waitForTimeout(300);
+    expect(await page.evaluate("location.hash")).toBe("#/more/roles");
+    expect(await page.locator(VOICE_PARTS).count()).toBe(0);
+    expect(await page.locator(".role-table input.input").count()).toBeGreaterThan(0);
     expect(await bodyText(page)).toContain("语音插件没启用");
     await page.close();
     expect(errors).toEqual([]);
     expect(empty).toEqual([]);
+  }, 60_000);
+
+  // 471：设置 · 角色与语音一页里名字和音色一起设。角色表里音色下拉选「导入新音色…」弹出导入框，导入成了这个角色当场用上新音色；
+  // 新建角色的框里同样能当场导入、导入完自动选上；给默认角色换音色就是换全局默认的那个（没有"用这个"了）；音色库写着哪些角色在用。
+  // 原型的参考音色：示例音色（全局默认，默认角色"二狗"用）、小张的声音（"小明"用）
+  test("设置 · 角色与语音电脑宽：从上到下六块；角色表、新建角色里都能当场导入音色并用上；音色库写着哪些角色在用", async () => {
+    const { page, errors } = await open({ width: 1280, height: 800 });
+    await page.evaluate(`window.location.hash = "#/more/roles"`);
+    await page.waitForSelector(".role-table select");
+    await page.waitForSelector(".voice-ref-usage");
+    expect(await page.locator(".scroll.page-pad > section.sec > .sec-head h3").allInnerTexts()).toEqual(["角色表", "新建角色", "每个 agent 用哪个角色", "音色库", "识别和合成", "播放"]);
+    const usage = () => page.locator(".voice-ref-usage").allInnerTexts();
+    expect(await usage()).toEqual(["在用的角色：二狗（默认）", "在用的角色：小明"]);
+    expect(await page.getByRole("button", { name: "用这个" }).count()).toBe(0);
+    /** 在开着的导入框里填名字、给一段录音，点导入，等框关掉 */
+    const importVoice = async (name: string) => {
+      await page.waitForSelector(".modal");
+      await page.locator(".modal .field input").first().fill(name);
+      await page.locator('.modal input[type="file"]').setInputFiles({ name: "voice.wav", mimeType: "audio/wav", buffer: Buffer.from("RIFF0000WAVE") });
+      await page.locator(".modal .auth-actions .btn.primary").click();
+      await page.waitForSelector(".modal", { state: "detached" });
+    };
+    const picked = (select: string, index: number) => page.locator(select).nth(index).evaluate((el) => (el as HTMLSelectElement).selectedOptions[0]?.textContent);
+
+    // 角色表：小明那一行选「导入新音色…」——下拉照旧停在原来那一项，弹出导入框；导入成了小明当场换上新音色
+    const xiaoming = page.locator(".role-table select").nth(1);
+    expect(await xiaoming.locator("option").last().textContent()).toBe("导入新音色…");
+    await xiaoming.selectOption("import-voice:");
+    expect(await picked(".role-table select", 1)).toBe("小张的声音");
+    await importVoice("阿秀的声音");
+    await page.waitForFunction(`document.querySelectorAll(".role-table select")[1].selectedOptions[0]?.textContent === "阿秀的声音"`);
+    expect(await usage()).toEqual(["在用的角色：二狗（默认）", "还没有角色用它", "在用的角色：小明"]);
+
+    // 新建角色：名字和音色一个框里设，音色下拉里当场导入，导入完自动选上
+    await page.getByRole("button", { name: "新建角色" }).click();
+    await page.locator(".agent-role-line input").fill("阿珍");
+    await page.locator(".agent-role-line select").selectOption("import-voice:");
+    await importVoice("阿珍的声音");
+    await page.waitForFunction(`document.querySelector(".agent-role-line select")?.selectedOptions[0]?.textContent === "阿珍的声音"`);
+    await page.getByRole("button", { name: "新建角色" }).click();
+    await page.waitForFunction(`document.querySelectorAll(".role-table tbody tr").length === 3`);
+    expect(await picked(".role-table select", 2)).toBe("阿珍的声音");
+
+    // 给默认角色换音色 = 换全局默认的那个：别的角色下拉里"跟默认音色"跟着写它
+    await page.locator(".role-table select").first().selectOption({ label: "小张的声音" });
+    await page.waitForFunction(`document.querySelectorAll(".voice-ref-usage")[1]?.textContent === "在用的角色：二狗（默认）"`);
+    expect(await usage()).toEqual(["还没有角色用它", "在用的角色：二狗（默认）", "在用的角色：小明", "在用的角色：阿珍"]);
+    expect(await page.locator(".role-table select").nth(1).locator("option").first().textContent()).toBe("跟默认音色（小张的声音）");
+    await page.close();
+    expect(errors).toEqual([]);
   }, 60_000);
 
   test.each([

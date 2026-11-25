@@ -4,7 +4,7 @@
 
 > **The code is the source of truth. If you change the implementation, update this page too.** Every row names its source: a file plus a function or constant. Paths without a package name are under `packages/daemon/src/`; other packages are written in full. When this page and the code disagree, trust the code and come back to fix this page. Anything not checked is marked "not verified".
 
-"Roles" here means the kinds of agent in ergo: what each one can do, and why. It is not the "role" in Settings · Roles & voices (a name plus a voice). ergo also doesn't give owners job roles like "engineer" or "researcher": an owner can do what its toolkit allows ([ADR-0003](architecture/adr/0003-no-roles-toolkit-per-project.md), in Chinese). Terms follow [CONTEXT.md](../CONTEXT.md) (in Chinese).
+"Roles" here means the kinds of agent in ergo: what each one can do, and why. It is not the "role" in Settings · Roles & voice (a name plus a voice). ergo also doesn't give owners job roles like "engineer" or "researcher": an owner can do what its toolkit allows ([ADR-0003](architecture/adr/0003-no-roles-toolkit-per-project.md), in Chinese). Terms follow [CONTEXT.md](../CONTEXT.md) (in Chinese).
 
 ## The kinds of agent
 

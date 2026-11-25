@@ -259,7 +259,7 @@ function about(name: string): Omit<PluginInfo, "state" | "needs" | "neededBy" | 
           say("你发过的语音的录音", "Recordings of the voice messages you sent"),
           say("二狗合成出的语音（音频文件）", "Voice messages ergo synthesized (the audio files)"),
           say("语音记录里的文字：识别出的文字、二狗念的原文（聊天里语音气泡的「转文字」）", 'Text in voice records: what was recognized and what ergo read aloud ("To text" on voice bubbles in chats)'),
-          say("参考音色（设置 · 语音里导入的录音和逐字稿）", "Reference voices (the recordings and transcripts imported in Settings · Voice)"),
+          say("参考音色（设置 · 角色与语音里导入的录音和逐字稿）", "Reference voices (the recordings and transcripts imported in Settings · Roles & voice)"),
           say("待办里「语音识别不可用」「要合成语音，得先导入参考音色」这两种说明", 'Notes in the inbox like "Speech recognition unavailable" and "Import a reference voice to get voice replies"'),
         ],
         keeps: [

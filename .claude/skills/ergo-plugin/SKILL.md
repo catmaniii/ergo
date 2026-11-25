@@ -86,7 +86,8 @@ description: 写或改二狗（ergo）插件时用：新功能做成插件、改
 |---|---|---|
 | `pages` | 自己一页和导航项，地址默认 `#/more/<id>`，不改核心 | 记忆；有自己地址的看日历 |
 | `settingsSections` | 设置列表最下面的一节，不改核心 | `packages/web/test/plugins/host.test.ts` |
-| `settingsPages` | 设置下面单独一页，要改核心，见下 | 语音、Claude Code、Codex |
+| `settingsPages` | 设置下面单独一页，要改核心，见下 | Claude Code、Codex |
+| `roleVoice` | 设置 · 角色与语音（核心的页）里语音那几块：导入框、音色库、识别和合成、播放 | 语音 |
 | `cards`、`boardEntries`、`calendar` | 卡片的画法、看板条目、日历上的东西 | 提醒 |
 | `chatItems`、`details` | 对话里的条目和详情 | 记忆 |
 | `composerVoice`、`background` | 输入框的语音、不画东西的后台部件 | 语音 |
@@ -98,7 +99,7 @@ description: 写或改二狗（ergo）插件时用：新功能做成插件、改
 **加设置页。** 内容简单的用 `pages` 或 `settingsSections`。真要 `settingsPages`（`id` 是 `demo`），这几处都改：
 
 1. `packages/web/src/app/route-hash.ts`：`MORE_PAGES`、`SETTINGS_PAGES` 各加一项。
-2. `packages/web/src/pages/MorePage.tsx`：`PAGE_TITLES`、`PAGE_SUBS` 各一行；`SETTINGS_GROUPS` 挑一组加进 `rows`；`SubPage` 的 switch 和 `case "voice"` 写在一起回 `null`（内容是插件画的，这里只是没插件时的退路）。
+2. `packages/web/src/pages/MorePage.tsx`：`PAGE_TITLES`、`PAGE_SUBS` 各一行；`SETTINGS_GROUPS` 挑一组加进 `rows`；`SubPage` 的 switch 不用加（内容是插件画的，`SubPage` 先取插件登记的那一页）。
 3. `packages/protocol/locales/zh-CN/shell.json` 和 `en/` 同名文件：`shell.pages.demo.title`、`shell.pages.demo.sub`（`id` 带连字符的写成小驼峰）。
 4. 插件里 `owns: { settingsPages: ["demo"] }`，`ctx.register("settingsPages", { id: "demo", Page })`。照 `packages/web/src/plugins/claude-code/`。
 
