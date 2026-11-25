@@ -8,7 +8,7 @@
 // 自动压缩点（420）：默认取原型的模型设置（设置 · 模型里改了这里跟着变），记账本的负责人单独设了 30 万；
 // 用 Claude Code 的个人博客的负责人这一项灰着（它自己管压缩）。范围照守护进程同一个函数查。
 // 角色（设置 · 角色与语音）：471 起一个角色 = 名字 + 一段录音。和守护进程一样：默认角色的录音就是全局选中的那段；
-// 给角色传一段录音 = 导入（内部名字取角色名）+ 用上 + 旧的那段没有别的角色在用就删；带录音新建角色一步做完；删角色时它自己的录音没人用也删。
+// 给角色传一段录音 = 导入（内部名字取角色名）+ 用上；带录音新建角色一步做完；换掉、删掉角色时旧的那段录音留着（475），没人用就列在"没有角色在用的录音"里。
 // 编的三个角色：二狗（默认，自己的录音"示例音色"）、小明（跟默认角色的声音）、小张（自己的录音"小张的声音"）；
 // 另有一段以前导入、现在没有角色在用的（fake-http.ts）。语音插件停用了（?demo-plugins-off=voice）时角色表里没有录音、写"语音插件没启用"，传录音被拒。
 import {
@@ -182,28 +182,26 @@ export class FakeAgentSettings {
     return (withDefault && this.voices().currentId === voiceId) || this.roles.some((role) => role.id !== this.defaultRoleId && role.voiceId === voiceId);
   }
 
-  /** 没有角色在用了就删掉这段录音（和守护进程一样）；rollback：刚导入、没给成角色的那段 */
-  private dropIfUnused(voiceId: string, rollback = false): void {
+  /** 撤回刚导入、没给成角色的那段录音（和守护进程一样）；换掉、删掉角色时的旧录音不走这里：留着（475） */
+  private dropFreshImport(voiceId: string): void {
     if (this.voiceOff() !== undefined || !this.voices().voices.some((v) => v.id === voiceId)) return;
-    if (!this.recordingInUse(voiceId, !rollback)) this.voice.remove(voiceId);
+    if (!this.recordingInUse(voiceId, false)) this.voice.remove(voiceId);
   }
 
-  /** 给角色传一段录音：导入（内部名字取角色名）、这个角色用上、旧的那段没有别的角色在用就删 */
+  /** 给角色传一段录音：导入（内部名字取角色名）、这个角色用上；旧的那段留着（475） */
   async setRoleRecording(roleId: string, audio: Blob): Promise<AgentRolesView> {
     const off = this.voiceOff();
     if (off !== undefined) throw new Error(off);
     const role = this.roles.find((item) => item.id === roleId);
     if (role === undefined) throw new Error(`没有这个角色：${roleId}`);
     const isDefault = role.id === this.defaultRoleId;
-    const previous = isDefault ? this.voices().currentId : role.voiceId;
     const voice = await this.voice.import(isDefault ? defaultAssistantName() : role.name, audio);
     if (!this.roles.includes(role)) {
-      this.dropIfUnused(voice.id, true);
+      this.dropFreshImport(voice.id);
       throw new Error(`没有这个角色：${roleId}`);
     }
     role.voiceId = voice.id;
     if (isDefault) this.voice.select(voice.id);
-    if (previous !== undefined && previous !== voice.id) this.dropIfUnused(previous);
     return this.rolesView();
   }
 
@@ -455,10 +453,8 @@ export class FakeAgentSettings {
     if (role.isDefault) throw new Error("默认角色不能删：先把别的角色设成默认角色");
     // 和守护进程一样写 agent 的叫法：秘书的叫法是名字占位，这句话直接显示，换成名字
     if (role.usedBy.length > 0) throw new Error(`这个角色还有 agent 在用：${role.usedBy.map((agentId) => fillAssistantName(this.who(agentId).label, defaultAssistantName())).join("、")}`);
-    const own = this.roles.find((item) => item.id === roleId)?.voiceId;
+    // 它自己的录音留着（475）：没有别的角色在用时列在"没有角色在用的录音"里
     this.roles = this.roles.filter((item) => item.id !== roleId);
-    // 它自己的录音：没有别的角色在用就一起删
-    if (own !== undefined) this.dropIfUnused(own);
     return this.rolesView();
   }
 

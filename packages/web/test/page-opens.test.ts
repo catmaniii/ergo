@@ -2509,7 +2509,7 @@ describe.skipIf(!CHROME)("打开页面不崩（构建产物在真的 Chrome 里�
 
   // 471：设置 · 角色与语音一页里一个角色 = 名字 + 一段录音（用户："你就上传一个音频文件，然后直接输一个角色名就够了"）。
   // 角色表声音那一格：有自己录音的写多长、试听、换一段，没有的写跟默认角色的声音、上传录音；上传 / 换一段弹的框只选录音文件，
-  // 传好这个角色当场用上，旧的那段没有别的角色在用就删；新建角色名字 + 录音一步建好；以前导入、没有角色在用的录音列在下面，能用它建一个角色。
+  // 传好这个角色当场用上，旧的那段留着（475：成了没有角色在用的录音）；新建角色名字 + 录音一步建好；以前导入、没有角色在用的录音列在下面，能用它建一个角色。
   // 原型：二狗（默认，自己的录音 6.4 秒）、小明（跟默认角色的声音）、小张（自己的录音 8.2 秒），另有一段没有角色在用的长录音
   test("设置 · 角色与语音电脑宽：从上到下六块；传录音只选文件、当场用上；新建角色名字加录音一步建好；没有角色在用的录音能拿来建角色", async () => {
     const { page, errors } = await open({ width: 1280, height: 800 });
@@ -2553,13 +2553,13 @@ describe.skipIf(!CHROME)("打开页面不崩（构建产物在真的 Chrome 里�
     await page.waitForSelector(".modal", { state: "detached" });
     await page.waitForFunction(`document.querySelectorAll(".role-voice-line")[1]?.textContent === "录音 3.0 秒"`);
 
-    // 小张：换一段——旧的那段没有别的角色在用，删掉（没有角色在用的录音那一块不多出它）
+    // 小张：换一段——旧的那段不删（475），进了没有角色在用的录音
     await page.locator(".role-table .role-row").nth(2).getByRole("button", { name: "换一段" }).click();
     await page.locator('.modal input[type="file"]').setInputFiles(file);
     await page.locator(".modal .auth-actions .btn.primary").click();
     await page.waitForSelector(".modal", { state: "detached" });
     await page.waitForFunction(`document.querySelectorAll(".role-voice-line")[2]?.textContent === "录音 3.0 秒"`);
-    expect(await unused()).toEqual(["示例音色（长录音）"]);
+    expect(await unused()).toEqual(["小张的声音", "示例音色（长录音）"]);
 
     // 新建角色：名字 + 录音一步建好，用的是自己的录音
     await page.getByRole("button", { name: "新建角色" }).click();
@@ -2569,13 +2569,13 @@ describe.skipIf(!CHROME)("打开页面不崩（构建产物在真的 Chrome 里�
     await page.waitForFunction(`document.querySelectorAll(".role-table tbody tr").length === 4`);
     expect(await lines()).toEqual(["录音 6.4 秒", "录音 3.0 秒", "录音 3.0 秒", "录音 3.0 秒"]);
 
-    // 没有角色在用的那段：用它建一个角色（填名字就建），建好那一块就没了
-    await page.getByRole("button", { name: "用它建一个角色" }).click();
+    // 没有角色在用的那段长录音：用它建一个角色（填名字就建），建好它就不在那一块里了
+    await page.locator(".voice-ref-row", { hasText: "示例音色（长录音）" }).getByRole("button", { name: "用它建一个角色" }).click();
     await page.locator(".voice-make-role input").fill("老周");
     await page.locator(".voice-make-role .btn.primary").click();
     await page.waitForFunction(`document.querySelectorAll(".role-table tbody tr").length === 5`);
     expect(await lines()).toEqual(["录音 6.4 秒", "录音 3.0 秒", "录音 3.0 秒", "录音 3.0 秒", "从 2 分 10 秒的录音里截了开头 14.6 秒"]);
-    expect(await unused()).toEqual([]);
+    expect(await unused()).toEqual(["小张的声音"]);
     await page.close();
     expect(errors).toEqual([]);
   }, 60_000);

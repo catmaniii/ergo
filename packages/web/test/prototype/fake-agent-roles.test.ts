@@ -33,7 +33,7 @@ describe("原型里删在用的角色", () => {
   });
 });
 
-// 471：一个角色 = 名字 + 一段录音。原型和守护进程一样：传录音一步做完，旧的那段没人用就删；带录音新建；删角色时它的录音没人用也删
+// 471：一个角色 = 名字 + 一段录音。原型和守护进程一样：传录音一步做完；带录音新建；换掉、删掉角色时旧的那段录音留着（475）
 describe("原型里角色的录音", () => {
   const audio = () => new Blob([new Uint8Array([1, 2, 3])], { type: "audio/wav" });
   const own = (view: Awaited<ReturnType<FakeDaemonHttp["agentRoles"]>>, name: string) => view.roles.find((role) => role.name === name)!;
@@ -48,21 +48,22 @@ describe("原型里角色的录音", () => {
     expect(view.voices!.map((voice) => voice.id)).toEqual(["v-sample", "v-sample-2", "v-proto-trimmed"]);
   });
 
-  test("给小明传一段：用上自己的；给小张换一段：旧的那段没人用了就删；默认角色换一段 = 换全局选中的那段", async () => {
+  test("给小明传一段：用上自己的；给小张换一段：旧的那段留着、成了没有角色在用的；默认角色换一段 = 换全局选中的那段，旧的也留着", async () => {
     const http = new FakeDaemonHttp();
     const ming = await http.setAgentRoleVoice("role-xiaoming", audio());
     expect(own(ming, "小明")).toMatchObject({ voiceSource: "own" });
     expect(ming.voices!.find((voice) => voice.id === own(ming, "小明").voiceId)!.name).toBe("小明");
     const zhang = await http.setAgentRoleVoice("role-xiaozhang", audio());
-    expect(zhang.voices!.map((voice) => voice.id)).not.toContain("v-sample-2");
+    expect(zhang.voices!.map((voice) => voice.id)).toContain("v-sample-2");
+    expect(zhang.roles.some((role) => role.voiceId === "v-sample-2")).toBe(false);
     const def = await http.setAgentRoleVoice("role-default", audio());
     expect(def.defaultVoiceId).toBe(own(def, "二狗").voiceId);
-    expect(def.voices!.map((voice) => voice.id)).not.toContain("v-sample");
+    expect(def.voices!.map((voice) => voice.id)).toContain("v-sample");
     // 没有角色在用的那段老录音不动
     expect(def.voices!.map((voice) => voice.id)).toContain("v-proto-trimmed");
   });
 
-  test("带录音新建角色：一步建好、用自己的录音；名字不合规不导入；删掉它时录音一起删", async () => {
+  test("带录音新建角色：一步建好、用自己的录音；名字不合规不导入；删掉它时录音留着", async () => {
     const http = new FakeDaemonHttp();
     const before = (await http.agentRoles()).voices!.length;
     await refusal(http.createAgentRole({ name: "一二三四五六七八九", audio: audio() }));
@@ -71,7 +72,7 @@ describe("原型里角色的录音", () => {
     const xiu = own(made, "阿秀");
     expect(xiu.voiceSource).toBe("own");
     const after = await http.deleteAgentRole(xiu.id);
-    expect(after.voices!.map((voice) => voice.id)).not.toContain(xiu.voiceId);
+    expect(after.voices!.map((voice) => voice.id)).toContain(xiu.voiceId);
   });
 
   test("语音插件停用了：传录音被拒（说语音插件没启用）", async () => {

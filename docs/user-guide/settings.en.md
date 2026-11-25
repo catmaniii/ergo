@@ -69,7 +69,7 @@ See [Memory](memory.en.md) for more.
 **Good to know:**
 
 - Changing the default role's recording changes ergo's own voice: roles that use the default role's voice change with it.
-- When you replace a recording or delete a role, the old recording is deleted too if no other role uses it.
+- Replacing a recording or deleting a role keeps the old recording: if no other role uses it, it shows up under **Recordings no role uses**, ready to use again; delete it there if you don't need it.
 - While the default role has no recording, agents reply in text only.
 - When the Voice plugin is off, this page only has names: no voice column and none of the sections below it.
 - The old **Voice** item was merged into this page; old links open this page.

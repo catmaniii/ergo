@@ -1232,7 +1232,7 @@
   "pages.voice.pickLabel": "Recording (optional)",
   "pages.voice.pickHint": "Leave it empty to use the default role's voice; long recordings are trimmed automatically",
   "pages.voice.unusedTitle": "Recordings no role uses",
-  "pages.voice.unusedHint": "Recordings imported earlier that no role uses now. Make a role from one, or delete it if you don't need it.",
+  "pages.voice.unusedHint": "Recordings no role uses right now: when you replace a role's recording or delete a role, the old one stays here. Make a role from one, or delete it if you don't need it.",
   "pages.voice.makeRole": "Make a role from it",
   "pages.voice.makeRoleConfirm": "Create",
   "pages.voice.roleMade": "Created the role “{name}” with this recording",
