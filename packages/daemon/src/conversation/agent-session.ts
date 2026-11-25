@@ -93,11 +93,9 @@
 //   （它还管摘要能写多长），pi 自己"窗口 − 16384"的自动压缩照旧是最后一道。没压成不连环重试：记下结果，等一段时间（auto-compact.ts）
 //   之后到了某一轮结束才再试；压缩时子进程退出（超时被结束）也算没压成。上次自动压缩的结果（二狗起的、pi 自己起的）给 ⚙ 和体检看。
 // -（会话回退）：navigateSession——先停稳手头这一轮（照 stopTurn：abort 再等它结束），
-//   拦着不交排队的消息、不开始下一条输入，子进程在会话树上挪（宿主协议的 navigate_session：回到某条输入之前、写分支摘要、叶子落盘），
-//   挪成了由调用方（rollback.ts）在同一段里把分支事件写进事件日志，然后放开：排着的消息交给新分支。休眠的、正在重新拉起的先拉起来再挪。
-//   子进程的运行时不自己写分支摘要的（能力清单 branch_summary 是 false，Claude Code，给了 ownBranchSummary 时问），停稳之后由这里按
-//   被放弃的那段里二狗自己记下的事件、用拉起它时的二狗模型另起一次写（navigationSummary → agent 管家的 recordedGeneration），写好的交给子进程；
-//   运行时报回的文件恢复结果（session_navigated.files）随挪成了的结果交给调用方。
+//   拦着不交排队的消息、不开始下一条输入，子进程在会话树上挪（宿主协议的 navigate_session：回到某条输入之前、放进调用方拼好的
+//   撤回说明（被放弃的那段在外面真做过事时才有，不经过模型）、叶子落盘），挪成了由调用方（rollback.ts）在同一段里把分支事件写进事件日志，
+//   然后放开：排着的消息交给新分支。休眠的、正在重新拉起的先拉起来再挪。运行时报回的文件恢复结果（session_navigated.files）随挪成了的结果交给调用方。
 // -（运行时，给了 launchBlocked 时）：要拉起子进程之前（有输入等着、现在压缩、范围审视、会话回退）先问一句"现在拉不拉得起"——
 //   负责人用的运行时插件停用了就不拉：输入留在队里、压缩等着、会话回退回这个原因；能拉起了由拉起它的模块 poke()。
 // -（运行时的斜杠命令、中途换运行时）：
@@ -137,7 +135,6 @@ import {
   PI_RUNTIME_ID,
   type RuntimeChoice,
   type RuntimeSwitchState,
-  type SeqRange,
   type SessionModelView,
   type ModelRetryEventPayload,
   type TurnEndEventPayload,
@@ -175,7 +172,7 @@ import { type AgentInputContext, prepareAgentInput } from "./agent-input.ts";
 import { afterAutoCompact, autoCompactDue, type AutoCompactState } from "./auto-compact.ts";
 import { type InputGate, unattendedInputGate } from "./input-gate.ts";
 import { finalParts, quoteMessage } from "./agent-replies.ts";
-import { recordedSegment, recordedTranscript, unreviewedRanges } from "./recorded-transcript.ts";
+import { recordedSegment, unreviewedRanges } from "./recorded-transcript.ts";
 import { modelSwitchedNote, modelSwitchFailedNote, sameModel } from "./model-switch.ts";
 import { clipModelError, modelErrorKind, modelFailedReason } from "./model-errors.ts";
 import type { SkillCommand } from "../skills/skill-command.ts";
@@ -235,24 +232,23 @@ export interface AgentSessionPanel {
 }
 
 /**
- * 会话树上挪：挪到哪、写不写分支摘要、落盘的记号（宿主协议 navigate_session 去掉 type、requestId）。
- * summary.abandoned 是被放弃的那段（会话频道上的序号段，停稳之后现算）——子进程的运行时不自己写分支摘要的（能力清单 branch_summary
- * 是 false，Claude Code），二狗按这几段里自己记下的事件、用这个 agent 的二狗模型另起一次写好交过去（宿主协议的 summary.written）
+ * 会话树上挪：挪到哪、落盘的记号、撤回后放进新分支上下文的那段话（宿主协议 navigate_session 去掉 type、requestId）。
+ * note：被放弃的那段在外面真做过事时调用方拼好的固定写法（那段不算数、已经做了哪些事、别重复做）和里面列了哪几次工具调用；
+ * 什么都没做的、切换分支的不给
  */
 export interface SessionNavigation {
   target: NavigateTarget;
   marker: SessionBranchMarker;
-  summary?: { instructions: string; abandoned?: () => readonly SeqRange[] };
+  note?: { text: string; callIds: readonly string[] };
 }
 
 /**
- * 挪成了：离开的那条分支在会话文件里的末端、新分支从哪一条长出来、写好的分支摘要、这是哪个会话（会话文件的名字）；
+ * 挪成了：离开的那条分支在会话文件里的末端、新分支从哪一条长出来、这是哪个会话（会话文件的名字）；
  * 还有运行时把它改过的文件恢复到撤回点没有（能力清单 rewind_files 的运行时才有）
  */
 export interface SessionNavigated {
   from: string;
   at: string;
-  summary?: string;
   session: string | undefined;
   files?: BranchFilesRewind;
 }
@@ -422,12 +418,6 @@ export interface AgentSessionOptions {
   /** 中途换运行时（见 switchRuntime）要的；不给就不能换 */
   runtimeSwitch?: AgentSessionRuntimeSwitch;
   /**
-   * 子进程的运行时自己写不写分支摘要（能力清单 branch_summary）：撤回时按此刻子进程的运行时问一句（没写是 pi）。不写的（Claude Code）
-   * 由二狗按自己记下的事件、用这个 agent 拉起时的二狗模型另起一次写（agent 管家的 recordedGeneration），写好交给子进程放进新分支的上下文。
-   * 不给是都自己写（pi 的规矩）
-   */
-  ownBranchSummary?(runtime: string): boolean;
-  /**
    * 子进程的运行时的范围审视由二狗另起（AgentRuntime.recordedScopeReview，Claude Code）：守护进程要的审视、压缩之前的审视都按二狗自己记下的事件、
    * 用审视的模型另起一次（见文件开头）。不给是都在子进程里做（pi 的规矩）
    */
@@ -596,7 +586,7 @@ export class AgentSession {
   private model: SessionModelView | undefined;
   /** 现在的子进程是按哪个模型拉起的（设置在它拉起之后改了没有） */
   private spawnedModel: ModelSpec | undefined;
-  /** 现在的子进程拉起时给的凭据、它的运行时（二狗替不自己写分支摘要的运行时另起一次写，用同一个模型和凭据） */
+  /** 现在的子进程拉起时给的凭据、它的运行时（二狗替自己不审视的运行时另起一次审视，用同一份凭据） */
   private spawnedCredentials: Record<string, string> = {};
   private spawnedRuntime: string = PI_RUNTIME_ID;
   /** 现在的子进程接着的会话开始时的模型和装配参数里的不一样（就绪时报的 differs） */
@@ -983,8 +973,8 @@ export class AgentSession {
 
   /**
    * 会话树上挪（会话回退；切换分支）。做法：先停稳手头这一轮（stopTurn：abort 再等它结束，
-   * 到点没停下就不挪，抛出原因），拦着不交排队的消息、不开始下一条输入；子进程不在（休眠、正在重新拉起）就先拉起来；送 navigate_session，
-   * 等子进程挪完（回退时它先写分支摘要）。挪成了在放开之前调 commit（调用方把分支事件写进事件日志——之后交出去的排队消息才落在新分支上），
+   * 到点没停下就不挪，抛出原因），拦着不交排队的消息、不开始下一条输入；子进程不在（休眠、正在重新拉起）就先拉起来；送 navigate_session
+   * （带着调用方拼好的撤回说明），等子进程挪完。挪成了在放开之前调 commit（调用方把分支事件写进事件日志——之后交出去的排队消息才落在新分支上），
    * 再放开：排着的消息交出去作为新分支的下一轮。没挪成抛出原因，会话没动
    */
   async navigateSession(
@@ -1006,16 +996,15 @@ export class AgentSession {
       if (!stopped) throw new RequestRejected("not_allowed", t(switching ? "conversation.session.switchNotStopped" : "conversation.session.rollbackNotStopped", { who: this.who() }));
       this.dropFollowUp();
       const proc = await this.readyProcess(timeouts.readyMs);
-      // 写分支摘要时不闲置退出（按需的负责人）
+      // 挪的时候不闲置退出（按需的负责人）
       const awake = proc.holdAwake("navigate");
       try {
         const requestId = randomUUID();
-        // 分支摘要：运行时自己写的交给它写；不自己写的二狗先按自己的记录写好（没写成就不挪，会话没动）
-        const summary = await this.navigationSummary(request);
+        const note = request.note;
         const report = await new Promise<SessionNavigatedReport | Error>((resolve) => {
           this.navigations.set(requestId, { proc, settle: resolve });
           try {
-            proc.send({ type: "navigate_session", requestId, target: request.target, marker: request.marker, ...(summary.command ? { summary: summary.command } : {}) });
+            proc.send({ type: "navigate_session", requestId, target: request.target, marker: request.marker, ...(note ? { summary: { written: note.text, callIds: [...note.callIds] } } : {}) });
           } catch (err) {
             this.navigations.delete(requestId);
             resolve(err instanceof Error ? err : new Error(String(err)));
@@ -1023,11 +1012,9 @@ export class AgentSession {
         });
         if (report instanceof Error) throw new RequestRejected("internal", t(switching ? "conversation.session.switchFailed" : "conversation.session.rollbackFailed", { error: report.message }));
         if (!report.ok) throw new RequestRejected("not_allowed", report.error);
-        const text = report.summary ?? summary.text;
         const navigated: SessionNavigated = {
           from: report.from,
           at: report.at,
-          ...(text === undefined ? {} : { summary: text }),
           session: this.sessionName,
           ...(report.files === undefined ? {} : { files: report.files }),
         };
@@ -1040,29 +1027,6 @@ export class AgentSession {
     } finally {
       this.navigating = false;
       release();
-    }
-  }
-
-  /**
-   * 撤回时的分支摘要交给子进程的样子：子进程的运行时自己写的（pi）照旧交 instructions；不自己写的（Claude Code）二狗按被放弃的那段里
-   * 自己记下的事件、用拉起它时的二狗模型和凭据另起一次写（一次性子进程，用量记在这个 agent 名下、purpose 是 branch_summary），交 written，
-   * 给人看的那段（text）留着记进分支摘要那条消息。那段里没有可写的（只有分隔线这些）就不写，同 pi；没写成抛出原因（not_allowed，会话没动）
-   */
-  private async navigationSummary(request: SessionNavigation): Promise<{ command?: { instructions: string } | { written: string }; text?: string }> {
-    const wanted = request.summary;
-    if (!wanted) return {};
-    if (this.options.ownBranchSummary?.(this.spawnedRuntime) !== false) return { command: { instructions: wanted.instructions } };
-    const turns = recordedTranscript(this.options.store, this.options.conversation, wanted.abandoned?.() ?? []);
-    if (turns.length === 0 || this.spawnedModel === undefined) return {};
-    try {
-      const written = await this.options.agents.recordedGeneration(
-        { task: { kind: "branch_summary", instructions: wanted.instructions }, model: this.spawnedModel, credentials: this.spawnedCredentials, turns, usageId: `branch-summary-${request.marker.branchId}` },
-        { agentId: this.options.agentId, attribution: this.usageAttribution() },
-      );
-      if (written.kind !== "branch_summary") return {};
-      return written.context ? { command: { written: written.context }, text: written.text } : {};
-    } catch (err) {
-      throw new RequestRejected("not_allowed", t("conversation.session.rollbackFailed", { error: err instanceof Error ? err.message : String(err) }));
     }
   }
 
@@ -1755,7 +1719,7 @@ export class AgentSession {
       case "compacted":
         return this.onCompacted(report);
       case "usage":
-        // 干活的那次调用的上下文（压缩、审视、交接摘要、分支摘要那几次不算；出错、被中止的不算，用量多半是 0）：每轮结束时拿它比自动压缩点
+        // 干活的那次调用的上下文（压缩、审视、交接摘要那几次不算；出错、被中止的不算，用量多半是 0）：每轮结束时拿它比自动压缩点
         if (report.purpose === undefined && !report.failed) this.contextTokens = report.input + report.cacheRead + report.cacheWrite + report.output;
         return;
       case "session_navigated": {
@@ -1788,11 +1752,11 @@ export class AgentSession {
 
   private onExit(proc: ManagedAgent, exit: ManagedExit): void {
     for (const [id, owner] of this.interjected) if (owner === proc) this.interjected.delete(id);
-    // 在会话树上挪到一半退出了（写分支摘要卡住被结束、意外退出）：没挪成，会话文件还没动（摘要写好之前不改）
+    // 在会话树上挪到一半退出了（卡住没回应被结束、意外退出）：没挪成
     for (const [id, waiting] of this.navigations) {
       if (waiting.proc !== proc) continue;
       this.navigations.delete(id);
-      waiting.settle(new Error(t(exit.reason === "unresponsive" ? "conversation.session.summaryTimeout" : "conversation.session.childExited")));
+      waiting.settle(new Error(t(exit.reason === "unresponsive" ? "conversation.session.navigateTimeout" : "conversation.session.childExited")));
     }
     // 写交接摘要时退出了：没写成，照样换
     this.failHandoffs(proc, new Error(t("conversation.session.childExited")));

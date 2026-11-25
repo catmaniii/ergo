@@ -85,3 +85,7 @@
 - **默认和"已有"**：`default: detected`（PATH 上有 `codex` 才默认装）；PATH 上有用户自己装的、版本够的算"已有"（`provided: codex-cli`，找法和版本线从 Codex 插件的 `api.ts` 拿），不用从组件页装；PATH 上的太旧时照默认装组件。打开功能 `runtime.codex`：没装、也没有"已有"时新建任务、项目里的 Codex 灰着，点了去设置 · 组件。
 - **登录照旧是用户自己的**：二狗不登录、不读凭据。组件装的不在 PATH 上，所以设置 · 插件里 Codex 那一块（插件的 `note`，`PluginInfo.note`）、没登录时这一轮的出错、深度体检"登录"一项的修法都写完整的命令，PowerShell 的写法 `& '<二狗的 node.exe>' '<组件区>\codex\node_modules\@openai\codex\bin\codex.js' login`（单引号，路径里的单引号写两个）。命令按当前的程序路径现拼，二狗升级换了版本目录也对。用 PATH 上的照旧写 `codex login`。
 - **代价**：组件装好后插件不会自己装配，要回设置 · 插件点「启用」（和 Claude Code 接入一样）；在那之前运行时那一项写的还是装之前的那句"没装"。设置向导的"能力"一步没有列 Codex。
+
+## 补充：撤回不再写分支摘要（票 477，2026-11-25）
+
+能力清单里的 `branch_summary` 去掉了：撤回不再由模型写分支摘要，被放弃的那段在外面真做过事时守护进程拼好固定写法的撤回说明（`summary.written`），Codex 子进程照旧记在新 thread 名下、交给下一条输入。上文原样保留。

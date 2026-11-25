@@ -53,7 +53,7 @@ import { userInvokedSkillsBlock } from "./user-invoked-skills.ts";
 import { dropPartialTail, fillInterruptedToolResults } from "./session-recovery.ts";
 import { installToolOrder } from "./tool-order.ts";
 import { watchSilence } from "./silence.ts";
-import { navigateSession, type NavigationDeps } from "./session-navigation.ts";
+import { navigateSession } from "./session-navigation.ts";
 
 /** 子进程里驱动一个 pi 会话的对象；main.ts 把宿主协议的命令转给它 */
 export interface AgentSessionRunner {
@@ -90,7 +90,7 @@ export interface AgentSessionRunner {
   /** 守护进程要的范围审视：审视会话里还没审视过的部分（model 是这次用的），结果以 scope_review_result 报回；做完才兑现 */
   reviewScope(requestId: string, reference: string, model?: ModelSpec): Promise<void>;
   /**
-   * 会话树上挪（会话回退；切换分支）：回到某条输入之前或者某一条，回退时写分支摘要，叶子落盘；
+   * 会话树上挪（会话回退；切换分支）：回到某条输入之前或者某一条，撤回时放进守护进程交来的撤回说明（有的话），叶子落盘；
    * 结果以 session_navigated 报回，做完才兑现
    */
   navigate(command: Extract<HostCommand, { type: "navigate_session" }>): Promise<void>;
@@ -262,7 +262,7 @@ async function startPiSession(
     bridge,
     reviewer,
     switched ? { report: switched.report, afterReady: switched.afterReady } : undefined,
-    { modelRuntime, settingsManager },
+    modelRuntime,
     assembly.credentials,
   );
 }
@@ -548,8 +548,8 @@ class PiSessionRunner implements AgentSessionRunner {
   private yielded = false;
   /** 停下时还排着、没进上下文的插话有几条（排在最后的那几条） */
   private undelivered = 0;
-  /** 写分支摘要要的 */
-  private readonly navigation: NavigationDeps;
+  /** 模型目录和凭据（写交接摘要要的） */
+  private readonly modelRuntime: ModelRuntime;
   /** 凭据（写交接摘要没写成时，原因里去掉它们的内容） */
   private readonly credentials: Readonly<Record<string, string>>;
 
@@ -564,10 +564,10 @@ class PiSessionRunner implements AgentSessionRunner {
     bridge: ContributionBridge,
     reviewer: ScopeReviewer | undefined,
     handoff: { report: HandoffReport; afterReady: AgentReport[] } | undefined,
-    navigation: NavigationDeps,
+    modelRuntime: ModelRuntime,
     credentials: Readonly<Record<string, string>> = {},
   ) {
-    this.navigation = navigation;
+    this.modelRuntime = modelRuntime;
     this.credentials = credentials;
     this.handoff = handoff?.report;
     this.afterReady = handoff?.afterReady ?? [];
@@ -695,7 +695,7 @@ class PiSessionRunner implements AgentSessionRunner {
   async navigate(command: Extract<HostCommand, { type: "navigate_session" }>): Promise<void> {
     // 守护进程已经停稳回合；还在跑的（不该有）navigateSession 先中止、等它停下，这一轮照常以 turn_end 结束
     if (this.turnOpen) this.abortRequested = true;
-    this.emit(await navigateSession(this.piSession, command, this.navigation, this.emit));
+    this.emit(await navigateSession(this.piSession, command));
   }
 
   async writeHandoff(command: Extract<HostCommand, { type: "write_handoff" }>): Promise<void> {
@@ -710,7 +710,7 @@ class PiSessionRunner implements AgentSessionRunner {
         model,
         this.model.thinkingLevel,
         { instructions: command.instructions, timeoutMs: command.timeoutMs },
-        { modelRuntime: this.navigation.modelRuntime, credentials: this.credentials },
+        { modelRuntime: this.modelRuntime, credentials: this.credentials },
       );
       this.emit(usageReport(`handoff-${this.session}`, written.usage, { provider: model.provider, modelId: model.id }, "handoff"));
       this.emit({ type: "handoff_written", requestId: command.requestId, text: written.text });

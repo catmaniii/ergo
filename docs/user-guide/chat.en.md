@@ -172,7 +172,7 @@ To back out, press Esc or click elsewhere. On a phone, tapping a row selects it;
 | **Approval**　Write files “ledger.db” · Approved › | A card you've handled, with the result. Cards still waiting for you to click stay whole | See [Cards in replies](#cards-in-replies) below |
 | **Out of scope**　Wrote a temp file outside the project · 07:42 › | A record on the timeline: deviation, scope change, out of scope, operation record… | The details hold the full text |
 | **Note**　Plan confirmed, starting › | A system note: its first line | The details hold the full text |
-| **Rollback**　The user asked to regroup the categories… › | After you roll back, a summary of the abandoned part | The details hold the full text and which files were restored |
+| **Rollback**　Already done before the rollback: booked Shu Jiu Xiang… › | After you roll back, what the abandoned part already did in the outside world. If that part was only talk, there's no such row | The details list each one, plus which files were restored |
 | 📨 **Relayed by ergo**　one sentence · 07:30 › | A letter from another agent | See [Long notices folded to one line](#long-notices-folded-to-one-line) |
 | Voice bubble | It answers you by voice | See [Voice](voice.en.md#ergo-answering-by-voice) |
 
@@ -317,7 +317,7 @@ When you let go, it snaps to the nearest layer.
    ![Rollback confirmation: it says what this stretch did and what can't be taken back](images/chat/05-rollback.png)
 
 4. Confirm. Click the red **Roll back**; the button says **Rolling back…**. To back out, click **Cancel**.
-5. After rollback, the session continues from before that message. The new stretch opens with a 🧭 summary of what the abandoned stretch did, and ergo gets it too. This summary also has a ↶ on its left, saying **Roll back to before this branch began**.
+5. After rollback, the session continues from before that message, and ergo sees the conversation exactly as it was then. If the abandoned stretch was only talk, nothing is added at the start of the new stretch. If it already did things outside (sent a message, wrote a file), the new stretch opens with a 🧭 row, **Already done before the rollback: …**, and ergo gets the same list so it won't do them again. This row also has a ↶ on its left, saying **Roll back to before this branch began**.
 
 **Words in the confirmation box:**
 
@@ -342,7 +342,8 @@ When you let go, it snaps to the nearest layer.
 
 - You can roll back while ergo is replying; it stops first.
 - Unhandled cards it raised in the abandoned stretch become void.
-- A long-running task rolled back to before a stage has its owner carry on from that stage. A workflow rolled back to before a step stops at that step and waits for you to say something before continuing. See [Tasks](tasks.en.md).
+- A long-running task rolled back to before a stage has its owner carry on from that stage; the 🧭 row at the start says where it was told to carry on. A workflow rolled back to before a step stops at that step and waits for you to say something before continuing. See [Tasks](tasks.en.md).
+- Rollback no longer writes a summary, and costs no extra model call. The abandoned stretch stays as it was in the abandoned branch, where you can view it or switch back any time.
 - Owners using Claude Code behave a bit differently. See [Rolling back](claude-code.en.md#rolling-back).
 - Rollback is done by clicking in the interface; saying so won't do it.
 
@@ -359,7 +360,7 @@ When you let go, it snaps to the nearest layer.
 1. Click ⑂. It expands into a short stretch, headed **⑂ Other branch · 4 segments ▾** and **Switch to this branch**.
 2. To see the content, click the expanded stretch. The details show:
    - **Leftover effects:** What that stretch did that rollback doesn't affect.
-   - **Branch summary:** The summary written at rollback.
+   - **Branch summary:** Only for earlier rollbacks: the summary written back then. Rollback no longer writes one; see the leftover effects for what was done.
    - **Full history:** That stretch's whole conversation, read-only.
 3. To switch, click **Switch to this branch**. The two swap places and the current conversation becomes that one.
 4. When you're done, click **⑂ Other branch** to collapse it.
@@ -368,7 +369,7 @@ When you let go, it snaps to the nearest layer.
 
 **Good to know:**
 
-- Switching writes no summary and voids no cards.
+- Switching voids no cards.
 - A branch split off before clearing or changing the model can't be switched to. The button is grey, and hovering over it gives the reason.
 - Read-only sessions have no **Switch to this branch**.
 

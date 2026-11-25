@@ -3,15 +3,14 @@
 // 会话记录、forkSession、getSessionMessages、文件检查点是 helpers/fake-claude-sdk.ts 的 FakeClaudeStore），不启动真的 claude、不花额度、
 // 不碰用户真实的 ~/.claude（守护进程的主目录是临时的）。测试扮演前端，项目「家庭网盘」的负责人用 Claude Code：
 // - ↶ 撤回到"把照片目录整理一下"之前：对话从那条之前分叉出一个新的 Claude 会话接着用（下一轮 Claude 看到的主线里没有被放弃的那段、接着的是新会话），
-//   那条之后 Claude 用 Write 写的文件按检查点恢复了（文件没了，分支摘要上记着恢复了哪个文件）；分支摘要是二狗用负责人的二狗模型（faux 扮演）
-//   按自己记下的事件另起一次写的——写进时间线（新分支开头那条分支摘要）、记账（purpose: branch_summary）、交给了新会话的下一轮（钩子的 additionalContext）；
+//   那条之后 Claude 用 Write 写的文件按检查点恢复了（文件没了，分支摘要上记着恢复了哪个文件）；不再另起一次模型调用写摘要（477）——
+//   新分支开头那条分支摘要列着做过的事（那次写文件），守护进程拼好的撤回说明（后面补一句恢复了哪个文件）交给了新会话的下一轮（钩子的 additionalContext）；
 // - 切回废弃分支：接着撤回前的那个 Claude 会话（主线里又是被放弃的那段）；
-// - 能力清单：撤回、切分支能做，分支摘要不是它自己写的，撤回时恢复文件。
+// - 能力清单：撤回、切分支能做，撤回时恢复文件。
 import fs from "node:fs";
 import path from "node:path";
 import {
   type BranchSummaryPart,
-  BRANCH_SUMMARY_INSTRUCTIONS,
   EVENT_TYPES,
   findBranch,
   HTTP_PATHS,
@@ -40,7 +39,6 @@ import { seedProject } from "../helpers/projects.ts";
 import { makeTempDir } from "../helpers/temp-dir.ts";
 
 const PM = maintainerChannel("pm-1");
-const SUMMARY = "摘要：整理了照片目录，写了一份照片索引，没有对外效果。";
 
 const say = (text: string): FauxStep => ({ kind: "reply", text });
 const call = (name: string, args: Record<string, unknown>): FauxStep => ({ kind: "reply", toolCalls: [{ name, arguments: args as never }] });
@@ -70,21 +68,21 @@ const storeOf = (td: TestDaemon) => FakeClaudeStore.load(path.join(dataDirLayout
 const usageOf = (td: TestDaemon) => td.daemon.store.read(LEDGER_CHANNEL, 0, TOKEN_USAGE_EVENT).map((e) => e.payload as TokenUsagePayload);
 
 describe("Claude Code 会话的撤回和分支（假 SDK）", () => {
-  it("能力清单：撤回、切分支能做；分支摘要不是它自己写的（二狗写）；撤回时按文件检查点恢复文件", () => {
-    expect(CLAUDE_CODE_CAPABILITIES).toMatchObject({ rollback: true, branch_switch: true, branch_summary: false, rewind_files: true });
+  it("能力清单：撤回、切分支能做；撤回时按文件检查点恢复文件", () => {
+    expect(CLAUDE_CODE_CAPABILITIES).toMatchObject({ rollback: true, branch_switch: true, rewind_files: true });
+    expect(CLAUDE_CODE_CAPABILITIES).not.toHaveProperty("branch_summary");
   });
 
-  it("撤回：对话从那条之前分叉出新会话接着、Write 写的文件恢复、二狗写的分支摘要进时间线和新会话；切回废弃分支接着撤回前的会话", async () => {
+  it("撤回：对话从那条之前分叉出新会话接着、Write 写的文件恢复、做过的事列在新分支开头、撤回说明交给新会话（不调模型）；切回废弃分支接着撤回前的会话", async () => {
     const folder = makeTempDir("ergo-cc-rollback-");
     // 写真实路径（临时目录可能是 8.3 短名：守卫按写的路径和真实路径都核对）
     const index = path.join(fs.realpathSync.native(folder), "photos", "index.md");
     const td = await startTestDaemon({
       extraPlugins: [fakeSdkClaudeCodePlugin],
-      // 第一步：Claude 那边是第一条输入的回复；二狗另起一次写分支摘要时（同一个模型、另一个子进程从头取）看到摘要要求，回摘要
       maintainer: (id) =>
         id === "pm-1"
           ? [
-              { kind: "branch_on_context", contains: [BRANCH_SUMMARY_INSTRUCTIONS.slice(0, 10)], matched: say(SUMMARY), otherwise: say("网盘现在 2 TB，用了一半。") },
+              say("网盘现在 2 TB，用了一半。"),
               call("Write", { file_path: index, content: "# 照片索引\n" }),
               say("照片目录整理好了。"),
               echo,
@@ -130,13 +128,15 @@ describe("Claude Code 会话的撤回和分支（假 SDK）", () => {
     expect(before.messages(fork!.from).find((m) => m.uuid === fork!.upTo)?.type).toBe("assistant");
     expect(after.rewinds.map((r) => [r.session, r.files])).toEqual([[fork!.from, [index]]]);
 
-    // 分支摘要：二狗写的，写进时间线（新分支开头那一条），上面记着恢复了哪个文件；那次调用记账（purpose: branch_summary，记在负责人名下）
+    // 新分支开头那条分支摘要：不写摘要，列着做过的事（同确认框里那一件），记着恢复了哪个文件；没有写摘要的那次模型调用
     const summary = messagesOf(frontend).find((m) => m.message.id === result.summaryMessageId)!;
     const part = summary.message.parts.find((p): p is BranchSummaryPart => p.type === "branch_summary")!;
-    expect(part).toMatchObject({ branchId: "b1", summary: SUMMARY, files: { restored: [index] } });
-    expect(usageOf(td).filter((u) => u.purpose === "branch_summary").map((u) => u.agentId)).toEqual(["pm-1"]);
+    expect(part).toMatchObject({ branchId: "b1", summary: "", files: { restored: [index] } });
+    expect(part.effects?.map((e) => [e.callId, e.tool, e.scope])).toEqual(preview.effects.map((e) => [e.callId, e.tool, e.scope]));
+    expect(usageOf(td).filter((u) => u.purpose === "branch_summary")).toEqual([]);
 
-    // 下一轮：接着新会话，Claude 看到的主线到第一条回复为止（被放弃的那段不在了），分支摘要随这条输入的钩子进了上下文
+    // 下一轮：接着新会话，Claude 看到的主线到第一条回复为止（被放弃的那段不在了），撤回说明随这条输入的钩子进了上下文：
+    // 固定写法、列着那次写文件（本机），后面补了一句那个文件已经恢复
     await frontend.sendText("照片目录多大", { conversation: PM });
     await waitTurns(frontend, 3);
     const rolled = lastEcho(frontend);
@@ -144,10 +144,12 @@ describe("Claude Code 会话的撤回和分支（假 SDK）", () => {
     expect(rolled.history.join("\n")).toContain("讲讲网盘现在的情况");
     expect(rolled.history.join("\n")).toContain("网盘现在 2 TB，用了一半。");
     expect(rolled.history.join("\n")).not.toContain("把照片目录整理一下");
-    expect(rolled.hookContext).toContain(SUMMARY);
-    expect(rolled.hookContext).toContain("summary of a branch");
+    expect(rolled.hookContext).toContain("【撤回】用户撤回了后面那段对话");
+    expect(rolled.hookContext).toContain("（本机）");
+    expect(rolled.hookContext).toContain(`已经恢复到撤回点之前，上面列的对它们的改动已经不在了：${index}`);
+    expect(rolled.hookContext).not.toContain("summary of a branch");
 
-    // 切回废弃分支：接着撤回前的会话，主线里又是被放弃的那段；不写摘要、不动文件
+    // 切回废弃分支：接着撤回前的会话，主线里又是被放弃的那段；不动文件
     ok(await frontend.request(METHODS.switchBranch, { conversation: PM, branchId: "b0" }, "k-switch"));
     expect(latestBranchEvent(frontend)).toMatchObject({ change: "switch", from: "b1", to: "b0" });
     expect(findBranch(latestBranchEvent(frontend)!.branches, "b1")?.tip).toBe(fork!.to);
@@ -157,8 +159,7 @@ describe("Claude Code 会话的撤回和分支（假 SDK）", () => {
     expect(switched.options.resume).toBe(fork!.from);
     expect(switched.history.join("\n")).toContain("把照片目录整理一下");
     expect(switched.history.join("\n")).toContain("照片目录整理好了。");
-    expect(switched.hookContext).not.toContain(SUMMARY);
+    expect(switched.hookContext).not.toContain("【撤回】");
     expect(storeOf(td).forks).toHaveLength(1);
-    expect(usageOf(td).filter((u) => u.purpose === "branch_summary")).toHaveLength(1);
   }, 120_000);
 });

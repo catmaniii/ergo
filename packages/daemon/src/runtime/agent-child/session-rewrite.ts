@@ -9,7 +9,9 @@
 // - 某几类自定义消息（跟在用户输入后面的上下文消息：每条消息的记忆简报按证据编号引原话）里提到被删证据编号的行，同上；
 // - 某几类自定义条目（范围审视结果的副本）：数据里的文字全换成删除标记，结构不变；
 // - 压缩摘要、分支摘要：被改的条目落在某次压缩覆盖的范围里（在它保留的第一条之前），这段摘要整段换成 summaryMarker；
-//   分支摘要在被改的条目之后的，一样换掉（摘要是从原话生成的，只改原话不改摘要等于没删）；
+//   分支摘要（477 之前撤回时写的）在被改的条目之后的，一样换掉（摘要是从原话生成的，只改原话不改摘要等于没删）；
+// - 撤回说明（ROLLBACK_NOTE_TYPE：撤回后放进新分支上下文的那段话，列着被放弃的那段已经做了的事）：里面列的工具调用（details.callIds）
+//   有要改的（提议"记住"那几次），整段换成 summaryMarker；它也算被改的条目（之后压缩时的摘要是连它一起写的）；
 // - 换模型时的交接摘要：新会话开头那条（HANDOFF_SUMMARY_TYPE）是从原来的会话写的，原来的会话里有要改的条目时
 //   整段换成 summaryMarker，这个会话后来覆盖了它的压缩摘要也换掉；原来的会话自己又是换过来的、它开头的交接摘要被换掉了，
 //   从它再往后换的也一样（跨文件看，一层层往后推）。
@@ -20,7 +22,7 @@ import path from "node:path";
 import type { BranchSummaryEntry, CompactionEntry, CustomEntry, CustomMessageEntry, FileEntry, SessionMessageEntry } from "@earendil-works/pi-coding-agent";
 import { writeFileAtomic } from "../../util/atomic-file.ts";
 import { replaceMentionLines } from "../../util/mentions.ts";
-import { HANDOFF_SUMMARY_TYPE, SESSION_INPUT_TAG, type SessionRewriteRequest, type SessionRewriteResult } from "../host-protocol.ts";
+import { HANDOFF_SUMMARY_TYPE, ROLLBACK_NOTE_TYPE, SESSION_INPUT_TAG, type SessionRewriteRequest, type SessionRewriteResult } from "../host-protocol.ts";
 
 const SESSION_EXT = ".jsonl";
 
@@ -99,6 +101,8 @@ export function rewriteSessionText(text: string, request: SessionRewriteRequest,
   let handoffFrom: string | undefined;
   /** 开头那条交接摘要在文件里的位置 */
   let handoffAt: number | undefined;
+  /** 换掉的撤回说明（算进 summaries） */
+  let notes = 0;
 
   lines.forEach((line, index) => {
     const entry = line.entry;
@@ -107,6 +111,18 @@ export function rewriteSessionText(text: string, request: SessionRewriteRequest,
       const from = ((entry as CustomMessageEntry).details as { fromSession?: unknown } | undefined)?.fromSession;
       if (typeof from === "string") handoffFrom = from;
       handoffAt = index;
+      return;
+    }
+    // 撤回说明里列着要改的工具调用：整段换掉
+    if (entry.type === "custom_message" && (entry as CustomMessageEntry).customType === ROLLBACK_NOTE_TYPE) {
+      const note = entry as CustomMessageEntry;
+      const callIds = (note.details as { callIds?: unknown } | undefined)?.callIds;
+      if (!Array.isArray(callIds) || !callIds.some((id) => typeof id === "string" && toolCalls.has(id))) return;
+      targeted.push(index);
+      if (note.content === request.summaryMarker) return;
+      const next = { ...note, content: request.summaryMarker };
+      lines[index] = { raw: JSON.stringify(next), entry: next };
+      notes += 1;
       return;
     }
     // 跟在用户输入后面的上下文消息（记忆简报）里引着被删证据的行
@@ -144,7 +160,7 @@ export function rewriteSessionText(text: string, request: SessionRewriteRequest,
     entries += 1;
   });
 
-  let summaries = 0;
+  let summaries = notes;
   // 交接摘要：原来的会话里有要改的内容，整段换掉（数据里从哪个会话换过来的留着，后面再换过来的据此判断）；
   // 它也算被改的条目：这个会话后来压缩时的摘要是连它一起写的，覆盖了它的压缩摘要一样换掉
   if (options.handoffCovered && handoffAt !== undefined) {

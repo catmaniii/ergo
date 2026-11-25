@@ -4,7 +4,7 @@
 // （一套界面几种运行时：取交集，没有的不显示或由二狗间接补）。只接通、没有界面：
 // 新建任务、项目时选运行时，⚙ 按它显示；接管已有会话（列本机会话、标出被占着的、从选中的建任务或项目，
 // 二狗管着期间只有一个进程写它，交还后才放开）；Remote Control 照它显示；撤回、切分支照它显示（撤回的确认框按
-// branch_summary、rewind_files 说清分支摘要谁写、文件恢复不恢复）。
+// rewind_files 说清文件恢复不恢复）。
 // 不引用 TypeBox。
 
 /** 内核自带的运行时 pi 的 id：负责人没写运行时（Task.runtime、Project.runtime 没有）就是它 */
@@ -17,7 +17,6 @@ export const PI_RUNTIME_ID = "pi";
  * - compact：现在压缩（⚙ 的按钮，宿主协议 compact）；
  * - rollback：撤回到某条输入、某次工具调用之前（navigate_session 的 beforeInput / beforeCall / afterCall）；
  * - branch_switch：切回废弃分支（navigate_session 的 entry）；
- * - branch_summary：撤回时运行时自己给被放弃的那段写分支摘要（没有的由二狗按自己记下的事件、用这个负责人的二狗模型另起一次写）；
  * - rewind_files：撤回时运行时把它改过的文件也恢复到撤回点（Claude Code 的文件检查点，只追它自己的 Write、Edit 改的文件，
  *   Bash 改的追不到；撤回到一次工具调用前后（阶段、步骤开始前）时不恢复——检查点只按整条输入记）。pi 没有：撤回不动文件；
  * - model_handoff：换模型时原来的模型写交接摘要、新开会话（start.handoff）；
@@ -36,7 +35,6 @@ export const RUNTIME_OPERATIONS = [
   "compact",
   "rollback",
   "branch_switch",
-  "branch_summary",
   "rewind_files",
   "model_handoff",
   "thinking_levels",

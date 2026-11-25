@@ -25,10 +25,11 @@
 //   要在对话里直接看的卡（地图卡片的缩略图，CARD_STAYS_WHOLE）像图片附件一样照旧整张画；
 // - 时间线记录：标题是记录种类（偏离、越界、操作记录、重做……），摘要，后面时间；越界这类警示的、没做成的操作醒目；原来的第二行说明在详情里；
 // - 系统说明：标题"说明"，第一行；
-// - 分支摘要：标题"回退"，摘要的第一句；恢复了哪些文件在详情里。
+// - 分支摘要：标题"回退"，撤回前已经做了的事（几件写几件；没做事的写接着做的那条通知、恢复了哪些文件）；旧数据是模型写的摘要的第一句；
+//   什么都没记的对话里不显示（ChatItemView）。
 import type { AgentLetter } from "./agent-letters.ts";
 import { CARD_ACTION_LABEL, type CardAsk, cardAskOf, CARD_TYPE_LABEL, cardTypeLabel, cardWaitsForYou } from "./cards.ts";
-import { type CallIssue, CALL_ISSUE_LABEL, CALL_ISSUES, type ChatItem, type ChatToolCall } from "./chat-items.ts";
+import { branchLine, type CallIssue, CALL_ISSUE_LABEL, CALL_ISSUES, type ChatItem, type ChatToolCall } from "./chat-items.ts";
 import { firstRecallMaterial } from "./memory-recall.ts";
 import { type Card, type CardType, currentWording, DISPOSITION_LABEL, isCardType, isTimelineRecordKind, t, TIMELINE_RECORD_KIND_INFO, tTable, type WorkflowPlanCardPayload } from "./protocol.ts";
 import { MARK_KIND_LABEL, opReasonOf } from "./timeline.ts";
@@ -375,8 +376,11 @@ export function chatLook(item: ChatItem): ChatLook {
       if (item.card && (CARD_STAYS_WHOLE.has(item.card.type) || cardWaitsForYou(item.card))) return { form: "card", open: detail ? "link" : undefined };
       return item.card && detail ? cardLine(item, item.card) : { form: "card", open: undefined };
     case "system":
-      // 分支摘要：标题"回退"，摘要的第一句
-      if (item.branch) return line({ kind: "branch", title: TITLE.branch, text: thinkingSentence(currentWording(item.branch.summary)), open: row });
+      // 分支摘要：标题"回退"，撤回前做过的事（接着做的、恢复的文件）；旧数据是模型写的摘要的第一句
+      if (item.branch) {
+        const text = item.branch.summary.trim() ? thinkingSentence(currentWording(item.branch.summary)) : branchLine(item.branch);
+        return line({ kind: "branch", title: TITLE.branch, text, open: row });
+      }
       // 系统说明：标题"说明"，第一行（只有附件的系统消息是空的，界面只画附件）
       return line({ kind: "note", title: TITLE.note, text: firstLineOf(currentWording(item.text)), open: row });
     case "record":

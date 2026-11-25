@@ -8,7 +8,7 @@
 //
 // 已实现：start、user_input、interject、yield、toolkit、guard_reply、host_tool_result、ask_user_reply、contribution、scope_context、scope_review、compact、
 // navigate_session、write_handoff、abort、exit；ready、stream_delta、message_final、tool_call_start / tool_call_end、guard_request、host_tool_call、ask_user、
-// usage（含压缩、范围审视、分支摘要、交接摘要那次）、turn_end、scope_review_result、compacting、compacted、session_navigated、handoff_written、
+// usage（含压缩、范围审视、交接摘要那次）、turn_end、scope_review_result、compacting、compacted、session_navigated、handoff_written、
 // runtime_catalog、error、heartbeat。
 // 先定义好、还没有实现的：work_order（工单经会话里的通知送达，没用到它）。
 // 子进程收到还没实现的命令时回一条 code 为 "unsupported" 的 error，不崩溃。
@@ -86,7 +86,11 @@ import { type BranchFilesRewind, type ModelCustomProvider, type RuntimeQuestion,
 // 按出错交给 pi 重试）；上报 model_retry（pi 自动重试一次模型调用之前报：第几次、最多几次、等多久、上一次出错的原文）；
 // usage 加 failed（这次调用出错或被中止：⚙ 的上下文用量、自动压缩点不按它算，账本照记）；faux 剧本多 provider_error、stall 两步，
 // faux 模型多 retryDelayMs（测试里 pi 重试的间隔）。
-export const HOST_PROTOCOL_VERSION = 31;
+// 32（477：撤回后新分支开头不再复述被放弃的那段）：navigate_session 的 summary 只剩 { written }——撤回不再让模型写分支摘要（pi 也不写），
+// 被放弃的那段在外面真做过事时守护进程拼好固定写法的一段话交来，pi 放进新分支的上下文（ROLLBACK_NOTE_TYPE 的自定义消息），
+// Claude Code、Codex 照旧记下、交给下一条输入；什么都没做的不交。session_navigated 不再报 summary；另起一次生成去掉 branch_summary；
+// 运行时的能力清单去掉 branch_summary（没有谁写分支摘要了）。
+export const HOST_PROTOCOL_VERSION = 32;
 
 /**
  * 一次模型调用太久一个字都没回来、子进程中止它时，交给 pi 的那条出错说明（给模型和日志看的原文，守护进程按"超时"认它）。
@@ -132,6 +136,14 @@ export const REINJECTION_BLOCK_ID = "reinjection";
 
 /** 秘书专用的压缩指令在通用贡献清单里的 id（钩子订阅 compaction_instructions） */
 export const COMPACTION_HOOK_ID = "compaction";
+
+/**
+ * 撤回之后放进新分支上下文的那段话（被放弃的那段在外面真做过事时，守护进程拼好的固定写法：那段不算数、已经做了哪些事、别重复做）
+ * 在会话文件里的自定义消息类型：模型看到的是一条用户角色的消息（原话，不像 pi 的分支摘要条目那样包上"这是回来之前那条分支的摘要"），
+ * 落盘，子进程重开会话文件后还在。数据（details，不进模型的上下文）是 { callIds }：里面列了哪几次工具调用（彻底删除改写了其中一次的，
+ * 整段换成删除标记，agent-child/session-rewrite.ts）
+ */
+export const ROLLBACK_NOTE_TYPE = "ergo-rollback-note";
 
 /**
  * 跟在一条用户输入后面的上下文消息（秘书的"看板变化"）在会话文件里的自定义消息类型：模型看到的是紧跟在
@@ -581,9 +593,9 @@ export type ModelProbeResult = { type: "catalog"; models: CatalogModel[] } | { t
 //
 // 运行时自己做不了、要二狗的模型做的那几样（Claude Code 的子进程里没有 pi、调不了二狗的模型，ADR-0004）：守护进程按自己记下的这段会话事件
 // （conversation/recorded-transcript.ts 整理成 RecordedTurn，不读运行时的会话记录）拉起一次性子进程 agent-child/recorded-generation-main.ts，
-// 用二狗的模型、pi 的同一套提示和写法另起一次生成，结果交回守护进程（用量照常记账，purpose 按 task）。两种：Claude Code 撤回时
-// 给被放弃的那段写分支摘要（pi 的 generateBranchSummary，和 pi 撤回时同一个函数、同一份摘要要求）；Claude Code 的范围审视
+// 用二狗的模型、pi 的同一套提示和写法另起一次生成，结果交回守护进程（用量照常记账，purpose 按 task）。现在只有一种：Claude Code 的范围审视
 // （压缩之前、工单结束时，pi 子进程里 agent-child/scope-review.ts 的同一套提示、会话写法和结果解析，用审视的模型）。
+// 477 之前还有 Claude Code 撤回时给被放弃的那段写分支摘要，撤回不再写摘要，去掉了。
 // 凭据经 stdin 送达，不进子进程的环境变量。
 
 /** 二狗记下的一次工具调用（参数是记下的完整参数；长的字符串截短了） */
@@ -593,20 +605,19 @@ export interface RecordedCall {
   args: Record<string, unknown>;
 }
 
-/** 二狗按事件记录整理的会话里的一条：用户（含运行时交给 agent 的通知）说的、agent 的回复（文字、思考、工具调用）、工具结果、之前的分支摘要 */
+/** 二狗按事件记录整理的会话里的一条：用户（含运行时交给 agent 的通知）说的、agent 的回复（文字、思考、工具调用）、工具结果 */
 export type RecordedTurn =
   | { role: "user"; text: string }
   | { role: "assistant"; text: string; thinking?: string; calls: RecordedCall[] }
-  | { role: "tool_result"; callId: string; tool: string; text: string; isError: boolean }
-  | { role: "branch_summary"; text: string };
+  | { role: "tool_result"; callId: string; tool: string; text: string; isError: boolean };
 
 /**
  * 另起一次生成做什么：
- * - branch_summary：给被放弃的那段写分支摘要（instructions 接在 pi 的提示后面，同 navigate_session 的 summary.instructions）；
  * - scope_review：审视这段工作（instructions 是审视那次调用的系统提示，同 ScopeReviewSetup.instructions；reference 是对照物，同
- *   scope_review 命令的 reference）
+ *   scope_review 命令的 reference）。
+ * （477 之前还有 branch_summary：Claude Code 撤回时给被放弃的那段写分支摘要；撤回不再写摘要，去掉了）
  */
-export type RecordedGenerationTask = { kind: "branch_summary"; instructions: string } | { kind: "scope_review"; instructions: string; reference: string };
+export type RecordedGenerationTask = { kind: "scope_review"; instructions: string; reference: string };
 
 export interface RecordedGenerationRequest {
   task: RecordedGenerationTask;
@@ -617,21 +628,15 @@ export interface RecordedGenerationRequest {
   custom?: ModelCustomProvider;
   /** 要生成的那段会话，按先后 */
   turns: RecordedTurn[];
-  /** 用量记录的 messageId（branch-summary-<分支>、scope-review-<agent>-<第几次>） */
+  /** 用量记录的 messageId（scope-review-<agent>-<第几次>） */
   usageId: string;
 }
 
 /**
- * 另起一次生成的结果。branch_summary：给人看的摘要（text，去掉 pi 加的开头和文件清单）、进新分支上下文的那段（context，pi 放进新分支
- * 上下文的样子：开头说明这是撤回回来的那段的摘要）、那次调用的用量（purpose 是 branch_summary；没调用模型——这段没有可写的——没有）
+ * 另起一次生成的结果。scope_review：找出的事（同 ScopeReviewReport.findings，空的是都在范围之内）；没做成（模型调用出错、回复不是约定的 JSON）时 error
+ * 写原因（凭据的内容去掉）、findings 为空——调用过模型的照样带用量（purpose 是 scope_review，同 pi 子进程里审视那次）；这段没有要审视的不调用模型
  */
-export type RecordedGenerationResult =
-  | { kind: "branch_summary"; text: string; context: string; usage?: UsageReport }
-  /**
-   * scope_review：找出的事（同 ScopeReviewReport.findings，空的是都在范围之内）；没做成（模型调用出错、回复不是约定的 JSON）时 error
-   * 写原因（凭据的内容去掉）、findings 为空——调用过模型的照样带用量（purpose 是 scope_review，同 pi 子进程里审视那次）；这段没有要审视的不调用模型
-   */
-  | { kind: "scope_review"; findings: ScopeFinding[]; error?: string; usage?: UsageReport };
+export type RecordedGenerationResult = { kind: "scope_review"; findings: ScopeFinding[]; error?: string; usage?: UsageReport };
 
 // ───────────────────────── 守护进程 → 子进程 ─────────────────────────
 
@@ -713,17 +718,18 @@ export type HostCommand =
    *   session_navigated 报回的 at、from）；还有：回到某次工具调用所在的那条回复之前（beforeCall：工具调用 id——叶子落在
    *   这条 assistant 消息的父条目上），回到某次工具调用的结果之后（afterCall：叶子落在这条 assistant 消息
    *   后面紧跟着的最后一条工具结果上，同一条回复里的几次调用都留着）；
-   * - summary：给被放弃的那段（从原来的叶子到两边的共同祖先）写分支摘要（pi 的 branch summary，instructions 接在 pi 的提示后面），
-   *   摘要条目接在新叶子下面、进新分支的上下文；不给就不写（切换分支）。还有 { written }：能力清单 branch_summary 是 false 的
-   *   运行时（Claude Code）不自己写，守护进程按自己记下的事件写好交来（模型看到的样子：pi 放进新分支上下文的那段，开头说明这是撤回回来的
-   *   那段的摘要），子进程把它放进新分支的上下文（Claude Code：新分支的下一条输入的 UserPromptSubmit 钩子），不再报用量；
+   * - summary：{ written }——被放弃的那段在外面真做过事时，守护进程拼好的固定写法的一段话（那段不算数、已经做了哪些事、别重复做；
+   *   不经过模型），子进程原样放进新分支的上下文：pi 在新叶子下面追加一条 ROLLBACK_NOTE_TYPE 的自定义消息（落盘），Claude Code、Codex
+   *   记在新会话名下、交给新分支的下一条输入（Claude Code：UserPromptSubmit 钩子；运行时把文件恢复到撤回点的，在后面补一句恢复了哪些）。
+   *   callIds 是这段话里列了哪几次工具调用（pi 记在那条自定义消息的 details 里：彻底删除改写其中一次时整段换掉）。
+   *   那段什么都没做、切换分支的不给：新分支的上下文和回退点之前一模一样。477 之前还有 { instructions }（让 pi 写分支摘要），去掉了；
    * - marker：挪完追加的记号（SESSION_BRANCH_ENTRY），叶子随之落盘。
-   * 结果以同一 requestId 的 session_navigated 报回；写摘要那次调用的用量另报一条 usage（purpose: branch_summary）。
+   * 结果以同一 requestId 的 session_navigated 报回。
    * Claude Code的会话不是一棵树：撤回 = 按 SDK 的 forkSession 从撤回点之前分叉出一个新的 Claude 会话接着用（from 是撤回前的
    * 会话 id，at 是新会话的 id），切换 = 接着那条分支离开时的会话 id；entry 是这些会话 id，回退时（marker.change 是 rollback）表示
    * "撤回到这个会话开始前"（照它当初分叉的地方再分叉一次），切换时表示"接着这个会话"
    */
-  | { type: "navigate_session"; requestId: string; target: NavigateTarget; summary?: { instructions: string } | { written: string }; marker: SessionBranchMarker }
+  | { type: "navigate_session"; requestId: string; target: NavigateTarget; summary?: { written: string; callIds?: string[] }; marker: SessionBranchMarker }
   /**
    * 换运行时之前写交接摘要（中途换运行时 = 原来的写交接摘要、新的新开会话，和换模型一样）：守护进程等手头这一轮结束才送；
    * 子进程用这个会话的模型照 instructions（prompts/handoff-summary.md 填好值）写一份摘要，不改会话、不进会话；结果以同一 requestId 的
@@ -809,12 +815,11 @@ export interface RuntimeCatalogReport {
 
 /**
  * 会话树上挪完了（对应同一 requestId 的 navigate_session）：挪成了报原来的叶子（from：离开的那条分支的末端，切回来用）、
- * 新分支从哪一条长出来（at：撤回到"这条分支开始前"回到这里）、写好的分支摘要（给人看的那段，不带 pi 加的开头；守护进程交来 written 的
- * 不报）；能力清单 rewind_files 的运行时（Claude Code）回退时报 files：把它改过的文件恢复到撤回点没有（见协议包的
- * BranchFilesRewind）。没挪成报原因，会话没动
+ * 新分支从哪一条长出来（at：撤回到"这条分支开始前"回到这里）；能力清单 rewind_files 的运行时（Claude Code）回退时报 files：
+ * 把它改过的文件恢复到撤回点没有（见协议包的 BranchFilesRewind）。没挪成报原因，会话没动
  */
 export type SessionNavigatedReport =
-  | { type: "session_navigated"; requestId: string; ok: true; from: string; at: string; summary?: string; files?: BranchFilesRewind }
+  | { type: "session_navigated"; requestId: string; ok: true; from: string; at: string; files?: BranchFilesRewind }
   | { type: "session_navigated"; requestId: string; ok: false; error: string };
 
 /** 压缩是怎么起的：手动（compact 命令）、用量到了阈值、上下文溢出之后 */
@@ -957,7 +962,7 @@ export interface UsageReport {
   totalTokens: number;
   /**
    * 这次调用不是平常的回复：压缩会话（compaction）、范围审视（scope_review：负责人子进程里另开的那一次）、
-   * 换模型时写交接摘要（handoff）、会话回退时写分支摘要（branch_summary）、翻斜杠命令的说明（translation：
+   * 换模型时写交接摘要（handoff）、会话回退时写分支摘要（branch_summary：477 之前的旧记录，现在不再有）、翻斜杠命令的说明（translation：
    * 不是 agent 子进程报的，守护进程按翻译的一次性子进程交回的用量记）。账本里单独标出
    */
   purpose?: UsagePurpose;

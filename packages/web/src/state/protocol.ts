@@ -1066,6 +1066,7 @@ export type { GoLiveBy, GoLiveCardPayload, GoLiveChecklistItem, GoLiveChoice, St
 export type {
   BranchFilesRewind,
   BranchFork,
+  BranchSummaryEffect,
   BranchSummaryPart,
   ConversationBranch,
   ConversationBranches,

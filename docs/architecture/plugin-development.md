@@ -596,7 +596,7 @@ export const osmBasemap: MapBasemapSlot = {
 | `id` | 小写英文、数字和连字符，负责人的运行时属性里写的就是它，定了别改（pi 是 `pi`） |
 | `title` | 给人看的名字，写成取值函数走 `t()` |
 | `entry` | 子进程入口：实现**宿主协议**的脚本的绝对路径（和守护进程同一种扩展名）。守护进程用 `process.execPath` 拉起它，每个会话一个（ADR-0002），名额、Job 对象、超时、闲置退出、孤儿回收和 pi 一样；它收同一条"启动"、说同一套消息（ADR-0004），网页和守护进程都不用知道下面是谁 |
-| `capabilities` | 能力清单：共享协议包 `RUNTIME_OPERATIONS` 的每一项（插话、压缩、撤回、切分支、分支摘要、换模型写交接摘要、思考档位、斜杠命令转交、接管已有会话、彻底删除改写会话、做完这一步停下、范围审视、Remote Control）能不能做，**逐项写明**（加了新的一项每个运行时都得表态）。界面和守护进程按它决定显示什么、走哪条路；宿主协议里人人都要实现的（输入、中止、守卫、宿主工具、用量……）不在清单里 |
+| `capabilities` | 能力清单：共享协议包 `RUNTIME_OPERATIONS` 的每一项（插话、压缩、撤回、切分支、撤回时恢复文件、换模型写交接摘要、思考档位、斜杠命令转交、接管已有会话、彻底删除改写会话、做完这一步停下、范围审视、Remote Control）能不能做，**逐项写明**（加了新的一项每个运行时都得表态）。界面和守护进程按它决定显示什么、走哪条路；宿主协议里人人都要实现的（输入、中止、守卫、宿主工具、用量……）不在清单里 |
 | `models()` | 可选的模型（不给是按设置 · 模型，二狗自己的模型目录）；子进程起来后能报回真的列表（宿主协议的 `runtime_catalog`），这里是没报过时的后备 |
 | `settings()` | 设置项：从几个里选一个（权限模式、思考档位……）。用户在负责人的 ⚙ 里选的模型和设置项经"启动"的 `runtimeOptions` 交给子进程，默认值不交 |
 | `sessions()` | 列本机能接管的会话（能力清单里 `take_over` 是 `true` 的要给）；要用插件服务的经 `ctx.active` 现取 |
@@ -632,7 +632,8 @@ pi 照同一个接口由组合根登记（不是插件、不能停用）：
 - **换运行时**：等手头这一条做完，原来的运行时写一份交接摘要（宿主协议 `write_handoff` → `handoff_written`，每个运行时都要实现：pi 照换模型的写法，Claude Code 推一条只读的交接提示；实在写不了的回 code 为 `unsupported` 的 `error`，守护进程马上按没写成换，不等到超时），新的运行时新开一段会话、摘要作为下一条输入的上下文。这条错误不带是哪条命令的，等摘要时收到的 `unsupported` 都算写不了，所以实现了 `write_handoff` 的运行时也该实现别的命令（比如 `contribution`），别一律回 `unsupported`。
 - **新建时选工作文件夹**（`AgentRuntime.workFolder: true`）：新建它的任务、项目时多"在哪个文件夹做"（在设置里定的默认文件夹下新开、或用已有的），选定的就是负责人的工作目录；默认文件夹由内核的 `work-folders/` 按运行时存（登记表经 `defaultFolder` 带进运行时清单），插件不管存取。Claude Code、Codex 的网页那一半各画一页设置（`settingsPages` 插槽，页面都是核心的 `ui/runtime-folder-page.tsx`）。
 - **斜杠命令转交**（能力清单 `slash_passthrough`）：用户发的以 `/` 开头的话（二狗自己的命令除外）原样当输入交给子进程，不加时间标记、不展开 skill；子进程把能用的命令报回 `runtime_catalog.commands`，输入框的补全列它们。给了 `toolkitSkillCommands`（工具包里的 skill 在运行时里的命令名）的，用户按 pi 的习惯打的 `/<目录名>` 是工具包里的 skill、又不是运行时报过的命令时，交过去之前换成它的写法（Claude Code 是 `/ergo:<目录名>`）。
-- **范围审视做不了的**（`AgentRuntime.recordedScopeReview: true`）：子进程里调不了二狗的审视模型的运行时，能力清单 `scope_review` 照样写 `true`，压缩之前报宿主协议 `compacting`，守护进程按二狗自己记下的事件另起一次性子进程审视（工单结束时也是，不送 `scope_review`），结果和 pi 的一样记下。分支摘要同理在能力清单写 `branch_summary: false`。
+- **范围审视做不了的**（`AgentRuntime.recordedScopeReview: true`）：子进程里调不了二狗的审视模型的运行时，能力清单 `scope_review` 照样写 `true`，压缩之前报宿主协议 `compacting`，守护进程按二狗自己记下的事件另起一次性子进程审视（工单结束时也是，不送 `scope_review`），结果和 pi 的一样记下。
+- **撤回**（能力清单 `rollback`、`branch_switch`）：宿主协议 `navigate_session`。撤回不让模型写分支摘要（477），被放弃的那段在外面真做过事时，守护进程交来拼好的一段撤回说明（`summary.written`，固定写法：那段不算数、做过哪些事、别重复做），运行时放进新分支的上下文（pi 是一条 `ergo-rollback-note` 自定义消息，Claude Code、Codex 记在新会话名下、交给下一条输入）；没交的什么都不放。
 - **测**：主切面 `packages/daemon/test/main/agent-runtimes.test.ts` 用假运行时插件走真实装配路径：负责人经它的子进程拉起、插件停用时任务转等我、启用后接着。
 
 **真插件：Claude Code**（[claude-code/plugin.ts](../../packages/daemon/src/claude-code/plugin.ts)）和 **Codex**（[codex/plugin.ts](../../packages/daemon/src/codex/plugin.ts)，见下面最后一条）——再接一个照它们写：

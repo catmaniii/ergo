@@ -65,9 +65,9 @@ export function runtimeStateLine(state: AgentRuntimeStateView): string | undefin
 }
 
 /**
- * 撤回的确认框里按运行时多说的（能力清单 branch_summary、rewind_files）：分支摘要不是运行时自己写的（Claude Code：从这条之前另起一个会话接着，
- * 摘要由二狗按自己记下的写）；撤回时运行时会把它改过的文件恢复到这条之前（只追它的 Write、Edit，Bash 改的追不到）——撤回到阶段、步骤开始前
- * （callPoint）时不恢复（检查点只按整条输入记）；恢复不了文件的（Codex）写明改过的文件留着。pi（自己写摘要、不动文件）什么都不多说。restoresFiles：这次撤回会恢复文件（"做了的事"下面的说明跟着换）
+ * 撤回的确认框里按运行时多说的（能力清单 rewind_files）：不是 pi 的（Claude Code、Codex）从这条之前另起一个会话接着；撤回时运行时会把它
+ * 改过的文件恢复到这条之前（只追它的 Write、Edit，Bash 改的追不到）——撤回到阶段、步骤开始前（callPoint）时不恢复（检查点只按整条输入记）；
+ * 恢复不了文件的（Codex）写明改过的文件留着。pi（会话树上回到这条之前、不动文件）什么都不多说。restoresFiles：这次撤回会恢复文件（"做了的事"下面的说明跟着换）
  */
 export function rollbackRuntimeNotes(
   runtimes: readonly AgentRuntimeView[] | undefined,
@@ -76,10 +76,11 @@ export function rollbackRuntimeNotes(
 ): { lines: string[]; restoresFiles: boolean; runtimeTitle: string } {
   const runtimeTitle = runtimeTitleOf(runtimes, runtime);
   const lines: string[] = [];
-  if (!runtimeSupports(runtimes, runtime, "branch_summary")) lines.push(t("state.runtimes.rollbackForks", { runtime: runtimeTitle }));
+  const pi = runtimeIdOf(runtime) === PI_RUNTIME_ID;
+  if (!pi) lines.push(t("state.runtimes.rollbackForks", { runtime: runtimeTitle }));
   const rewinds = runtimeSupports(runtimes, runtime, "rewind_files");
   if (rewinds) lines.push(callPoint ? t("state.runtimes.rollbackNoFilesAtCall", { runtime: runtimeTitle }) : t("state.runtimes.rollbackFiles", { runtime: runtimeTitle }));
-  else if (runtimeIdOf(runtime) !== PI_RUNTIME_ID) lines.push(t("state.runtimes.rollbackNoFiles", { runtime: runtimeTitle }));
+  else if (!pi) lines.push(t("state.runtimes.rollbackNoFiles", { runtime: runtimeTitle }));
   return { lines, restoresFiles: rewinds && !callPoint, runtimeTitle };
 }
 

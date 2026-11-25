@@ -26,7 +26,6 @@ export const fakeRuntime: AgentRuntime = {
     compact: false,
     rollback: false,
     branch_switch: false,
-    branch_summary: false,
     rewind_files: false,
     model_handoff: false,
     thinking_levels: false,

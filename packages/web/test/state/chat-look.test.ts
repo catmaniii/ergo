@@ -21,6 +21,7 @@ import {
   type ChatLook,
   chatItems,
   chatLook,
+  effectSentence,
   type EventFrame,
   locateChatItem,
   type MessageEnvelope,
@@ -523,7 +524,39 @@ describe("录像覆盖不到的：时间线记录、系统说明、分支摘要�
     expect(looks(items).map((l) => asLine(l).time)).toEqual([at("01"), at("02"), at("03")]);
   });
 
-  test("系统说明：标题“说明”，第一行；分支摘要：标题“回退”，摘要的第一句，恢复了哪些文件不在这一行里", () => {
+  test("分支摘要（477 起不写摘要）：撤回前做过的事一件写这件、几件写几件；没做事的写接着做的那条通知；只恢复了文件的写恢复了哪些；什么都没记的不显示", () => {
+    const book = { callId: "c-1", tool: "book_restaurant", argsSummary: "name=蜀九香 time=周六19:00", summary: "订好了", scope: "external" as const };
+    const note = { callId: "c-2", tool: "write", argsSummary: "path=notes.md", summary: "写入 12 字", scope: "local" as const };
+    const items = chatItems(
+      replay([
+        messageFrame(1, "s1", "system", [{ type: "branch_summary", branchId: "b1", summary: "", effects: [book] }]),
+        messageFrame(2, "s2", "system", [{ type: "branch_summary", branchId: "b2", summary: "", effects: [book, note] }]),
+        messageFrame(3, "n3", "system", [text("用户撤回到阶段 s2「写报告」开始前：之后那一段作废了。从这一阶段重新开始、重做。")]),
+        messageFrame(4, "s4", "system", [{ type: "branch_summary", branchId: "b3", summary: "", notice: "n3" }]),
+        messageFrame(5, "s5", "system", [{ type: "branch_summary", branchId: "b4", summary: "", files: { restored: ["src/a.ts"] } }]),
+        messageFrame(6, "s6", "system", [{ type: "branch_summary", branchId: "b5", summary: "" }]),
+        messageFrame(7, "s7", "system", [{ type: "branch_summary", branchId: "b6", summary: "", files: { restored: [] } }]),
+      ]),
+      S,
+    );
+    const branches = items.filter((it) => it.kind === "system" && it.branch);
+    expect(branches.map((it) => chatLook(it)).map(brief)).toEqual([
+      `branch｜回退｜撤回前已经做了的事：${effectSentence(book)}`,
+      `branch｜回退｜撤回前已经做了 2 件事：${effectSentence(book)}；${effectSentence(note)}`,
+      "branch｜回退｜用户撤回到阶段 s2「写报告」开始前：之后那一段作废了",
+      "branch｜回退｜文件恢复到了撤回点：a.ts（Bash 改的追不到）",
+      "branch｜回退｜",
+      "branch｜回退｜",
+    ]);
+    // 不出现"分支摘要"这几个字；什么都没记的（没有做过的事、接着做的、文件没恢复也没出错）不显示、打不开详情
+    expect(branches.map((it) => it.keyLine).join("\n")).not.toContain("分支摘要");
+    expect(branches.map((it) => (it.kind === "system" ? it.branch?.bare : undefined))).toEqual([false, false, false, false, true, true]);
+    expect(branches.map((it) => it.detail)).toEqual(["text", "text", "text", "text", undefined, undefined]);
+    // 接着做的那条通知交给了负责人：分支摘要那一行替它说了，那条通知不重复显示
+    expect(items.some((it) => it.kind === "system" && !it.branch && it.text.includes("用户撤回到阶段 s2"))).toBe(false);
+  });
+
+  test("系统说明：标题“说明”，第一行；分支摘要（477 之前的旧数据）：标题“回退”，摘要的第一句，恢复了哪些文件不在这一行里", () => {
     const items = chatItems(
       replay([
         messageFrame(1, "s1", "system", [text("\n计划已确认，开始执行。\n第二行")]),

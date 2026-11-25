@@ -133,6 +133,8 @@ Once a conversation is zoomed out, the ↶ on the left of a bar works as usual. 
 
 **Only the conversation rolls back, not files:** files it changed stay as they are, and the confirmation dialog says so. It can only go back to before a message, not to the start of a stage or step. Conversation from before a takeover can't be rolled back past.
 
+If the abandoned part already did things outside, ergo lists them for the new session so it won't do them again; if it was only talk, nothing is added.
+
 ## Good to know
 
 - It can call ergo's tools (submit plan, report progress, send attachments, web search, MCP in the toolkit), each going through the guard.
@@ -174,7 +176,7 @@ The scope of taking over and handing back, all in one place. For the guard in de
 - **After a model change**: if a taken-over session's model is changed in ergo, ergo carries on in a newly started session from then on, while what you get back in the terminal is still the original one.
 - **Other things it can't do**: go to Codex's official app; use slash commands from the Codex terminal here; switch toolkits on the spot (it restarts with the new toolkit once the turn is done).
 - **Waiting for your approval still costs a little**: it may check for the result a few times. A prompt keeps this down; it isn't a hard guarantee.
-- **Still on ergo's own model**: scope review and the branch summary when rolling back.
+- **Still on ergo's own model**: scope review.
 - **Who can use it**: only task and project owners. The secretary, subagents and reviewers are still pi.
 
 **Not yet fully checked in a real terminal**

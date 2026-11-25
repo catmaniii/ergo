@@ -223,6 +223,14 @@ export function describeCall(tool: string, argsSummary: string, named: IdNamer =
   }
 }
 
+/**
+ * 一件已经做了的事说成人话（撤回确认框"做了的事"、废弃分支的遗留效果、撤回后新分支开头那一行列的做过的事同一个写法）：
+ * 照工具调用那一行，有模板的说成人话，没有的写"中文名 · 参数值"
+ */
+export function effectSentence(effect: { readonly tool: string; readonly argsSummary: string }): string {
+  return describeCall(effect.tool, effect.argsSummary) ?? fallbackLine(effect.tool, effect.argsSummary);
+}
+
 /** 没有模板的：中文名 · 参数值（参数摘要里的"参数名="去掉，几个值用 · 隔开），截到 60 字 */
 export function fallbackLine(tool: string, argsSummary: string): string {
   // 命令原文、查询词、网址、路径本来就是值，不按"参数名="拆（FOO=1 npm ci 不能拆成"1 npm ci"）；路径工具没给路径时才是"参数名=值"

@@ -88,15 +88,11 @@ describe("Codex 的撤回和切分支", () => {
     expect(same.ok).toBe(false);
   });
 
-  it("分支摘要：Codex 不写（要二狗写好交来），下一条输入带给模型；要它自己写的回原因", async () => {
+  it("撤回说明：二狗拼好交来的，下一条输入带给模型、只带一次", async () => {
     const child = startCodexChild({ server: { turns: [...replies(2), [{ kind: "echo" }], [{ kind: "echo" }]] } });
     await child.log.next("ready");
     await child.turn("in-1", "一");
     await child.turn("in-2", "二");
-    child.send({ type: "navigate_session", requestId: "n-x", target: { beforeInput: "in-2" }, marker: { branchId: "b", change: "rollback" }, summary: { instructions: "你写" } });
-    const refused = await child.log.next("session_navigated");
-    expect(refused).toMatchObject({ ok: false, error: "Codex 不自己写分支摘要（要二狗先写好交过来）" });
-
     const done = await navigate(child, { beforeInput: "in-2" }, "rollback", "被放弃的这段改了两个文件");
     expect(done.ok).toBe(true);
     await child.turn("in-3", "三");

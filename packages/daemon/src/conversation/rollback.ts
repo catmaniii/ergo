@@ -1,15 +1,19 @@
 // 会话回退。
 // 秘书主会话、任务和项目负责人的会话同一套，入口也一样。
 //
-// - 回退点：会话缩小视图里条左侧的 ↶，一律"回到这一条之前"：用户消息（撤回到这条请求之前）、分支摘要（撤回到这条分支开始前）。
+// - 回退点：会话缩小视图里条左侧的 ↶，一律"回到这一条之前"：用户消息（撤回到这条请求之前）、分支摘要（撤回到这条分支开始前；
+//   新分支开头那一条什么都没记的界面上不显示，它的回退点挪到新分支的第一条上，见网页的 zoom-decor.ts）。
 //   只在当前路径上、这段会话里（最近一次清空、换模型之后）；系统通知、网页上下的指令、排队一起交出的一批里第一条之后的不是。
 // - 回退前的确认（preview）："做了的事" = 回退点之后、这个会话里成功执行、有副作用的工具调用（守卫的效果记录，只看的不算），
 //   本机还是对外按效果日志的参数认（effectReach）；"收不回" = 对外的；本机但不可撤的（删除或覆盖、不可逆的提交：这次调用命中的关注类别）
 //   写明原因、不算收不回。
-// - 回退（rollback）：agent 的会话（AgentSession.navigateSession）先停稳手头这一轮、拦着排队的消息，子进程给被放弃的那段写摘要
-//   （摘要要求接在 pi 的提示后面）、会话树切到回退点之前、叶子落盘；挪成了在同一事务里记：
+// - 回退（rollback）：agent 的会话（AgentSession.navigateSession）先停稳手头这一轮、拦着排队的消息，会话树切到回退点之前、叶子落盘；
+//   撤回不让模型写摘要（477：被放弃的那段就算只是聊天也会被复述进新分支，等于没撤干净）——被放弃的那段在外面真做过事时，
+//   守护进程按固定写法拼一段撤回说明（rollback-note.ts：那段不算数、已经做了哪些事、别重复做），子进程放进新分支的上下文；
+//   什么都没做的不放，新分支的上下文和回退点之前一模一样。"做过的事"就是确认框里"做了的事"那一份（effectsIn），再加上那段开头的
+//   分支摘要上列过的（更早撤回时列的：回到更早的地方，它们就不在上下文里了）。挪成了在同一事务里记：
 //   - session_branch：这次之后的会话树（新分支从这条事件起；原来的当前分支记下离开时的末端）；
-//   - 新分支开头一条分支摘要（系统消息，branch_summary part；本身也是回退点）；
+//   - 新分支开头一条分支摘要（系统消息，branch_summary part：列着做过的事 effects；本身也是回退点）；
 //   - 被放弃的那段里 agent 发起、还没处理的卡作废，写明"用户撤回了会话"（照 expired；用户引用的卡、别处来的卡不动）；
 //   - 被放弃的那段里还排着没交给 agent 的输入（运行时的通知）带到新分支上（追加一条一样的，原来那条出队）。
 //   之后放开：排队的消息交给新分支。最后调撤销接口（onSessionRollback，默认什么都不做）。
@@ -19,7 +23,8 @@
 //   离开的那条上还排着没交给 agent 的输入照样带到切过去的那条上（同回退）。只能切到这段会话里（清空、换模型之后）分出去、
 //   那条上也没清空换过模型的分支（它的末端在现在的会话文件里）；
 // - 一条分支的样子（branchView）：它自己的那一段（branchOwnRanges）里的消息和记录、那一段已经做了的事（连同申请撤回了没有）、
-//   最后一次被回退离开时写的分支摘要（之后那条上又多了消息的不算：说的是那时的样子：按叶子对，只被切换离开过的没有）；
+//   最后一次被回退离开时模型写的分支摘要（477 之前的旧数据；之后那条上又多了消息的不算：说的是那时的样子：按叶子对，只被切换离开过的、
+//   477 起撤回离开的没有——做过的事已经在遗留效果里逐条列着）；
 // - 申请撤回（requestEffectUndo）：废弃分支上一件能申请撤回的遗留效果，记一笔 effect_undo_requested、调撤销接口的
 //   onEffectUndoRequest（默认什么都不做）；同一件只记一次。
 // 任务、项目负责人的会话也能回退（同一套）——
@@ -28,7 +33,7 @@
 //   回到那次调用的结果之后（afterCall）；
 // - 会话自己说现在能不能回退（refusal：项目负责人这一段已经结束了、任务取消了……）；
 // - 跟着会话树走的业务状态（follow：长程任务的阶段、计划按保留的分支推导，tasks/execution.ts 的 followSession）：它的事件、作废的卡、
-//   作废出队的输入（不带到新分支）和分支事件同一事务；它交给负责人接着做的那句记在分支摘要上（界面上不重复显示）。
+//   作废出队的输入（不带到新分支）和分支事件同一事务；它交给负责人接着做的那句记在分支摘要上（界面上在分支摘要那一行显示，不重复显示那条通知）。
 //   切换分支（switchBranch）同样先问 refusal、同一事务调 follow（change: switch，按切过去的那条分支推导，不作废卡片；
 //   离开那条上排着的这个任务的旧通知作废出队、不带过去）。
 // 流程的会话也有"撤回到步骤「…」开始前"——
@@ -38,14 +43,14 @@
 // - 流程的步骤、计划核对按保留的分支推导在 follow（tasks/execution.ts 的 followSession）和守卫的计划核对（guard-runtime/plan-check.ts）里。
 // 撤回、切换期间记着这个会话在做哪一种（navigating）——定时、事件触发的任务运行中被中止的那一轮，触发底座据此把这次运行
 // 记"已撤回"（不算失败）；流程撤回之后停住等你、一分钟没说话提醒一次在 tasks/rollback-wait.ts。
-// Claude Code 的负责人：同一套。运行时不自己写分支摘要的（能力清单 branch_summary 是 false），agent 的会话按被放弃的那段（这里交给它
-// 现算的 abandoned）里二狗自己记下的事件另起一次写；运行时把它改过的文件恢复到撤回点的（能力清单 rewind_files），恢复了哪些记在分支摘要上（files）。
+// Claude Code、Codex 的负责人：同一套（撤回说明由子进程记下、交给新分支的下一条输入）；运行时把它改过的文件恢复到撤回点的
+// （能力清单 rewind_files），恢复了哪些记在分支摘要上（files），撤回说明后面子进程补一句恢复了哪些。
 import { randomUUID } from "node:crypto";
 import {
   agentSessionStart,
   rollbackSegmentStart,
-  BRANCH_SUMMARY_INSTRUCTIONS,
   type BranchEffect,
+  type BranchSummaryEffect,
   branchForks,
   branchOwnRanges,
   type BranchView,
@@ -93,6 +98,7 @@ import { WORKFLOW_TOOL } from "../tasks/tool-names.ts";
 import type { SessionNavigated, SessionNavigation } from "./agent-session.ts";
 import { rangePage } from "./history.ts";
 import { branchTreeOf, pathEventsBefore } from "./session-branches.ts";
+import { rollbackNote } from "./rollback-note.ts";
 import { inputOf, pendingInputs } from "./views.ts";
 
 /**
@@ -156,7 +162,7 @@ export interface SessionRollbackOptions {
 export interface SessionRollbacks {
   /** 回退前的确认要的：回到这一条之前会放弃掉的那一段已经做了的事（回不到那里时抛出原因） */
   preview(conversation: ConversationId, before: RollbackTarget, session: RollbackSession): RollbackPreview;
-  /** 回退：停稳 agent、写分支摘要、会话树长出新分支、记进事件日志；做完才兑现，没做成抛出原因（会话没动） */
+  /** 回退：停稳 agent、会话树长出新分支（被放弃的那段做过事的放进撤回说明）、记进事件日志；做完才兑现，没做成抛出原因（会话没动） */
   rollback(conversation: ConversationId, before: RollbackTarget, session: RollbackSession, idempotencyKey: string): Promise<RollbackSessionResult>;
   /** 切换到一条废弃分支：停稳 agent、会话树切到它的末端、记进事件日志；做完才兑现，没做成抛出原因（会话没动） */
   switchBranch(conversation: ConversationId, branchId: string, session: RollbackSession, idempotencyKey: string): Promise<SwitchBranchResult>;
@@ -412,7 +418,22 @@ export function createSessionRollbacks(options: SessionRollbackOptions): Session
     return [...ids];
   };
 
-  /** 挪成了：这次要记的事件（同一事务）和结果 */
+  /**
+   * 新分支开头要列的做过的事：这次被放弃的那段做了的（确认框里那一份），前面加上那段里分支摘要上列过的（更早撤回时列的那些事
+   * 在那条分支摘要所在的分支上；回到它之前，它们就不在新分支的上下文里了，照样要提）。同一次调用只列一次
+   */
+  const doneEffects = (conversation: ConversationId, abandoned: readonly SeqRange[], effects: readonly RollbackEffect[]): BranchSummaryEffect[] => {
+    const earlier = messagesIn(conversation, abandoned).flatMap((event) =>
+      (event.payload as MessageEventPayload).message.parts.flatMap((p) => (p.type === "branch_summary" ? (p.effects ?? []) : [])),
+    );
+    const out = new Map<string, BranchSummaryEffect>();
+    for (const e of [...earlier, ...effects]) {
+      if (!out.has(e.callId)) out.set(e.callId, { callId: e.callId, tool: e.tool, argsSummary: e.argsSummary, summary: e.summary, scope: e.scope });
+    }
+    return [...out.values()];
+  };
+
+  /** 挪成了：这次要记的事件（同一事务）和结果。done：新分支开头列的做过的事（doneEffects） */
   const commitEvents = (
     conversation: ConversationId,
     before: RollbackTarget,
@@ -421,6 +442,7 @@ export function createSessionRollbacks(options: SessionRollbackOptions): Session
     navigated: SessionNavigated,
     session: RollbackSession,
     effects: readonly RollbackEffect[],
+    done: readonly BranchSummaryEffect[],
   ): { events: NewEvent[]; result: RollbackSessionResult; abandoned: SeqRange[]; from: string; afterCommit(): void } => {
     // 停稳期间追加的（说到一半的回复、turn_end）都落在被放弃的那段里：按现在的样子重新算
     const tree = branchTreeOf(store.reader, conversation);
@@ -441,7 +463,7 @@ export function createSessionRollbacks(options: SessionRollbackOptions): Session
     const at = store.lastSeq(conversation) + 1;
     const time = nowIso();
     const summaryId = `m-${randomUUID()}`;
-    const text = navigated.summary?.trim() || t("conversation.rollback.noSummary");
+    // 不再让模型写摘要（summary 是空的）：做过的事逐条记着，界面照它列；什么都没有的界面上不显示这一条
     const summary: MessageEnvelope = {
       id: summaryId,
       conversation,
@@ -451,7 +473,8 @@ export function createSessionRollbacks(options: SessionRollbackOptions): Session
         {
           type: "branch_summary",
           branchId,
-          summary: text,
+          summary: "",
+          ...(done.length > 0 ? { effects: [...done] } : {}),
           ...(followed?.notice === undefined ? {} : { notice: followed.notice }),
           // 运行时把它改过的文件恢复到撤回点没有（Claude Code 的文件检查点）
           ...(navigated.files === undefined ? {} : { files: navigated.files }),
@@ -460,7 +483,7 @@ export function createSessionRollbacks(options: SessionRollbackOptions): Session
     };
     const next = grownTree(
       tree,
-      { id: branchId, ...rollback.fork, summary: { messageId: summaryId, text }, entry: navigated.at, ...(navigated.session === undefined ? {} : { session: navigated.session }), time },
+      { id: branchId, ...rollback.fork, summary: { messageId: summaryId, text: "" }, entry: navigated.at, ...(navigated.session === undefined ? {} : { session: navigated.session }), time },
       at,
       navigated.from,
     );
@@ -490,7 +513,7 @@ export function createSessionRollbacks(options: SessionRollbackOptions): Session
       by: "user",
       time,
     };
-    // 任务会话里：摘要归到这个任务、跟着走完之后在做的阶段（放进重新开始的那个阶段框）
+    // 任务会话里：分支摘要归到这个任务、跟着走完之后在做的阶段（放进重新开始的那个阶段框）
     const summaryPayload: MessageEventPayload = { message: summary, ...followed?.scope };
     return {
       events: [
@@ -518,8 +541,9 @@ export function createSessionRollbacks(options: SessionRollbackOptions): Session
   };
 
   /**
-   * 这条分支最后一次被回退离开时写的分支摘要（那次 session_branch 长出的分支开头那条）；之后这条分支上又多了消息的不算——那份说的是
-   * 那时的样子（按叶子对：分支摘要条目的 fromId 是离开时的叶子，叶子变了就对不上）。只被切换离开过的没有
+   * 这条分支最后一次被回退离开时模型写的分支摘要（那次 session_branch 长出的分支开头那条；477 之前的旧数据）；之后这条分支上又多了消息的
+   * 不算——那份说的是那时的样子（按叶子对：分支摘要条目的 fromId 是离开时的叶子，叶子变了就对不上）。只被切换离开过的、477 起撤回离开的
+   * （不再写摘要，是空的）没有
    */
   const abandonSummary = (conversation: ConversationId, tree: ConversationBranches, branchId: string): string | undefined => {
     const last = store
@@ -528,7 +552,7 @@ export function createSessionRollbacks(options: SessionRollbackOptions): Session
     if (!last) return undefined;
     const payload = last.payload as SessionBranchEventPayload;
     const text = findBranch(payload.branches, payload.to)?.summary?.text;
-    if (text === undefined) return undefined;
+    if (!text) return undefined;
     // 之后这条分支又是当前分支的那几段里有没有消息
     const later = tree.epochs.flatMap((epoch, i) => (epoch.branch === branchId && epoch.from > last.seq ? [{ from: epoch.from, to: tree.epochs[i + 1]?.from ?? Number.POSITIVE_INFINITY }] : []));
     return messagesIn(conversation, later).length > 0 ? undefined : text;
@@ -597,14 +621,18 @@ export function createSessionRollbacks(options: SessionRollbackOptions): Session
       try {
         const tree = branchTreeOf(store.reader, conversation);
         const rollback = plan(conversation, before, tree, session);
-        // 撤销接口要的这一段已经做了的事：按回退前的样子算（停稳期间这一轮被中止，不会再多出效果）
-        const effects = effectsIn(conversation, rangesFrom(pathRanges(tree), rollback.cut), session);
+        // 这一段已经做了的事（撤销接口、撤回说明要的）：按回退前的样子算（停稳期间这一轮被中止，不会再多出效果）
+        const abandoned = rangesFrom(pathRanges(tree), rollback.cut);
+        const effects = effectsIn(conversation, abandoned, session);
+        const listed = doneEffects(conversation, abandoned, effects);
         const branchId = nextBranchId(tree);
         let committed: ReturnType<typeof commitEvents> | undefined;
-        // 被放弃的那段按停稳之后的样子现算（运行时不自己写分支摘要的，二狗按这一段里自己记下的事件写）
-        const abandoned = () => rangesFrom(pathRanges(branchTreeOf(store.reader, conversation)), rollback.cut);
-        await session.navigate({ target: rollback.target, summary: { instructions: BRANCH_SUMMARY_INSTRUCTIONS, abandoned }, marker: { branchId, change: "rollback" } }, (navigated) => {
-          committed = commitEvents(conversation, before, rollback, branchId, navigated, session, effects);
+        // 撤回说明：做过事才有（工具的名字在中文下取：给模型看的话）
+        const tools = session.effectTools();
+        const text = rollbackNote(listed.map((e) => ({ title: inModelLanguage(() => findTool(tools, e.tool)?.title) ?? e.tool, summary: e.summary, scope: e.scope })));
+        const note = text === undefined ? undefined : { text, callIds: listed.map((e) => e.callId) };
+        await session.navigate({ target: rollback.target, ...(note ? { note } : {}), marker: { branchId, change: "rollback" } }, (navigated) => {
+          committed = commitEvents(conversation, before, rollback, branchId, navigated, session, effects, listed);
           const [first, ...rest] = committed.events;
           store.appendBatch([{ ...first!, idempotencyKey: key }, ...rest]);
           committed.afterCommit();
@@ -644,7 +672,7 @@ export function createSessionRollbacks(options: SessionRollbackOptions): Session
         const refusal = session.refusal?.();
         if (refusal !== undefined) throw new RequestRejected("not_allowed", refusal);
         let from: string | undefined;
-        // 只挪末端、不写摘要（两条分支都还在树上，随时可以切回来）
+        // 只挪末端（两条分支都还在树上，随时可以切回来）
         await session.navigate({ target: { entry: tip }, marker: { branchId, change: "switch" } }, (navigated) => {
           // 停稳期间追加的（说到一半的回复、turn_end）都落在离开的那条上：按现在的样子算
           const tree = branchTreeOf(store.reader, conversation);

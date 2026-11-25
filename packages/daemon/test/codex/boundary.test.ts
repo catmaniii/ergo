@@ -106,7 +106,6 @@ describe("Codex 插件的边界", () => {
       compact: true,
       rollback: true,
       branch_switch: true,
-      branch_summary: false,
       rewind_files: false,
       model_handoff: true,
       thinking_levels: true,

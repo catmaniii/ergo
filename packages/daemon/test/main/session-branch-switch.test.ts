@@ -1,9 +1,10 @@
 // 主切面：废弃分支的切换、详情、申请撤回。真的守护进程，
 // 秘书接 faux provider；测试扮演前端：
-// - 切换分支：不写摘要（模型不多调一次）；会话频道上一条 session_branch（change: switch，整棵树），原来的当前分支记下末端、成为废弃分支；
-//   秘书下一轮的上下文是那条分支原样（那条开头有分支摘要的照样在），切回来也对；往上翻沿新的当前分支；重启后不变（叶子落了盘）；
+// - 切换分支（撤回、切换都不调模型）：会话频道上一条 session_branch（change: switch，整棵树），原来的当前分支记下末端、成为废弃分支；
+//   秘书下一轮的上下文是那条分支原样，切回来也对；往上翻沿新的当前分支；重启后不变（叶子落了盘）；
 // - 切换时正在回复：先停稳（这一轮中止），卡片不作废，排着的消息交给切过去的那条作为下一轮；
-// - 分支的样子：废弃分支自己那一段的消息、遗留效果、分支摘要（被回退离开时写的那份；只被切换离开过的没有）；和别的分支比的那一段；
+// - 分支的样子：废弃分支自己那一段的消息、遗留效果（477 起撤回不写分支摘要，"分支摘要"那块没有：做过的事遗留效果里逐条列着）；
+//   和别的分支比的那一段；
 // - 申请撤回：记进事件日志、调撤销接口；再取分支的样子还是"已提交"；同一件再点不多记；对外的、删了没备份的、当前分支上的不能申请。
 import {
   type Card,
@@ -34,7 +35,6 @@ import { makeTempDir } from "../helpers/temp-dir.ts";
 
 const { secretary: SECRETARY, cards: CARDS } = CHANNELS;
 const LONG_TEST_MS = 120_000;
-const SUMMARY = "摘要：用户让给老王写邮件，写好了，没有对外效果。";
 
 const say = (text: string): FauxStep => ({ kind: "reply", text });
 const textOf = (p: MessageEventPayload) => p.message.parts.map((part) => ("text" in part ? part.text : `<${part.type}>`)).join("");
@@ -57,13 +57,13 @@ const historyTexts = async (frontend: TestFrontend) => (await frontend.history(S
 const viewTexts = (view: BranchView) => view.messages.map((m) => ("message" in m ? textOf({ message: m.message }) : "已删除"));
 
 describe("废弃分支：切换、详情、申请撤回", { timeout: LONG_TEST_MS }, () => {
-  it("切换：不写摘要，原分支变废弃；秘书下一轮的上下文是那条分支原样，切回来也对；重启后不变", async () => {
+  it("切换：不调模型，原分支变废弃；秘书下一轮的上下文是那条分支原样，切回来也对；重启后不变", async () => {
     const dataDir = makeTempDir("ergo-switch-data-");
     const homeDir = makeTempDir("ergo-switch-home-");
     const first = await startTestDaemon({
       reuse: { dataDir, homeDir },
-      // 只有这几次模型调用：切换不写摘要，多调一次就会拿到"不该有的调用"
-      secretary: [say("好的，今天晴"), say("邮件写好了"), say(SUMMARY), say("会议室订好了"), say("不该有的调用")],
+      // 只有这几次模型调用：撤回、切换都不调模型，多调一次就会拿到"不该有的调用"
+      secretary: [say("好的，今天晴"), say("邮件写好了"), say("会议室订好了"), say("不该有的调用")],
     });
     const phone = await TestFrontend.connect(first.url);
     await phone.subscribe({ [SECRETARY]: 0 });
@@ -76,15 +76,16 @@ describe("废弃分支：切换、详情、申请撤回", { timeout: LONG_TEST_M
     await phone.sendText("第三句：订会议室");
     await waitTurns(phone, 3);
 
-    // b0 被回退离开：它自己那一段是第二句和回复，分支摘要是回退时写的那份；没做过有副作用的事
+    // b0 被回退离开：它自己那一段是第二句和回复；没做过有副作用的事；不写分支摘要
     const abandoned = await branchView(first.url, "b0");
     expect(abandoned.status).toBe(200);
-    expect(abandoned.body).toMatchObject({ conversation: SECRETARY, branchId: "b0", against: "b1", summary: SUMMARY, effects: [] });
+    expect(abandoned.body).toMatchObject({ conversation: SECRETARY, branchId: "b0", against: "b1", effects: [] });
+    expect(abandoned.body.summary).toBeUndefined();
     expect(viewTexts(abandoned.body)).toEqual(["第二句：给老王写邮件", "邮件写好了"]);
     // 当前分支不是废弃分支：自己那一段是空的
     expect((await branchView(first.url, "b1")).body.messages).toEqual([]);
 
-    // 切到 b0：一条 session_branch（switch），b1 记下末端；模型没被多调（没写摘要）
+    // 切到 b0：一条 session_branch（switch），b1 记下末端；模型没被多调
     const switched = ok<SwitchBranchResult>(await switchTo(phone, "b0", "k-sw"));
     expect(switched).toEqual({ branchId: "b0" });
     await waitUntil(() => branchEvents(phone.events({ channel: SECRETARY })).length === 2);
@@ -111,7 +112,7 @@ describe("废弃分支：切换、详情、申请撤回", { timeout: LONG_TEST_M
     expect(viewTexts((await branchView(first.url, "b0", "b1")).body)).toEqual(["第二句：给老王写邮件", "邮件写好了"]);
     await first.daemon.stop();
 
-    // 重启：分支照旧，秘书下一轮的上下文是 b0 原样——有第二句、没有 b1 上的分支摘要和第三句
+    // 重启：分支照旧，秘书下一轮的上下文是 b0 原样——有第二句、没有 b1 上的第三句
     const again = await startTestDaemon({ reuse: { dataDir, homeDir }, secretary: [{ kind: "echo_context" }, { kind: "echo_context" }] });
     const laptop = await TestFrontend.connect(again.url);
     await laptop.subscribe({ [SECRETARY]: 0 });
@@ -126,16 +127,16 @@ describe("废弃分支：切换、详情、申请撤回", { timeout: LONG_TEST_M
     expect(onB0).toContain("邮件写好了");
     expect(onB0).toContain("第四句：接着写邮件");
     expect(onB0).not.toContain("第三句");
-    expect(onB0).not.toContain(SUMMARY);
+    expect(onB0).not.toContain("【撤回】");
 
-    // 切回 b1：上下文是 b1 原样——开头的分支摘要照样在，第三句和回复在，b0 上的第二句、第四句不在
+    // 切回 b1：上下文是 b1 原样——第三句和回复在，b0 上的第二句、第四句不在（撤回时那段只是聊天，开头没有撤回说明）
     ok<SwitchBranchResult>(await switchTo(laptop, "b1", "k-back"));
     const before = turnEnds(laptop);
     await laptop.sendText("第五句：会议改到下午");
     await waitUntil(() => turnEnds(laptop) > before, { timeoutMs: SECRETARY_START_TIMEOUT_MS });
     const onB1 = textOf(messages(laptop).at(-1)!);
     expect(onB1).toContain("第一句：查天气");
-    expect(onB1).toContain(SUMMARY);
+    expect(onB1).not.toContain("【撤回】");
     expect(onB1).toContain("第三句：订会议室");
     expect(onB1).toContain("会议室订好了");
     expect(onB1).toContain("第五句：会议改到下午");
@@ -151,7 +152,7 @@ describe("废弃分支：切换、详情、申请撤回", { timeout: LONG_TEST_M
       "第五句：会议改到下午",
       expect.stringContaining("第五句：会议改到下午"),
     ]);
-    // b0 又被切换离开（切回来之后多了第四句）：回退时那份摘要说的是那时的 b0，不再算它的摘要
+    // b0 又被切换离开（切回来之后多了第四句）：没有分支摘要
     const b0 = (await branchView(again.url, "b0")).body;
     expect(viewTexts(b0).slice(0, 2)).toEqual(["第二句：给老王写邮件", "邮件写好了"]);
     expect(viewTexts(b0)).toContain("第四句：接着写邮件");
@@ -163,7 +164,6 @@ describe("废弃分支：切换、详情、申请撤回", { timeout: LONG_TEST_M
       secretary: [
         say("好"),
         say("记下了"),
-        say("摘要：记了一笔"),
         // 新分支上的第三句：读用户目录外的文件，先问用户（审批卡），这一轮等着
         { kind: "reply", toolCalls: [{ name: "read", arguments: { path: "~/Documents/bill.txt" } }] },
         // 切回 b0 之后交出去的第四句：上下文是 b0 原样
@@ -215,7 +215,7 @@ describe("废弃分支：切换、详情、申请撤回", { timeout: LONG_TEST_M
         tool("touch_note", "记便条", {}),
         tool("peek_note", "看便条", { nature: "look", readOnlyOrIdempotent: true }),
       ],
-      secretary: [say("好"), { kind: "reply", toolCalls: calls }, say("都办了"), say("摘要：发了便条、清了草稿、记了一笔")],
+      secretary: [say("好"), { kind: "reply", toolCalls: calls }, say("都办了")],
       sessionRollbackHook: {
         onSessionRollback: async () => {},
         onEffectUndoRequest: async (event) => {
@@ -242,9 +242,9 @@ describe("废弃分支：切换、详情、申请撤回", { timeout: LONG_TEST_M
     );
     ok<RollbackSessionResult>(await rollback(phone, { messageId: second.messageId }, "k-rb"));
 
-    // 废弃的 b0：遗留效果三件（只看的不算），都还没申请
+    // 废弃的 b0：遗留效果三件（只看的不算），都还没申请；没有"分支摘要"（做过的事就是这三件，不再重复列）
     const view = (await branchView(td.url, "b0")).body;
-    expect(view.summary).toBe("摘要：发了便条、清了草稿、记了一笔");
+    expect(view.summary).toBeUndefined();
     expect(view.effects.map((e) => [e.tool, e.scope, e.undoable, e.why, e.undoRequested])).toEqual([
       ["send_note", "external", false, "已经对外生效", undefined],
       ["wipe_notes", "local", false, "删除或覆盖，没有备份", undefined],

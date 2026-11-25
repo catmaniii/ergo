@@ -1,16 +1,14 @@
 // 按二狗自己的事件记录另起一次生成，一次性子进程这一侧（recorded-generation-main.ts 拉起这里）：运行时自己做不了、要二狗的模型做的
-// 那几样。会话内容是守护进程按自己的事件日志整理好交来的（RecordedTurn），这里把它摆成 pi 的会话条目，再用 pi 导出的同一个函数做：
-// - branch_summary：Claude Code 撤回时给被放弃的那段写分支摘要——pi 撤回时用的 generateBranchSummary（同一份 pi 的提示，摘要要求
-//   接在后面，session-navigation.ts 的 writeSummary 同一套），交回给人看的那段（去掉 pi 加的开头和文件清单，summaryText）和进新分支上下文的
-//   那段（pi 放进新分支上下文的样子：convertToLlm 把分支摘要换成的那条用户消息，开头说明这是撤回回来的那段的摘要）。
+// 那几样。会话内容是守护进程按自己的事件日志整理好交来的（RecordedTurn），这里把它摆成 pi 的会话条目，再按 pi 的写法做：
 // - scope_review：Claude Code 的范围审视（压缩之前、工单结束时）——摆好的条目里的消息按 pi 子进程里审视的同一套（scope-review.ts 的
 //   conversationText：pi 压缩时的写法；reviewPrompt：对照物在前、工作记录在后）在会话之外另开一次审视的模型调用，回复按同一个 parseFindings 解析；
 //   调用出错、回复不合约定时不抛，结果里写原因（用量照样交回，同 pi 子进程里那次）；这段没有要审视的不调用模型。
-// 模型是守护进程交来的（分支摘要用这个 agent 在二狗这边的模型，范围审视用审视的模型；catalog 的按 provider 取凭据，faux 的按剧本回），凭据只放内存；
+// （477 之前还有 branch_summary：Claude Code 撤回时给被放弃的那段写分支摘要；撤回不再写摘要，去掉了）
+// 模型是守护进程交来的（审视的模型；catalog 的按 provider 取凭据，faux 的按剧本回），凭据只放内存；
 // 用量交回守护进程记账（purpose 按 task）。
 // 出错的原因里去掉凭据的内容（runtime/redact.ts）。
 import { InMemoryCredentialStore } from "@earendil-works/pi-ai";
-import { convertToLlm, generateBranchSummary, ModelRuntime, type SessionEntry, SettingsManager } from "@earendil-works/pi-coding-agent";
+import { ModelRuntime, type SessionEntry } from "@earendil-works/pi-coding-agent";
 import { modelKeyOf, t } from "@ergo/protocol";
 import type { ModelSpec, RecordedGenerationRequest, RecordedGenerationResult, RecordedGenerationTask, RecordedTurn, ScopeFinding, UsageReport } from "../host-protocol.ts";
 import { redactApiKeys } from "../redact.ts";
@@ -18,7 +16,6 @@ import { registerCustomProvider } from "./custom-provider.ts";
 import { usageReport } from "./event-translator.ts";
 import { registerFauxModel } from "./faux.ts";
 import { conversationText, parseFindings, reviewPrompt } from "./scope-review.ts";
-import { summaryText } from "./session-navigation.ts";
 
 /** 摆出来的 assistant 条目的来历（不是哪家模型回的：会话内容是二狗记下的） */
 const RECORDED = "ergo-recorded";
@@ -26,8 +23,7 @@ const RECORDED = "ergo-recorded";
 const ZERO_USAGE = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } };
 
 /**
- * 二狗记下的会话 → pi 的会话条目（一条链，按先后）：用户说的是 user 消息，回复是 assistant 消息（思考、文字、工具调用），工具结果是 toolResult，
- * 之前的分支摘要是 branch_summary 条目（pi 写摘要时把它当上下文、合并它记下的文件）
+ * 二狗记下的会话 → pi 的会话条目（一条链，按先后）：用户说的是 user 消息，回复是 assistant 消息（思考、文字、工具调用），工具结果是 toolResult
  */
 export function recordedEntries(turns: readonly RecordedTurn[], now: () => number = Date.now): SessionEntry[] {
   const entries: SessionEntry[] = [];
@@ -59,9 +55,6 @@ export function recordedEntries(turns: readonly RecordedTurn[], now: () => numbe
       case "tool_result":
         push({ type: "message", message: { role: "toolResult", toolCallId: turn.callId, toolName: turn.tool, content: [{ type: "text", text: turn.text }], isError: turn.isError, timestamp } });
         break;
-      case "branch_summary":
-        push({ type: "branch_summary", fromId: parentId ?? "root", summary: turn.text, fromHook: true });
-        break;
     }
   }
   return entries;
@@ -86,8 +79,6 @@ export async function runRecordedGeneration(request: RecordedGenerationRequest):
     for (const [provider, apiKey] of Object.entries(request.credentials)) await modelRuntime.setRuntimeApiKey(provider, apiKey);
     const model = resolveModel(request.model, modelRuntime);
     switch (request.task.kind) {
-      case "branch_summary":
-        return await branchSummary(request, request.task.instructions, model, modelRuntime);
       case "scope_review":
         return await scopeReview(request, request.task, model, modelRuntime, secrets);
     }
@@ -96,34 +87,8 @@ export async function runRecordedGeneration(request: RecordedGenerationRequest):
   }
 }
 
-/** 给被放弃的那段写分支摘要：同 pi 撤回时（session-navigation.ts 的 writeSummary）——同一个函数、同一份提示，重试照 pi 的默认设置 */
-async function branchSummary(request: RecordedGenerationRequest, instructions: string, model: ReturnType<typeof resolveModel>, modelRuntime: ModelRuntime): Promise<RecordedGenerationResult> {
-  const entries = recordedEntries(request.turns);
-  if (entries.length === 0) return { kind: "branch_summary", text: "", context: "" };
-  const settings = SettingsManager.inMemory({});
-  const result = await generateBranchSummary(entries, {
-    model,
-    signal: new AbortController().signal,
-    customInstructions: instructions,
-    reserveTokens: settings.getBranchSummarySettings().reserveTokens,
-    // 凭据由模型运行时按 provider 取（和会话里的调用、写交接摘要一样）
-    streamFn: (m, context, options) => modelRuntime.streamSimple(m, context, options),
-    retry: settings.getRetrySettings(),
-  });
-  if (result.aborted) throw new Error(t("runtime.navigate.summaryAborted"));
-  if (result.error !== undefined) throw new Error(t("runtime.navigate.summaryFailed", { error: result.error }));
-  const stored = result.summary ?? "";
-  // 进新分支上下文的样子：pi 把会话里的分支摘要条目换成的那条用户消息（开头那句、<summary> 包着）
-  const [message] = convertToLlm([{ role: "branchSummary", summary: stored, fromId: "recorded", timestamp: Date.now() } as unknown as Parameters<typeof convertToLlm>[0][number]]);
-  const context = message && "content" in message && Array.isArray(message.content) ? message.content.flatMap((c) => (c.type === "text" ? [c.text] : [])).join("\n") : stored;
-  const usage: UsageReport | undefined = result.usage
-    ? (usageReport(request.usageId, result.usage, { provider: model.provider, modelId: model.id }, "branch_summary") as UsageReport)
-    : undefined;
-  return { kind: "branch_summary", text: summaryText(stored), context, ...(usage ? { usage } : {}) };
-}
-
 /**
- * 审视这段工作：同 pi 子进程里的 ScopeReviewer（scope-review.ts）——摆好的条目里的消息（之前的分支摘要不算这段工作）按 pi 压缩时的写法
+ * 审视这段工作：同 pi 子进程里的 ScopeReviewer（scope-review.ts）——摆好的条目里的消息按 pi 压缩时的写法
  * 转成文字，审视的说明作系统提示、对照物和工作记录作一条用户消息，在会话之外调一次审视的模型（不缓存，思考档位照模型设置），回复按约定的 JSON 解析
  */
 async function scopeReview(

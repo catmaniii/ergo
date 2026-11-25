@@ -11,6 +11,7 @@ import {
   chatItems,
   type DetailContent,
   detailContent,
+  effectSentence,
   type EventFrame,
   type HistoryPage,
   type MessageEnvelope,
@@ -131,7 +132,35 @@ function runGrantOf(parts: MessagePart[]): string | undefined {
 }
 
 describe("录像覆盖不到的", () => {
-  test("分支摘要：对话里只一行，详情里是整段摘要和恢复了哪些文件；摘要本身不算附件", () => {
+  test("分支摘要（477 起不写摘要）：种类写回退，全文是撤回前做过的事逐条（本机 / 对外）、接着做的那条通知，恢复了哪些文件写在下面；只恢复了文件的那一句就是全文", () => {
+    const book = { callId: "c-1", tool: "book_restaurant", argsSummary: "name=蜀九香 time=周六19:00", summary: "订好了", scope: "external" as const };
+    const note = { callId: "c-2", tool: "write", argsSummary: "path=notes.md", summary: "写入 12 字", scope: "local" as const };
+    const state = replay([
+      messageFrame(1, "n1", "system", [{ type: "text", text: "用户撤回到阶段 s2「写报告」开始前：之后那一段作废了。从这一阶段重新开始、重做。" }]),
+      messageFrame(2, "s2", "system", [{ type: "branch_summary", branchId: "b1", summary: "", effects: [book, note], notice: "n1", files: { restored: ["src/notes.md"] } }]),
+      messageFrame(3, "s3", "system", [{ type: "branch_summary", branchId: "b2", summary: "", files: { restored: ["src/a.ts"] } }]),
+    ]);
+    const items = chatItems(state, TM);
+    const [first, second] = items.filter((it) => it.kind === "system" && it.branch);
+    const d = open(state, items, first!.id);
+    if (d.kind !== "text") throw new Error(`应当是文本详情，实际是 ${d.kind}`);
+    expect(d.label).toBe("回退");
+    expect(d.text).toBe(
+      [
+        "撤回前已经做了的事（撤回收不回来）：",
+        `· 对外 · ${effectSentence(book)}`,
+        `· 本机 · ${effectSentence(note)}`,
+        "",
+        "撤回后交给负责人接着做：",
+        "用户撤回到阶段 s2「写报告」开始前：之后那一段作废了。从这一阶段重新开始、重做。",
+      ].join("\n"),
+    );
+    expect(d.branchFiles).toBe("文件恢复到了撤回点：notes.md（Bash 改的追不到）");
+    const f = open(state, items, second!.id);
+    expect(f.kind === "text" && [f.label, f.text, f.branchFiles]).toEqual(["回退", "文件恢复到了撤回点：a.ts（Bash 改的追不到）", undefined]);
+  });
+
+  test("分支摘要（477 之前的旧数据）：对话里只一行，详情里是整段摘要和恢复了哪些文件；摘要本身不算附件", () => {
     const summary = "做到第 2 步，改了 a.ts。\n没有对外发东西。";
     const state = replay([messageFrame(1, "s1", "system", [{ type: "branch_summary", branchId: "b1", summary, files: { restored: ["src/a.ts"] } }])]);
     const items = chatItems(state, TM);

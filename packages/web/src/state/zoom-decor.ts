@@ -24,7 +24,9 @@
 // - 左侧（zoomLeftCards）：每个任务的第一条左边一张任务卡，只写一句总结（计划的目标，没有就是任务），点开看这件事的完整情况。
 //   二狗：任务的负责人会话里每个任务的第一条一张任务卡；项目负责人的会话里每张工单的分隔线一张工单卡；秘书主线没有。
 // - 回退点（zoomRollbacks）——
-//   每条用户消息"撤回到这条请求之前"、每条分支摘要"撤回到这条分支开始前"，挂在那一条左边（条左侧 ↶ 加引线）；只在当前这段会话里
+//   每条用户消息"撤回到这条请求之前"、每条分支摘要"撤回到这条分支开始前"，挂在那一条左边（条左侧 ↶ 加引线）；什么都没记、
+//   对话里不显示的分支摘要（ChatBranch.bare），它的回退点挪到新分支的第一条上——第一条是用户消息的不挪（它自己的"撤回到这条请求之前"
+//   回到的是同一处：会话树上那条分支摘要不进上下文），带过来的排队通知这类不是回退点的才挂上；只在当前这段会话里
 //   （最近一次清空、换模型之后）；系统通知、网页上下的指令、排队一起交出的一批里第一条之后的不是；
 //   只在能回退的会话里有（先做秘书主会话）。
 //   任务、项目负责人的会话也有，外加长程任务每个阶段开始"撤回到阶段「…」开始前"（同固定计划的"撤回到步骤
@@ -80,9 +82,13 @@ export interface ZoomRect {
   readonly marks: readonly TimelineMark[];
 }
 
-/** 缩小后的矩形，按先后：工具调用组拆成组里每次调用、每段思考（zoomBlocks），别的条目各一块；带着右侧要标的要点（sideMarks） */
+/**
+ * 缩小后的矩形，按先后：工具调用组拆成组里每次调用、每段思考（zoomBlocks），别的条目各一块；带着右侧要标的要点（sideMarks）。
+ * 什么都没记的分支摘要不画（只留分叉处的 ⑂），不算一块
+ */
 export function zoomRects(items: readonly ChatItem[]): ZoomRect[] {
   return items.flatMap((item): ZoomRect[] => {
+    if (item.kind === "system" && item.branch?.bare) return [];
     const blocks = zoomBlocks(item);
     if (blocks.length === 0) return [{ id: item.id, content: item.content, marks: sideMarks(item.marks) }];
     return blocks.map((b) => (b.kind === "call" ? { id: b.id, content: "tool", marks: b.marks } : { id: b.id, content: "thinking", marks: [] }));
@@ -588,7 +594,8 @@ function segmentStart(state: UiState, conversation: ConversationId): number {
 
 /**
  * 条目 id → 挂在它左边的回退点：这段会话里每条用户消息（文字、语音）
- * "撤回到这条请求之前"，每条分支摘要"撤回到这条分支开始前"。排着队的、发送中的、网页上下的指令不是；排队一起交出的一批只有第一条是
+ * "撤回到这条请求之前"，每条分支摘要"撤回到这条分支开始前"。排着队的、发送中的、网页上下的指令不是；排队一起交出的一批只有第一条是。
+ * 什么都没记的分支摘要（对话里不显示）：它的"撤回到这条分支开始前"挂到后面第一条上，那一条自己是用户消息的回退点就不挂（回到同一处）
  */
 export function zoomRollbacks(state: UiState, conversation: ConversationId, items: readonly ChatItem[]): Map<string, ZoomRollbackPoint[]> {
   const out = new Map<string, ZoomRollbackPoint[]>();
@@ -604,6 +611,8 @@ export function zoomRollbacks(state: UiState, conversation: ConversationId, item
     if (seen.has(m.delivery)) batched.add(m.message.id);
     seen.add(m.delivery);
   }
+  /** 不显示的分支摘要的回退点，等着挂到后面第一条上 */
+  let pending: ZoomRollbackPoint | undefined;
   for (const it of items) {
     if (it.seq === undefined || it.seq <= start) continue;
     // 接管时导进来的前情（prelude）不是交给 agent 的输入，撤回不到它之前
@@ -616,8 +625,20 @@ export function zoomRollbacks(state: UiState, conversation: ConversationId, item
       !batched.has(it.message.id)
     ) {
       out.set(it.id, [{ label: ROLLBACK_LABEL.message, before: { messageId: it.message.id } }]);
+      pending = undefined;
     } else if (it.kind === "system" && it.branch) {
-      out.set(it.id, [{ label: ROLLBACK_LABEL.branch, before: { branchId: it.branch.id } }]);
+      const point = { label: ROLLBACK_LABEL.branch, before: { branchId: it.branch.id } };
+      if (it.branch.bare) pending = point;
+      else {
+        out.set(it.id, [point]);
+        pending = undefined;
+      }
+    } else if (pending) {
+      // 排着队、发送中的用户消息还没交给 agent（这条分支上什么都还没发生），不挂
+      if ((it.kind === "user" || it.kind === "voice") && (("queued" in it && it.queued) || it.pending !== undefined)) continue;
+      const id = zoomBlocks(it)[0]?.id ?? it.id;
+      out.set(id, [...(out.get(id) ?? []), pending]);
+      pending = undefined;
     }
   }
   // 长程任务阶段开始、流程步骤开始（固定计划"撤回到步骤「…」开始前"）：挂在守护进程截的那一处

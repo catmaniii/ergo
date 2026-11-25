@@ -305,7 +305,7 @@ export interface AgentManager extends UserWaits {
    */
   runOneShot<T>(entry: string, request: unknown, label: string, timeoutMs: number): Promise<T>;
   /**
-   * 按二狗自己的事件记录另起一次生成（Claude Code 撤回时给被放弃的那段写分支摘要；范围审视照同一套）：一次性子进程
+   * 按二狗自己的事件记录另起一次生成（Claude Code、Codex 的范围审视）：一次性子进程
    * （runtime/recorded-generation.ts，pi 只在子进程里），不占 agent 的名额；那次模型调用的用量记在 ledger.agentId 名下（归属 ledger.attribution，
    * purpose 照结果里报的）。子进程出错（模型出错、没写成）、超时（单次模型调用的超时）抛错
    */
@@ -481,7 +481,7 @@ class Entry implements ManagedAgent {
   private modelTimer: NodeJS.Timeout | undefined;
   /** 手动压缩（compact 命令）在等 compacted：到点还没压完就结束子进程 */
   private compactTimer: NodeJS.Timeout | undefined;
-  /** 会话树上挪（navigate_session）在等 session_navigated：写分支摘要卡住时到点结束子进程 */
+  /** 会话树上挪（navigate_session）在等 session_navigated：卡住时到点结束子进程 */
   private navigateTimer: NodeJS.Timeout | undefined;
   private idleTimer: NodeJS.Timeout | undefined;
   private graceTimer: NodeJS.Timeout | undefined;
@@ -770,8 +770,8 @@ class Entry implements ManagedAgent {
   }
 
   /**
-   * 会话树上挪的超时：回退时要写分支摘要（一次模型调用），不在一轮里，轮的计时管不到它。按单次模型调用的超时计时，
-   * 到点还没报 session_navigated 就结束子进程；拉起它的模块在退出时按"没撤回成"收尾（会话文件还没动：摘要写好之前不改）
+   * 会话树上挪的超时：不在一轮里，轮的计时管不到它（Claude Code 撤回要分叉会话、恢复文件）。按单次模型调用的超时计时，
+   * 到点还没报 session_navigated 就结束子进程；拉起它的模块在退出时按"没撤回成"收尾
    */
   private armNavigate(): void {
     this.clearNavigate();
@@ -780,7 +780,7 @@ class Entry implements ManagedAgent {
       this.navigateTimer = undefined;
       if (this.state === "exited" || !this.proc) return;
       this.exitReason ??= "unresponsive";
-      this.manager.log(`agent ${this.agentId}：会话回退写分支摘要超过 ${duration(ms)}没有结束，结束子进程`);
+      this.manager.log(`agent ${this.agentId}：会话树上挪超过 ${duration(ms)}没有结束，结束子进程`);
       this.proc.kill();
     }, ms);
     this.navigateTimer.unref();

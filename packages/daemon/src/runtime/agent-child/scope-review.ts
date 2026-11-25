@@ -22,6 +22,7 @@ import {
   type AgentReport,
   CONTEXT_BLOCK_TYPE,
   INPUT_CONTEXT_TYPE,
+  ROLLBACK_NOTE_TYPE,
   SCOPE_REVIEW_ENTRY,
   type ScopeFinding,
   type ScopeReviewReport,
@@ -39,8 +40,8 @@ export function reviewPrompt(reference: string, conversation: string): string {
   return `<scope-reference>\n${reference}\n</scope-reference>\n\n<work-log>\n${conversation}\n</work-log>`;
 }
 
-/** 这些消息不算"这段工作"：上次压缩的摘要（压缩时审视过了）、分支摘要、运行时注入的重注入块和看板变化 */
-const SKIPPED_CUSTOM_TYPES: readonly string[] = [CONTEXT_BLOCK_TYPE, INPUT_CONTEXT_TYPE];
+/** 这些消息不算"这段工作"：上次压缩的摘要（压缩时审视过了）、分支摘要、撤回说明、运行时注入的重注入块和看板变化 */
+const SKIPPED_CUSTOM_TYPES: readonly string[] = [CONTEXT_BLOCK_TYPE, INPUT_CONTEXT_TYPE, ROLLBACK_NOTE_TYPE];
 function isWork(message: SessionMessage): boolean {
   if (message.role === "compactionSummary" || message.role === "branchSummary") return false;
   if (message.role === "custom" && SKIPPED_CUSTOM_TYPES.some((type) => message.customType === type)) return false;

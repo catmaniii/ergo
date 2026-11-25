@@ -1,9 +1,9 @@
 // 会话回退的确认（不自动恢复的那一种）：标题是回退点的说法，
 // "这之后的历史会变成一条灰色的已废弃分支，保留可查"；这一段已经在真实世界里做了的事（守护进程现取：本机还是对外、能不能申请撤回），
-// "撤回会话不会动这些"；取消什么都不变，撤回交给守护进程（停稳二狗、写分支摘要、长出新分支）。
+// "撤回会话不会动这些"；取消什么都不变，撤回交给守护进程（停稳二狗、长出新分支；做了的事列在新分支开头，也告诉二狗别重复做）。
 // 长程任务阶段开始的回退点多一句"撤回之后负责人从这一阶段接着做"。
 // 一次性的流程步骤开始的回退点多一句"撤回之后停在这一步，等你说一句再接着做"（一分钟没说话提醒一次）。
-// 负责人用的运行时按能力清单多说几句（rollbackRuntimeNotes）——分支摘要不是它自己写的（Claude Code：从这条之前另起一个会话接着，摘要由二狗写）；
+// 负责人用的运行时按能力清单多说几句（rollbackRuntimeNotes）——不是 pi 的从这条之前另起一个会话接着；
 // 撤回时它会把改过的文件恢复到这条之前（只追它的 Write、Edit，Bash 改的文件追不到；阶段、步骤开始前的不恢复），"做了的事"下面的说明跟着改。
 // 二狗的框是 Sheet center（和左侧卡的完整情况、从这里重做一样），按钮在做的时候写"正在撤回…"，做完关掉；没做成的原因进顶上的失败提示。
 import { useEffect, useState } from "react";
@@ -12,8 +12,7 @@ import { useStore } from "../../app/store.tsx";
 import {
   type ConversationId,
   conversationRuntime,
-  describeCall,
-  fallbackLine,
+  effectSentence,
   isTriggered,
   type RollbackEffect,
   type RollbackPreview,
@@ -47,8 +46,8 @@ function usePreview(conversation: ConversationId, point: ZoomRollbackPoint): Pre
   return got?.key === key ? got.view : { state: "loading" };
 }
 
-/** 一件事说成人话：照工具调用那一行（StageDetail 的"已经做了的事"同一个写法；分支详情的遗留效果同一个） */
-export const effectTitle = (e: RollbackEffect) => describeCall(e.tool, e.argsSummary) ?? fallbackLine(e.tool, e.argsSummary);
+/** 一件事说成人话：照工具调用那一行（StageDetail 的"已经做了的事"同一个写法；分支详情的遗留效果、新分支开头列的做过的事同一个） */
+export const effectTitle = (e: RollbackEffect) => effectSentence(e);
 
 export function RollbackDialog({ conversation, point, onClose }: { conversation: ConversationId; point: ZoomRollbackPoint; onClose(): void }) {
   const { rollbackSession, ui } = useStore();

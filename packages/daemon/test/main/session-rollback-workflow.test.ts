@@ -57,8 +57,6 @@ const say = (text: string): FauxStep => ({ kind: "reply", text });
 const call = (name: string, args: Record<string, unknown>): FauxStep => ({ kind: "reply", toolCalls: [{ name, arguments: args as never }] });
 const propose = (draft: WorkflowPlanDraft) => call("propose_plan", draft as unknown as Record<string, unknown>);
 const report = (stepId: string, status: string, gist?: string) => call("report_step", { stepId, status, ...(gist ? { gist } : {}) });
-/** 撤回时写分支摘要的那次：要求是 BRANCH_SUMMARY_INSTRUCTIONS 的原话 */
-const summaryStep = (text: string): FauxStep => ({ kind: "branch_on_context", contains: ["用中文写 3~5 行"], matched: say(text), otherwise: say("摘要写错了") });
 
 const messagesOf = (frontend: TestFrontend, channel = M1) => frontend.events({ channel, type: EVENT_TYPES.message }).map((f) => f.payload as MessageEventPayload);
 const textOf = (p: MessageEventPayload) => p.message.parts.map((part) => ("text" in part ? part.text : `<${part.type}>`)).join("");
@@ -153,8 +151,7 @@ describe("会话回退（流程）", { timeout: LONG_TEST_MS }, () => {
               say("资料和周报写好了"),
               // 收尾提醒（s3 没做）
               say("s3 晚点做"),
-              // 撤回到 s2 开始前：写分支摘要
-              summaryStep("摘要：s1 写了资料，s2 写了周报，s3 没做；没有对外效果。"),
+              // 撤回到 s2 开始前：不调模型（477 起不写分支摘要）
               // 撤回之后你说"接着做"：跳过 s2 直接读周报——保留的分支上 s2 没做过，被引回
               call(TOOL.read, { path: "b.md" }),
               say("被引回了，等你的话"),
@@ -222,17 +219,16 @@ describe("会话回退（流程）", { timeout: LONG_TEST_MS }, () => {
   it("撤回到计划授权之前：流程回到待授权（那一版重新等你授权，授权过的那一版作废），重启后照旧；重新授权之后原样留着的授权项接着用原来的授予时间", async () => {
     const dataDir = makeTempDir("ergo-rollback-flow-data-");
     const homeDir = makeTempDir("ergo-rollback-flow-home-");
-    const FLOW_SUMMARY = "摘要：授权了计划 v1，写了资料，流程做完了。";
     const oneStep: WorkflowPlanDraft = { goal: "写资料", steps: [{ id: "s1", title: "写资料", tool: TOOL.write, args: { path: "a.md", content: "资料\n" } }], rules: [] };
     const first = await startTestDaemon({
       reuse: { dataDir, homeDir },
-      // 流程做完之后负责人可能已经退出：撤回时写分支摘要的那次是新拉起的子进程
+      // 流程做完之后负责人可能已经退出：撤回时是新拉起的子进程（不调模型）
       maintainer: (_id, spawn) =>
         spawn === 1
           ? [propose(oneStep), say("计划交上去了"), say("好的，授权之后照计划写")]
           : spawn === 2
-            ? [report("s1", "in_progress"), call(TOOL.write, { path: "a.md", content: "资料\n" }), say("写好了"), summaryStep(FLOW_SUMMARY)]
-            : [summaryStep(FLOW_SUMMARY)],
+            ? [report("s1", "in_progress"), call(TOOL.write, { path: "a.md", content: "资料\n" }), say("写好了")]
+            : [],
     });
     const frontend = await connect(first.url);
     const { taskId, card } = await draftWorkflow(first, frontend);
@@ -294,7 +290,6 @@ describe("会话回退（流程）", { timeout: LONG_TEST_MS }, () => {
                 // 计划外写 ask/ 目录：先问我，等了一会儿没人批，挂起
                 call(TOOL.write, { path: "ask/x.txt", content: "x" }),
                 say("在等批准"),
-                summaryStep("摘要：往 hook 发过一次，在等批准写 ask 目录。"),
                 // 撤回到 s1 开始前之后你说"接着做"：再发一次
                 report("s1", "in_progress"),
                 call(TOOL.bash, { command: post }),
@@ -337,20 +332,19 @@ describe("会话回退（流程）", { timeout: LONG_TEST_MS }, () => {
   it("定时触发的流程：一次运行是一段会话，回退点只在最近这一次运行里（上一次运行里的步骤开始撤回不了）", async () => {
     const clock = new ManualClock(at(10, 8, 8, 0));
     const ls = call(TOOL.ls, { path: "." });
-    const RUN_SUMMARY = "摘要：第二次运行看过工作目录。";
     const draft: WorkflowPlanDraft = { goal: "看看工作目录", steps: [{ id: "s1", title: "看看工作目录", tool: TOOL.ls, args: { path: "." } }], rules: [] };
     const options: StartTestDaemonOptions = {
       clock,
       secretary: [say("好")],
-      // 各次运行可能是新拉起的子进程（会话接着原来的）：撤回时写分支摘要的那次可能也是
+      // 各次运行可能是新拉起的子进程（会话接着原来的）
       maintainer: (_id, spawn) =>
         spawn === 1
           ? [propose(draft), say("计划交上去了")]
           : spawn === 2
             ? [report("s1", "in_progress"), ls, say("第一次做完了")]
             : spawn === 3
-              ? [report("s1", "in_progress"), ls, say("第二次做完了"), summaryStep(RUN_SUMMARY)]
-              : [summaryStep(RUN_SUMMARY)],
+              ? [report("s1", "in_progress"), ls, say("第二次做完了")]
+              : [],
     };
     const td = await startTestDaemon(options);
     const frontend = await connect(td.url);

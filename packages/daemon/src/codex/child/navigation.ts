@@ -5,7 +5,8 @@
 // - 回不到一次工具调用前后（阶段、步骤开始前）：Codex 只能按整轮分叉，回原因；
 // - 撤回到二狗自己开的 thread 的第一条之前：没有历史可留，新开一个空 thread（第一条输入之前它不落盘）；
 // - 切到废弃分支：接着那个 thread（不分叉）；"撤回到这条分支开始前"：照这个 thread 当初分叉的地方再分叉一次；
-// - 分支摘要 Codex 不写（branch_summary 是 false），守护进程写好交来（summary.written），记在新 thread 名下，它的下一条输入带给模型。
+// - 被放弃的那段在外面真做过事时，守护进程交来拼好的一段话（summary.written：那段不算数、已经做了哪些事、别重复做；477 起撤回不再写
+//   分支摘要），记在新 thread 名下，它的下一条输入带给模型；什么都没做的不记。
 // 这些都要二狗自己记着（会话记录里的 lineage，records.ts）：每条输入是哪个 thread 的哪一轮、每个 thread 从哪分叉来的。以前交的输入没有记录，撤回不到它之前。
 // @i18n-ignore-file log
 import { t } from "@ergo/protocol";
@@ -21,7 +22,7 @@ export interface CodexLineage {
   inputs: Record<string, { thread: string; turn: string }>;
   /** 每个 thread：撤回时分叉出来的记着从哪分叉（origin），它里面二狗交的第一轮（first），二狗自己 thread/start 开的（fresh） */
   threads: Record<string, { origin?: CodexForkPoint; first?: string; fresh?: true }>;
-  /** 还没交给模型的分支摘要（thread id → 进上下文的那段） */
+  /** 还没交给模型的撤回说明（thread id → 进上下文的那段话） */
   notes: Record<string, string>;
 }
 
@@ -69,12 +70,11 @@ export async function navigateCodex(host: NavigationHost, command: NavigateComma
       host.log(`切到废弃分支：接着 thread ${to}（离开 ${from}）`);
       return { type: "session_navigated", requestId, ok: true, from, at: to };
     }
-    if (command.summary && "instructions" in command.summary) throw new NavigationError(t("codex.navigate.ownSummary"));
     const point = forkPoint(host, command.target);
     const to = point === "empty" ? await host.startFresh() : await host.fork(point.thread, point.turn);
     await host.switchTo(to, point !== "empty");
     host.lineage.threads[to] = { origin: point, ...(point === "empty" ? { fresh: true as const } : {}) };
-    if (command.summary && "written" in command.summary && command.summary.written.trim()) host.lineage.notes[to] = command.summary.written;
+    if (command.summary?.written.trim()) host.lineage.notes[to] = command.summary.written;
     host.log(`撤回：从 thread ${from} ${point === "empty" ? "回到开头" : `的 ${point.thread} 分叉到 ${point.turn} 之前`}，新 thread ${to}`);
     return { type: "session_navigated", requestId, ok: true, from, at: to };
   } catch (err) {

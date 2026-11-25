@@ -23,8 +23,6 @@
 // 接管来的会话拉起时把会话 id 交给子进程（闸门的 resumeOf）；交还了的闸门当作不能用（不拉起，手头那一轮做完停掉子进程）。
 // 子进程的运行时能当场换工具包的（能力清单 live_toolkit，Claude Code），工具包变了时会话现取此刻的装配（retool：config.setup()，
 // 记成这次唤起的装配，之后代为执行的工具、守卫都取它），子进程当场换，不重新拉起。
-// 子进程的运行时不自己写分支摘要的（能力清单 branch_summary 是 false，Claude Code），撤回时会话按自己记下的事件、用负责人的二狗模型
-// 另起一次写（会话的 ownBranchSummary）。
 // 运行时的范围审视由二狗另起的（AgentRuntime.recordedScopeReview，Claude Code），压缩之前、工单结束时会话按自己记下的事件、用审视的模型
 // 另起一次（会话的 recordedScopeReview；凭据同拉起时给的）；转交斜杠命令的运行时里，用户打的 /<目录名> 是工具包 skill 的换成运行时里的写法
 // （会话的 runtimeSlash：AgentRuntime.toolkitSkillCommands，运行时报过的同名命令优先）。
@@ -499,8 +497,6 @@ function hostedSession(options: AgentHostOptions, config: HostedSessionConfig, o
     ...(options.autoCompact ? { autoCompact: () => options.autoCompact!(config.agentId) } : {}),
     // 斜杠命令原样转交：子进程的运行时能力清单里 slash_passthrough 是 true 的（Claude Code）
     ...(gate ? { slashPassthrough: (runtime: string) => gate.supports(runtime, "slash_passthrough") } : {}),
-    // 撤回时的分支摘要：能力清单里 branch_summary 是 false 的运行时（Claude Code）由二狗按自己记下的事件、用负责人的二狗模型写
-    ...(gate ? { ownBranchSummary: (runtime: string) => gate.supports(runtime, "branch_summary") } : {}),
     // 范围审视：运行时自己不审视的（Claude Code）由二狗按自己记下的事件、用审视的模型另起一次
     ...(gate ? { recordedScopeReview: (runtime: string) => gate.recordedScopeReview(runtime) } : {}),
     // 二狗 skill 的斜杠写法：转交的运行时有自己的写法的（Claude Code 的 /ergo:<目录名>），和它报过的命令同名时它的优先
