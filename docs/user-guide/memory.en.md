@@ -382,13 +382,14 @@ You can say these to the secretary too. It passes them on and relays the answer 
 
 ## Delete completely
 
-There are four places:
+There are five places:
 
 | What you want to delete | Where to go |
 |---|---|
 | One thing you can describe | Tell the secretary "Delete completely …", and check it on the Memory deletion card |
 | One material | Memory · Materials, open it, click **Delete completely** |
 | A conversation's or a period's materials | Bulk delete, below |
+| All of an agent's earlier chat, along with the materials taken from your words | That agent's settings (⚙), **Clear chat**; see [Settings for this agent](chat.en.md#settings-for-this-agent) |
 | An item or a person in your files | The Files page; see [Files](#deleting) |
 
 ### Bulk delete

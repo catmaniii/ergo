@@ -1,6 +1,6 @@
 // "删除参与方"登记表（方案 C；ADR-0010 补记）。
-// 删项目（projects/deletion.ts，ADR-0010）、删任务（tasks/deletion.ts）、移除插件时连数据删（plugins/removal.ts）
-// 走同一张表：哪个模块拥有"属于某个项目 / 某个任务 / 某个插件"的事件，就由它登记一个参与方——怎么找到属于这次删除的、换成什么。
+// 删项目（projects/deletion.ts，ADR-0010）、删任务（tasks/deletion.ts）、移除插件时连数据删（plugins/removal.ts）、
+// 清空当前对话（conversation/clear-purge.ts，479：ADR-0008 的补充）走同一张表：哪个模块拥有"属于某个项目 / 某个任务 / 某个插件"的事件，就由它登记一个参与方——怎么找到属于这次删除的、换成什么。
 // 删除代码只管先停、复查、提交、删文件，删的范围由登记表决定：新加一种属于项目的事件，在拥有它的模块里登记就能随项目删，
 // 不用改删除代码（以前要加进 projects/deletion.ts 的范围）。没登记改写函数的事件类型照旧整个拒删（见 rewrite）。
 //
@@ -17,12 +17,13 @@
 // 追加的事件按段排：conversations（会话的 messages_purged）→ records（随删除结束的任务）→ inbox（待我处理里删掉的事项）→
 // cards（改写过的卡片的新版本）→ materials（素材的记忆命令和它连带的）；段里按追加的先后。三种删除原来追加的先后就是这样。
 //
-// 删除的种类（DeletionKind）带着这次删的是什么（subject）：这里定了现有的四种（加了断开数据源时连已导入的一起删）；别的模块要一种新的删除（比如以后删掉一个人的档案）
+// 删除的种类（DeletionKind）带着这次删的是什么（subject）：这里定了现有的五种（加了断开数据源时连已导入的一起删、清空当前对话）；别的模块要一种新的删除（比如以后删掉一个人的档案）
 // 自己 deletionKind 一个，登记它的参与方，调 plan（见 docs/architecture/README.md"删除参与方登记表"）。
 import { type CardDismissedEventPayload, type CardEventPayload, CHANNELS, EVENT_TYPES, isDeletedEventPayload, type PluginPurgeCounts, type Project, type Task } from "@ergo/protocol";
 import type { CardService } from "../cards/cards.ts";
 import type { EventStore, NewEvent, PurgeRewrite, StoredEvent } from "../events/event-store.ts";
 import { deletedMarker, type PurgeContext } from "../events/purge.ts";
+import type { Material } from "../materials/index.ts";
 import type { PurgeRewriters } from "../memory/rewriters.ts";
 
 /** 一种删除，带着这次删的是什么的类型（取的时候不用断言） */
@@ -66,10 +67,27 @@ export interface DataSourceDeletionSubject {
   readonly only?: (event: StoredEvent) => boolean;
 }
 
+/**
+ * 清空当前对话（479）：这个会话里分隔线之前的全部彻底删除——会话频道上序号不大于 through 的事件（两边的话、工具调用的原话、
+ * 时间线记录、语音）、这个会话里的工具调用另存的完整内容和它们的审批、效果日志、执行记录，由你的话整理出的素材（materials）。
+ * carried：排着、还没交给 agent 的输入（消息 id），原来那条照删，由清空的调用方照抄一条到分隔线后面交给新的一段；它们的语音对象
+ * （carriedVoices）不改，抄过去的那条还用（语音的素材也留着：语音事件不重新追加，删了就不回来）
+ */
+export interface ConversationClearSubject {
+  readonly conversation: string;
+  /** 这个会话的 agent（消息上没写 agent 的工具调用算它的） */
+  readonly agentId: string;
+  readonly through: number;
+  readonly materials: readonly Material[];
+  readonly carried: ReadonlySet<string>;
+  readonly carriedVoices: ReadonlySet<string>;
+}
+
 export const PROJECT_DELETION = deletionKind<ProjectDeletionSubject>("project");
 export const TASK_DELETION = deletionKind<TaskDeletionSubject>("task");
 export const PLUGIN_DATA_DELETION = deletionKind<PluginDataDeletionSubject>("plugin-data");
 export const DATA_SOURCE_DELETION = deletionKind<DataSourceDeletionSubject>("data-source");
+export const CONVERSATION_CLEAR = deletionKind<ConversationClearSubject>("conversation-clear");
 
 /** 同一事务追加的事件排在哪一段（段的先后固定，见文件开头） */
 export type AppendSection = "conversations" | "records" | "inbox" | "cards" | "materials";

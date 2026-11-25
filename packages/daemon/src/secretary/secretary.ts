@@ -70,7 +70,7 @@ import type { SkillCommand } from "../skills/skill-command.ts";
 import { createBoardWatch } from "../board/board-watch.ts";
 import type { BoardKinds } from "../board/kinds.ts";
 import type { HostTool } from "../agent-manager/host-tools.ts";
-import { AgentSession, type AgentSessionStatus } from "../conversation/agent-session.ts";
+import { AgentSession, type AgentSessionOptions, type AgentSessionStatus } from "../conversation/agent-session.ts";
 import type { QueueDelivery } from "../conversation/message-queue.ts";
 import { handoffInstructions } from "../conversation/model-switch.ts";
 import { lastClearMarker } from "../conversation/views.ts";
@@ -154,6 +154,8 @@ export interface SecretaryOptions {
   scratchDir: string;
   /** 彻底删除之后会话文件要改写哪些原话（记忆模块从删除事件生成） */
   sessionRewriteFor: (purges: readonly MessagesPurgedEventPayload[]) => Omit<SessionRewriteRequest, "sessionDir">;
+  /** 清空当前对话就是彻底删除（479，conversation/clear-purge.ts）；不给就照旧只记分隔线 */
+  clearPurge?: AgentSessionOptions["clearPurge"];
   /** 时区：发给模型的每条消息前面的本地时间标记按它换算（配置里的 timeZone） */
   timeZone: string;
   /** 秘书不在运行（拉起中、重新拉起中）超过这么久就算不健康，默认 30 秒 */
@@ -321,6 +323,7 @@ export function startSecretary(options: SecretaryOptions): Secretary {
     // 任务做完、负责人来信的通知被打断了不出上面那句（用户没法重发系统通知）：task-done.ts 等秘书起来后重新交一次
     redeliveredOnInterrupt: isRedeliveredNotice,
     sessionRewriteFor: options.sessionRewriteFor,
+    ...(options.clearPurge ? { clearPurge: options.clearPurge } : {}),
     // 回复中用户发的话排的队：这一轮结束时一起交出去
     ...(options.queue ? { queue: options.queue } : {}),
     // 自动压缩点：每轮结束时现取，过了就在回复交出去之后压缩
@@ -424,6 +427,7 @@ export function startSecretary(options: SecretaryOptions): Secretary {
     },
     agentHandle: () => ({
       agentId: SECRETARY_AGENT_ID,
+      conversation: CONVERSATION,
       kind: "secretary",
       // 界面上说到秘书都用用户起的名字：名字占位，前端换成名字
       label: ASSISTANT_NAME_MARK,

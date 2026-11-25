@@ -35,7 +35,7 @@ import { type AutoCompactSetting, maintainerChannel, type MessageScope, type Mes
 import type { AgentHandle } from "../agent-settings/index.ts";
 import type { AgentManager } from "../agent-manager/agent-manager.ts";
 import type { HostTool } from "../agent-manager/host-tools.ts";
-import { AgentSession, type AgentSessionGuard, type AgentSessionStatus, type QueuedAgentInput } from "../conversation/agent-session.ts";
+import { AgentSession, type AgentSessionGuard, type AgentSessionOptions, type AgentSessionStatus, type QueuedAgentInput } from "../conversation/agent-session.ts";
 import type { QueueDelivery } from "../conversation/message-queue.ts";
 import type { RuntimeQuestions } from "../conversation/runtime-questions.ts";
 import { handoffInstructions } from "../conversation/model-switch.ts";
@@ -145,6 +145,8 @@ export interface AgentHostOptions {
   timeZone: string;
   /** 彻底删除之后会话文件要改写哪些原话（记忆模块从删除事件生成） */
   sessionRewriteFor?: (purges: readonly MessagesPurgedEventPayload[]) => Omit<SessionRewriteRequest, "sessionDir">;
+  /** 清空当前对话就是彻底删除（479，conversation/clear-purge.ts）：任务的负责人清空时算改写单；项目负责人的清空是重置负责人，不走它 */
+  clearPurge?: AgentSessionOptions["clearPurge"];
   /** 回复中用户发的话排的队（conversation/message-queue.ts）：每个负责人会话在这一轮结束时一起交出去；不给就没有 */
   queue?: QueueDelivery;
   /**
@@ -464,6 +466,7 @@ function hostedSession(options: AgentHostOptions, config: HostedSessionConfig, o
     configuredVision: options.configuredVision,
     interruptedNote: config.interruptedNote,
     ...(options.sessionRewriteFor ? { sessionRewriteFor: options.sessionRewriteFor } : {}),
+    ...(options.clearPurge ? { clearPurge: options.clearPurge } : {}),
     // 语音回复（接不接看哪种负责人）、输入队列的挡板（语音插件在运行时由它回答）
     ...sessionVoice(options.sessionTools, flavor.voiceReplies),
     // 插件给负责人的上下文块、钩子订阅：按此刻这份装配给谁

@@ -25,6 +25,7 @@ import {
   agentAutoCompactLines,
   agentModelLines,
   AGENT_CLEAR_COPY,
+  agentClearConfirm,
   AUTO_COMPACT_MIN,
   checkAutoCompactDraft,
   AGENT_PROMPT_MODE_INFO,
@@ -523,6 +524,7 @@ function ClearBlock({ view, onView }: { view: AgentSettingsView; onView(v: Agent
   const [confirm, setConfirm] = useState(false);
   const [busy, setBusy] = useState(false);
   const copy = AGENT_CLEAR_COPY[view.clear.how];
+  const confirmText = agentClearConfirm(view);
   const line = agentClearText(view);
   const clear = () => {
     setBusy(true);
@@ -558,8 +560,15 @@ function ClearBlock({ view, onView }: { view: AgentSettingsView; onView(v: Agent
       {confirm &&
         createPortal(
           <Sheet title={copy.title} onClose={() => !busy && setConfirm(false)} center>
-            <div className="modal-body">
-              <p>{copy.body}</p>
+            <div className="modal-body clear-confirm">
+              <p>{confirmText.body}</p>
+              {confirmText.materials && <p>{confirmText.materials}</p>}
+              {confirmText.limits && <p className="muted">{confirmText.limits}</p>}
+              {confirmText.final && (
+                <p>
+                  <b>{confirmText.final}</b>
+                </p>
+              )}
               {view.context.busy && <p className="muted">{t("ui.agentSettings.clear.busy")}</p>}
             </div>
             <div className="auth-actions">

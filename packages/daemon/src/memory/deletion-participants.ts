@@ -7,7 +7,9 @@
 //   "连已导入的一起删"，本人的也删（原文副本跟着删，重建时不回来）。
 // - 删任务、删项目时连会话一起删的：那个会话里本人的话挂的前文（前文就是被删的会话里对方的话），判它的 material_replies 里
 //   这几项的总结换成删除标记，再追加一条 cleared 把素材上挂的撤掉（话本身作为素材留着，只是不再挂前文）。
-// 照彻底删除的口径：同一事务记一条彻底删除的记忆命令（出处 project_deletion / task_deletion，不产生"显式记忆命令"素材——不是用户下的命令），
+// - 清空当前对话（479）：这个会话的素材（由你的话整理出的：你说的话、语音、"记住"的、卡片上的决定和说明……），全部彻底删除；
+//   彻底删除为这个会话追加的 messages_purged 不要（清空自己追加一条带 clearedThrough 的，旧会话文件整份删掉，不按它改写）。
+// 照彻底删除的口径：同一事务记一条彻底删除的记忆命令（出处 project_deletion / task_deletion / conversation_clear，不产生"显式记忆命令"素材——不是用户下的命令），
 // 素材模块据此删掉素材和索引、记下墓碑，重建时不回来；改写它们的原始事件和带原话的记录。要看整张改写单，在 settle 一步里做：
 // 已经改写了的事件不改第二遍（skip）；彻底删除连带追加的事件里，这次删除已经管了的不要——整个删掉的会话上的、卡片的新版本
 // （整张换成标记的、另追加了新版本的），删项目时还有这个项目的范围记录的新版本。
@@ -22,7 +24,7 @@ import {
   type ScopeRecordEventPayload,
 } from "@ergo/protocol";
 import type { CardService } from "../cards/cards.ts";
-import { DATA_SOURCE_DELETION, type DeletionParticipants, type DeletionPlan, PROJECT_DELETION, TASK_DELETION } from "../deletion/participants.ts";
+import { CONVERSATION_CLEAR, DATA_SOURCE_DELETION, type DeletionParticipants, type DeletionPlan, PROJECT_DELETION, TASK_DELETION } from "../deletion/participants.ts";
 import type { EventStore, NewEvent } from "../events/event-store.ts";
 import { type Material, MATERIALS_CHANNEL, purgedReplyItem } from "../materials/index.ts";
 import { deletionEvents } from "./deletion.ts";
@@ -63,7 +65,7 @@ function clearRepliesIn(plan: DeletionPlan, conversation: string): void {
   plan.append("materials", { channel: MATERIALS_CHANNEL, type: EVENT_TYPES.materialReplies, payload });
 }
 
-/** 素材库登记的参与方：删项目、删任务各一个 */
+/** 素材库登记的参与方：删项目、删任务、断开数据源、清空当前对话各一个 */
 export function registerMaterialsDeletion(participants: Pick<DeletionParticipants, "register">, deps: MaterialsDeletionDeps): () => void {
   const purgeDeps = (deletedAt: string) => ({ store: deps.store, cards: deps.cards, rewriters: deps.rewriters, now: () => deletedAt, ...(deps.evidenceOf ? { evidenceOf: deps.evidenceOf } : {}) });
   const undo = [
@@ -117,6 +119,18 @@ export function registerMaterialsDeletion(participants: Pick<DeletionParticipant
           for (const rewrite of purged.purge) plan.replace(rewrite, rewrite.payload);
           plan.append("materials", ...purged.events.filter((event) => !ofHandledCard(plan, event)));
           counts.materials += records.length;
+        },
+      }),
+    }),
+    participants.register(CONVERSATION_CLEAR, {
+      owner: "materials",
+      join: ({ conversation, materials }, plan) => ({
+        settle() {
+          if (materials.length === 0) return;
+          const purged = deletionEvents(purgeDeps(plan.context.deletedAt), { mode: "purge", materials, from: { kind: "conversation_clear", conversation }, skip: plan.claimedSeqs() });
+          for (const rewrite of purged.purge) plan.replace(rewrite, rewrite.payload);
+          const handled = (event: NewEvent) => (event.channel === conversation && event.type === EVENT_TYPES.messagesPurged) || ofHandledCard(plan, event);
+          plan.append("materials", ...purged.events.filter((event) => !handled(event)));
         },
       }),
     }),

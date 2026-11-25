@@ -29,6 +29,8 @@ import {
   type AgentSettingsKind,
   type AgentSettingsView,
   ASSISTANT_NAME_MARK,
+  CHANNELS,
+  type ConversationId,
   autoCompactDefaultOf,
   autoCompactProblem,
   checkAgentPromptDraft,
@@ -73,6 +75,9 @@ export interface FakeVoiceSide {
   remove(voiceId: string): void;
 }
 
+/** 编的：任务的负责人那段对话由你的话整理出的素材条数（秘书的写在 SEEDS 里） */
+const FAKE_TASK_MATERIALS = 4;
+
 /** 原型里模型的上下文窗口（编的：100 万，和 DeepSeek 的一样） */
 const WINDOW = 1_000_000;
 
@@ -82,6 +87,8 @@ const SEEDED_AUTO_COMPACT: ReadonlyArray<[string, number]> = [["project-ledger",
 interface FakeAgent {
   own?: { mode: AgentPromptMode; content: string };
   clearedAt?: string;
+  /** 由你的话整理出的素材有几条（编的；清空就是彻底删除，清空之后是 0） */
+  materials?: number;
   usedTokens?: number;
   measuredAt?: string;
   lastCompactedAt?: string;
@@ -91,7 +98,7 @@ interface FakeAgent {
 
 /** 编的几个：秘书清空过一次（会话里那条分隔线）；记账本的负责人有一段追加的提示、自动压缩过一次（会话里那条记录） */
 const SEEDS: Record<string, Omit<FakeAgent, "compacting">> = {
-  secretary: { clearedAt: at("10-07", "08:30"), usedTokens: 82_000, measuredAt: at("10-07", "10:03") },
+  secretary: { clearedAt: at("10-07", "08:30"), materials: 23, usedTokens: 82_000, measuredAt: at("10-07", "10:03") },
   "project-ledger": {
     own: { mode: "append", content: "金额一律保留两位小数；说到「{{项目名}}」的报表时先说本月合计，再和上个月比。" },
     usedTokens: 46_500,
@@ -132,6 +139,7 @@ export class FakeAgentSettings {
   private readonly modelSettings: () => ModelSettings;
   /** 原型的参考音色（fake-http.ts 的，设置 · 角色与语音里导入、删除了跟着变） */
   private readonly voice: FakeVoiceSide;
+  private readonly clearConversation: ((conversation: ConversationId) => void) | undefined;
   /** 单独配了模型的负责人，只在内存里 */
   private readonly ownModels = new Map<string, ModelChoice>(SEEDED_MODELS);
   /** 单独设了自动压缩点的 agent，只在内存里 */
@@ -161,10 +169,12 @@ export class FakeAgentSettings {
   private readonly assignments = new Map<string, string>();
   private nextRoleSeq = 1;
 
-  constructor(prompts: FakeSystemPrompts, modelSettings: () => ModelSettings, voice: FakeVoiceSide) {
+  /** clearConversation：清空就是彻底删除（479），交给假连接在会话里记分隔线、推 messages_purged */
+  constructor(prompts: FakeSystemPrompts, modelSettings: () => ModelSettings, voice: FakeVoiceSide, clearConversation?: (conversation: ConversationId) => void) {
     this.prompts = prompts;
     this.modelSettings = modelSettings;
     this.voice = voice;
+    this.clearConversation = clearConversation;
   }
 
   /** 参考音色：语音插件停用了时一条都没有（和守护进程一样：没有清单、没有全局默认的那个） */
@@ -507,7 +517,13 @@ export class FakeAgentSettings {
         template: { id: template.id, title: template.title, content: template.content, placeholders: template.placeholders, allowEmpty: template.allowEmpty },
         effective: who.context ? `${effective}\n\n${who.context}` : effective,
       },
-      clear: { how: who.kind === "project" ? "reset_maintainer" : "new_session", pending: false, ...(state.clearedAt ? { lastAt: state.clearedAt } : {}) },
+      clear: {
+        how: who.kind === "project" ? "reset_maintainer" : "new_session",
+        pending: false,
+        ...(state.clearedAt ? { lastAt: state.clearedAt } : {}),
+        // 清空就是彻底删除（479）：确认框里写会删几条素材（编的：秘书 23 条，任务的负责人 4 条）
+        ...(who.kind === "project" ? {} : { materials: state.materials ?? FAKE_TASK_MATERIALS }),
+      },
       context: {
         running: agentId === "secretary",
         busy: false,
@@ -549,12 +565,19 @@ export class FakeAgentSettings {
     return this.view(agentId);
   }
 
-  /** 清空：原型里只记个时间，用量清掉（会话里不加分隔线） */
+  /**
+   * 清空：记个时间，用量清掉；秘书、任务的负责人的清空就是彻底删除（479），假连接在会话里记分隔线、推 messages_purged，
+   * 页面上只剩那一行，素材条数归零（项目负责人的重置负责人照旧只记时间）
+   */
   clear(agentId: string): AgentSettingsView {
     const view = this.view(agentId);
     if (view.readOnly) throw new Error(view.readOnly);
     const state = this.state(agentId);
     state.clearedAt = nowIso();
+    if (view.kind !== "project") {
+      state.materials = 0;
+      this.clearConversation?.(agentId === "secretary" ? CHANNELS.secretary : maintainerChannel(agentId));
+    }
     delete state.usedTokens;
     delete state.measuredAt;
     delete state.lastCompactedAt;

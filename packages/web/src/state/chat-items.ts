@@ -1155,18 +1155,21 @@ const CARD_STATUS_TEXT = tTable({
 /** 分隔线：工单段、对话段；定时触发的任务的一次运行（"第 2 次运行 · 10 月 9 日（周五）09:00 到点"）；清空当前对话（"以下是新对话 · 10-13 14:02 清空"） */
 function dividerLine(part: DividerPart, time: string | undefined): string {
   if (part.type === "run_divider") return part.title;
-  if (part.type === "conversation_cleared") return clearedDividerText(time);
+  if (part.type === "conversation_cleared") return clearedDividerText(time, part.purged === true);
   // 工单写"工单 wo-3「标题」"，和别处的 t-3「标题」同一种写法
   return part.workOrderId ? t("state.timeline.workOrder", { id: idLabel(part.workOrderId, part.title) }) : t("state.timeline.chatSegmentTitled", { title: part.title });
 }
 
-/** 清空当前对话的分隔线："以下是新对话 · 10-13 14:02 清空"，上面的是"更早的对话" */
-export function clearedDividerText(time: string | undefined): string {
+/**
+ * 清空当前对话的分隔线："以下是新对话 · 10-13 14:02 清空"，上面的是"更早的对话"。
+ * purged（479 起清空就是彻底删除）："之前的对话已经彻底删除 · 11-25 23:10"，只有这一行
+ */
+export function clearedDividerText(time: string | undefined, purged = false): string {
   const m = time === undefined ? null : /^\d{4}-(\d{2})-(\d{2})T(\d{2}):(\d{2})/.exec(time);
-  if (!m) return t("state.chatItems.cleared");
+  if (!m) return t(purged ? "state.chatItems.purgedCleared" : "state.chatItems.cleared");
   const [, month, day, hour, minute] = m as unknown as [string, string, string, string, string];
   // 中文照原来写"10-13 14:02 清空"；英文"cleared 10/13 14:02"
-  return t("state.chatItems.clearedAt", { month, day, hour, minute });
+  return t(purged ? "state.chatItems.purgedClearedAt" : "state.chatItems.clearedAt", { month, day, hour, minute });
 }
 
 /** 时间线记录：偏离、范围变更、越界写种类和摘要；操作记录写做了什么（不认识的种类写"记录"） */

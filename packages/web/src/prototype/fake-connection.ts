@@ -144,6 +144,7 @@ import {
   isInboxItemProcessed,
   type MessageEnvelope,
   type MessageEventPayload,
+  type MessagesPurgedEventPayload,
   type MessageQueueEventPayload,
   type ModelRetryEventPayload,
   type QueueChange,
@@ -427,6 +428,20 @@ export class FakeConnection implements Connection {
   pushSafety(view: SafetySettingsView): void {
     this.safety = view;
     this.deliver?.({ kind: "frame", frame: this.safetyFrame() });
+  }
+
+  /**
+   * 假 HTTP 清空了一个会话（479：清空就是彻底删除）：和守护进程一样，会话里记一条标 purged 的分隔线，再推一条带 clearedThrough
+   * 的 messages_purged，页面据此把分隔线之前的整个丢掉
+   */
+  clearConversation(conversation: ConversationId): void {
+    const through = this.seqs[conversation] ?? 0;
+    const time = nowIso();
+    later(120, () => {
+      const divider: MessageEnvelope = { id: `msg-cleared-${through}`, conversation, speaker: "system", time, parts: [{ type: "conversation_cleared", purged: true }] };
+      this.emit(conversation, EVENT_TYPES.message, { message: divider } satisfies MessageEventPayload);
+      this.emit(conversation, EVENT_TYPES.messagesPurged, { messages: [], materialIds: [], toolCallIds: [], mediaIds: [], deletedAt: time, clearedThrough: through } satisfies MessagesPurgedEventPayload);
+    });
   }
 
   /** 假 HTTP 改了"通知里不显示内容"：活动状态频道上推新的样子 */

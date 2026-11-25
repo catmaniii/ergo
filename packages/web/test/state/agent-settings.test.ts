@@ -1,12 +1,15 @@
 // 每个 agent 的会话里的 ⚙的状态层：单独的提示词两种写法（编辑框的初始内容、边改边查，和守护进程同一个检查）、
 // 上下文用量写成的话（"8.2 万 / 12.8 万 token"、离自动压缩还有多少、上次压缩、"现在压缩"的样子）、清空那一块的话；
-// 会话里清空的分隔线（"以下是新对话 · 10-13 14:02 清空"）；自动压缩点那一小块（420）。
+// 会话里清空的分隔线（"以下是新对话 · 10-13 14:02 清空"；479 起清空就是彻底删除："之前的对话已经彻底删除 · 时间"，之前的丢掉）；
+// 自动压缩点那一小块（420）。
 import { MessageEventPayload as MessageEventPayloadSchema, schemaChecker } from "@ergo/protocol";
 import { describe, expect, it } from "vitest";
 import {
   AGENT_CLEAR_COPY,
   agentAutoCompactLines,
+  agentClearConfirm,
   agentClearText,
+  clearedDividerText,
   type AgentContextView,
   agentContextLines,
   agentPromptDraft,
@@ -17,7 +20,10 @@ import {
   checkAgentPromptDraft,
   checkAutoCompactDraft,
   type MessageEventPayload,
+  type MessagesPurgedEventPayload,
+  olderHistory,
   replay,
+  snapshotOf,
   tokensText,
 } from "../../src/state/index.ts";
 import { frame } from "./events.ts";
@@ -133,9 +139,22 @@ describe("上下文用量和现在压缩", () => {
 });
 
 describe("清空当前对话", () => {
-  it("确认框的话：秘书、任务新开一段；项目负责人是重置负责人", () => {
-    expect(AGENT_CLEAR_COPY.new_session.body).toContain("清空后它不记得之前聊过什么，记录照样能看");
+  it("确认框的话：秘书、任务新开一段，就是彻底删除（删什么、几条素材、删不掉的、不能恢复）；项目负责人是重置负责人", () => {
+    expect(AGENT_CLEAR_COPY.new_session.title).toBe("清空并彻底删除这段对话？");
+    const confirm = agentClearConfirm(view({ clear: { materials: 12 } }));
+    expect(confirm.body).toContain("全部内容都会彻底删除");
+    expect(confirm.body).toContain("手机和网页上本机存的那份也一起丢掉");
+    expect(confirm.materials).toBe("由你的话整理出的 12 条素材一起彻底删除，用到它们的结论会重新核对。");
+    expect(confirm.limits).toContain("已经转达到别的会话里的话");
+    expect(confirm.limits).toContain("已经对外做了的事");
+    expect(confirm.limits).toContain("备份快照里仍有一份");
+    expect(confirm.final).toBe("清空后不能恢复。");
+    // 0 条素材不写那一句
+    expect(agentClearConfirm(view({ clear: { materials: 0 } })).materials).toBeUndefined();
+    expect(agentClearConfirm(view()).materials).toBeUndefined();
+    // 项目负责人：重置负责人不变，只有那一段
     expect(AGENT_CLEAR_COPY.reset_maintainer.title).toBe("重置负责人？");
+    expect(agentClearConfirm(view({ clear: { how: "reset_maintainer" } }))).toEqual({ body: AGENT_CLEAR_COPY.reset_maintainer.body, materials: undefined, limits: undefined, final: undefined });
   });
 
   it("在等它说完、上次清空（重置）的时间；面板开着时在等清空、在压缩要再取", () => {
@@ -165,6 +184,36 @@ describe("清空当前对话", () => {
     );
     expect(items.map((item) => item.kind)).toEqual(["user", "divider", "user"]);
     expect(items[1]).toMatchObject({ kind: "divider", keyLine: "以下是新对话 · 10-13 14:02 清空", divider: { type: "conversation_cleared" } });
+  });
+
+  // 479：清空就是彻底删除——分隔线标 purged，同一事务一条带 clearedThrough 的 messages_purged
+  it("清空就是彻底删除：收到 messages_purged 把分隔线之前的整个丢掉，只剩\"之前的对话已经彻底删除 · 时间\"一行，翻不上去", () => {
+    const message = (seq: number, id: string, speaker: "user" | "agent" | "system", parts: MessageEventPayload["message"]["parts"], time: string) =>
+      frame("secretary", seq, "message", { message: { id, conversation: "secretary", speaker, time, parts } } satisfies MessageEventPayload);
+    const before = [
+      message(1, "m-1", "user", [{ type: "text", text: "暗号是蓝鲸" }], "2026-11-25T23:00:00+08:00"),
+      message(2, "m-2", "agent", [{ type: "text", text: "记住了：蓝鲸" }], "2026-11-25T23:00:05+08:00"),
+      frame("secretary", 3, "timeline_record", { record: { id: "tr-1", kind: "compaction", summary: "这里压缩过一次", time: "2026-11-25T23:05:00+08:00" } }),
+    ];
+    const divider = message(4, "m-4", "system", [{ type: "conversation_cleared", purged: true }], "2026-11-25T23:10:00+08:00");
+    const purged = frame("secretary", 5, "messages_purged", { messages: [], materialIds: ["mat-1"], toolCallIds: [], mediaIds: [], deletedAt: "2026-11-25T23:10:00+08:00", clearedThrough: 3 } satisfies MessagesPurgedEventPayload);
+    const after = message(6, "m-6", "user", [{ type: "text", text: "新的一句" }], "2026-11-25T23:11:00+08:00");
+    const state = replay([...before, divider, purged, after]);
+    expect(state.conversations.secretary!.messages.map((m) => m.seq)).toEqual([4, 6]);
+    expect(state.conversations.secretary!.records).toEqual([]);
+    const items = chatItems(state, "secretary");
+    expect(items.map((item) => item.kind)).toEqual(["divider", "user"]);
+    expect(items[0]).toMatchObject({ keyLine: "之前的对话已经彻底删除 · 11-25 23:10" });
+    expect(JSON.stringify(state)).not.toContain("蓝鲸");
+    // 本机快照照状态存：这一段也不在了
+    expect(JSON.stringify(snapshotOf(state))).not.toContain("蓝鲸");
+    expect(olderHistory(state, "secretary")).toMatchObject({ canLoadOlder: false });
+
+    // 手里有分隔线之前的（往上翻取回过、本机快照里的）：也不显示、不再往上翻
+    const stale = replay([...before, divider, after]);
+    expect(chatItems(stale, "secretary").map((item) => item.kind)).toEqual(["divider", "user"]);
+    expect(olderHistory(stale, "secretary")).toMatchObject({ canLoadOlder: false });
+    expect(clearedDividerText(undefined, true)).toBe("之前的对话已经彻底删除");
   });
 });
 

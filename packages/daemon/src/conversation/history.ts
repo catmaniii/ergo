@@ -10,6 +10,7 @@
 // 第一次订阅的那一页也按当前分支数；最新那条 session_branch 落在那一页之前时网关另外先补发它（pinnedReplay）。
 // 第一次订阅的那一页里的消息引用的语音对象，最新那一版的事件落在这一页之前的，网关同样先补发（replayPins）——
 // 回复中发的语音排队时就建出、识别完了，这一轮做完才交出去成为消息，中间 agent 又说了一页多时就是这样。
+// 最近一次清空是彻底删除的（479）：分隔线之前的全部已经删了，往上翻到分隔线为止（更早没有了），第一次订阅的补发也从分隔线起。
 import {
   CHANNELS,
   type ConversationId,
@@ -32,6 +33,7 @@ import {
   type TimelineRecordEventPayload,
 } from "@ergo/protocol";
 import type { EventStore, StoredEvent } from "../events/event-store.ts";
+import { purgedClearSeq } from "./clear-purge.ts";
 import { queuedMessages, queueEventSeq } from "./message-queue.ts";
 import { branchTreeOf, pathEventsBefore, pinnedReplay } from "./session-branches.ts";
 import { replying } from "./views.ts";
@@ -49,13 +51,15 @@ export function isConversationChannel(channel: string): channel is ConversationI
  */
 export function firstReplayAfter(store: EventStore, channel: string): number {
   if (!isConversationChannel(channel)) return 0;
+  // 清空就是彻底删除的：分隔线之前的不补发（只有删除标记和改写过的记录）
+  const floor = Math.max(purgedClearSeq(store, channel) - 1, 0);
   const recent = pathEventsBefore(store, channel, Number.MAX_SAFE_INTEGER, HISTORY_PAGE_SIZE, EVENT_TYPES.message);
-  if (recent.length < HISTORY_PAGE_SIZE) return 0;
+  if (recent.length < HISTORY_PAGE_SIZE) return floor;
   // 排队的消息（最新那条 message_queue 事件）、正在回复的这一轮的开头（turn_start）落在这一页之前时从它们起补发，
   // 前端才知道现在排着什么、有没有在回复
   const queued = queueEventSeq(store.reader, channel);
   const open = openTurnSeq(store, channel);
-  return Math.min(recent[0]!.seq, queued ?? Infinity, open ?? Infinity) - 1;
+  return Math.max(Math.min(recent[0]!.seq, queued ?? Infinity, open ?? Infinity) - 1, floor);
 }
 
 /**
@@ -130,11 +134,13 @@ export function historyPage(store: EventStore, conversation: ConversationId, opt
   const tree = branchTreeOf(store.reader, conversation);
   const onPath = (seq: number) => tree.branches.length === 1 || onBranchPath(tree, seq);
   const before = options.before ?? Number.MAX_SAFE_INTEGER;
-  const events = pathEventsBefore(store, conversation, before, limit + 1, EVENT_TYPES.message);
+  // 清空就是彻底删除的（479）：到分隔线为止，更早的没有了
+  const floor = purgedClearSeq(store, conversation);
+  const events = pathEventsBefore(store, conversation, before, limit + 1, EVENT_TYPES.message).filter((event) => event.seq >= floor);
   const hasMore = events.length > limit;
   const page = hasMore ? events.slice(1) : events;
-  // 这一页覆盖的序号：更早还有的，从这一页第一条消息起；没有了的从头起
-  const from = hasMore ? page[0]!.seq : 1;
+  // 这一页覆盖的序号：更早还有的，从这一页第一条消息起；没有了的从头起（清空过的从分隔线起）
+  const from = hasMore ? page[0]!.seq : Math.max(floor, 1);
   const messages = page.map(historyMessageOf);
   // 长程任务阶段开始的记号：和记录同一个范围
   const stageStarts = store

@@ -99,8 +99,10 @@ function rememberedOriginPieces(origin: RememberedOrigin): MaterialPiece[] {
   ];
 }
 
-/** 用户下的删除类命令：对话里的、设置里的、记忆管理员按用户的话下的（删除项目、删除任务、断开数据源连数据删时随着删的不产生素材） */
-type UserDeleteCommand = DeleteCommandPayload & { from: Exclude<DeleteCommandPayload["from"], { kind: "project_deletion" } | { kind: "task_deletion" } | { kind: "data_source" }> };
+/** 用户下的删除类命令：对话里的、设置里的、记忆管理员按用户的话下的（删除项目、删除任务、断开数据源连数据删、清空当前对话时随着删的不产生素材） */
+type UserDeleteCommand = DeleteCommandPayload & {
+  from: Exclude<DeleteCommandPayload["from"], { kind: "project_deletion" } | { kind: "task_deletion" } | { kind: "data_source" } | { kind: "conversation_clear" }>;
+};
 
 /** 忘掉、彻底删除、别推断：只记删法和条数，不含被删素材的原话（不然刚忘掉的话又进了素材库） */
 function deletionPiece(p: UserDeleteCommand): MaterialPiece {
@@ -133,8 +135,8 @@ export const memoryCommandSource: MaterialSource = {
   capture(event) {
     const p = event.payload as MemoryCommandEventPayload;
     // 删除项目时随项目彻底删掉的内部记录、删除任务时随任务删掉的系统记录、断开数据源时连已导入的一起删的
-    // 数据源导入的记录采成的素材：不是用户下的记忆命令，不产生素材（事件本身就是"这些被删了"的记录）
-    if (p.command !== "remember" && (p.from.kind === "project_deletion" || p.from.kind === "task_deletion" || p.from.kind === "data_source")) return [];
+    // 数据源导入的记录采成的素材、清空当前对话时随着删的（479）：不是用户下的记忆命令，不产生素材（事件本身就是"这些被删了"的记录）
+    if (p.command !== "remember" && (p.from.kind === "project_deletion" || p.from.kind === "task_deletion" || p.from.kind === "data_source" || p.from.kind === "conversation_clear")) return [];
     const pieces: MaterialPiece[] =
       p.command === "remember" ? [rememberPiece(p), ...(p.file ? [rememberedFilePiece(p.file)] : []), ...(p.origin ? rememberedOriginPieces(p.origin) : [])] : [deletionPiece(p as UserDeleteCommand)];
     const chat = p.from.kind === "chat" ? p.from : undefined;

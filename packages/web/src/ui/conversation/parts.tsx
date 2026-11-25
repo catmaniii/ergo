@@ -76,7 +76,7 @@ export function PartView({ part, onDetail, onQuote }: { part: MessagePart; onDet
       );
     case "conversation_cleared":
       // 清空当前对话：会话里由 ChatItemView 带着时间画（ClearedDivider），这里只在别处单独画这个 part 时用
-      return <ClearedDivider time={undefined} />;
+      return <ClearedDivider time={undefined} purged={part.purged === true} />;
     case "branch_summary":
       // 分支摘要：会话里由 ChatItemView 画，这里只在别处单独画这个 part 时用
       return <div className="context-note">🧭 {part.summary}</div>;
@@ -95,16 +95,18 @@ export function PartView({ part, onDetail, onQuote }: { part: MessagePart; onDet
 
 /**
  * 清空当前对话的分隔线：上面一行小字"更早的对话"（清空前的，它已经不记得，往上翻照样能看），
- * 下面"以下是新对话 · 10-13 14:02 清空"
+ * 下面"以下是新对话 · 10-13 14:02 清空"。purged（479 起清空就是彻底删除）：之前的都删了，只有一行
+ * "之前的对话已经彻底删除 · 11-25 23:10"
  */
-export function ClearedDivider({ time }: { time: string | undefined }) {
+export function ClearedDivider({ time, purged = false }: { time: string | undefined; purged?: boolean }) {
+  const text = clearedDividerText(time, purged);
   return (
-    <div className="cleared-divider">
-      <div className="cleared-earlier muted">{t("ui.parts.clearedEarlier")}</div>
+    <div className={purged ? "cleared-divider purged" : "cleared-divider"}>
+      {!purged && <div className="cleared-earlier muted">{t("ui.parts.clearedEarlier")}</div>}
       <div className="wo-divider" role="separator">
         <span>
-          <b>{clearedDividerText(time).split(" · ")[0]}</b>
-          {time && <span className="muted"> · {clearedDividerText(time).split(" · ")[1]}</span>}
+          <b>{text.split(" · ")[0]}</b>
+          {time && <span className="muted"> · {text.split(" · ")[1]}</span>}
         </span>
       </div>
     </div>

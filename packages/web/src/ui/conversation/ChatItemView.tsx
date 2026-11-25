@@ -254,7 +254,7 @@ export function ChatItemView({ item, actions }: { item: ChatItem; actions: ChatI
     case "divider":
       return (
         <div className="msg msg-system">
-          {item.divider.type === "conversation_cleared" ? <ClearedDivider time={item.time} /> : <PartView part={item.divider} />}
+          {item.divider.type === "conversation_cleared" ? <ClearedDivider time={item.time} purged={item.divider.purged === true} /> : <PartView part={item.divider} />}
         </div>
       );
     case "deleted":

@@ -81,9 +81,12 @@
 //   （文字按先后拼在一条输入里，图片按先后跟着），turn_start、turn_end 带上另外几条（moreInputMessageIds），一起开始、一起出队。
 //   守护进程停下时不交（重启后会话起来时交）。
 // -（会话里的 ⚙）：
-//   - 清空当前对话（clear，秘书、任务的负责人；项目负责人的清空是重置负责人，走会话分段）：手头这一条处理完，会话里记一条分隔线
-//     （conversation_cleared），停掉子进程，之后拉起时新开一段会话（宿主协议的 freshSession，名字由分隔线的消息 id 定，所以重启后照样认得）；
-//     旧消息不删，界面上收在分隔线上面。排着的输入交给新的那一段；
+//   - 清空当前对话（clear，秘书、任务的负责人、记忆管理员；项目负责人的清空是重置负责人，走会话分段）：手头这一条处理完，会话里记一条分隔线
+//     （conversation_cleared），停掉子进程，之后拉起时新开一段会话（宿主协议的 freshSession，名字由分隔线的消息 id 定，所以重启后照样认得）。
+//     给了 clearPurge 时（479）清空就是彻底删除：分隔线之前的全部和分隔线在同一个事务里彻底删除（改写哪些由 clear-purge.ts 定，
+//     分隔线标 purged），子进程停下之后旧的会话文件整份删掉（agent 管家的 clearSessions，留记号），再拉起；删到一半守护进程停了的，
+//     start() 时看最近那条分隔线补做。排着、还没交给 agent 的输入（回复中排队、这一轮结束时交出去的也在内）照抄一条到分隔线后面
+//     （原来那条随之前的一起删），交给新的一段。没给 clearPurge 的照旧：旧消息不删，界面上收在分隔线上面；
 //   - 现在压缩（compactNow）：手头这一条处理完（没有子进程先拉起）送 compact，压缩时不交新的输入、不闲置退出，压完（compacted）记下结果；
 //   - 每次压缩压好了（自动的、手动的都算），时间线上记一笔"这里压缩过一次"（timeline_record，种类 compaction）；
 //   - 子进程就绪时报的上下文窗口和压缩设置记着（context），⚙ 里的上下文用量按它算。
@@ -125,6 +128,7 @@ import {
   effectiveAutoCompact,
   type ConversationId,
   EVENT_TYPES,
+  isDeletedEventPayload,
   type LedgerOwner,
   type LedgerRole,
   type MemoryRecall,
@@ -182,6 +186,8 @@ import type { QueueDelivery } from "./message-queue.ts";
 import { type ScopeReviewResult, SessionScopeReviews, type SessionScopeReviewOptions } from "./scope-reviews.ts";
 import type { StreamHub } from "./stream-hub.ts";
 import { agentSpokeAfter, getMessage, lastClearMarker, lastRuntimeSwitchMarker, pendingInputs, type QueuedInput, replying, RUNTIME_SWITCH_MESSAGE_PREFIX, startedInputs } from "./views.ts";
+import { type ConversationClearRequest, isPurgedClearMarker } from "./clear-purge.ts";
+import type { NewEvent, PurgeRewrite } from "../events/event-store.ts";
 
 /** 清空当前对话之后新开的那一段会话的名字：由分隔线的消息 id 定，重启后照样认得 */
 export const clearedSessionName = (markerId: string): string => `cleared-${markerId}`;
@@ -371,6 +377,11 @@ export interface AgentSessionOptions {
   contributions?: SessionContributions;
   /** 彻底删除之后会话文件要改写哪些原话（记忆模块从删除事件生成）；不给就不改写 */
   sessionRewriteFor?(purges: readonly MessagesPurgedEventPayload[]): Omit<SessionRewriteRequest, "sessionDir">;
+  /**
+   * 清空当前对话就是彻底删除（479，clear-purge.ts 的 planConversationClear）：分隔线之前的全部要改写的、同一事务追加的、提交之后做的；
+   * 没登记改写函数的事件类型抛错（这次不清）。不给就照旧只记分隔线、旧消息不删
+   */
+  clearPurge?(request: ConversationClearRequest): { purge: readonly PurgeRewrite[]; events: readonly NewEvent[]; afterCommit: ReadonlyArray<() => void> };
   onStatus?(status: AgentSessionStatus): void;
   /**
    * 范围审视（负责人）：审视用的模型、审视的说明、此刻的对照物（交每条输入之前、守护进程要审视时现取），
@@ -597,6 +608,8 @@ export class AgentSession {
   private switching = false;
   /** 清空当前对话：等手头这一条处理完再清；值是请求的幂等键 */
   private clearWanted: string | undefined;
+  /** 这次清空没清成的原因（彻底删除被拒）：clear() 当场清的时候据此报错 */
+  private clearRefused: string | undefined;
   /**
    * 正在写清空的分隔线：store.append 同步通知订阅者、pump 会被重入，那时新的一段还没定下来（freshSession、stale 没设上），
    * 排着的输入会交给旧的子进程。写的时候 pump 一律不动，写完定下新的一段再接着
@@ -728,7 +741,11 @@ export class AgentSession {
   clear(idempotencyKey: string): "done" | "waiting" {
     if (this.stopped) throw new Error(t("conversation.session.stopped", { who: this.who() }));
     this.clearWanted ??= idempotencyKey;
+    this.clearRefused = undefined;
     this.pump();
+    const refused = this.clearRefused;
+    this.clearRefused = undefined;
+    if (refused !== undefined) throw new RequestRejected("not_allowed", refused);
     return this.clearWanted === undefined ? "done" : "waiting";
   }
 
@@ -772,7 +789,8 @@ export class AgentSession {
       }
       // 语音识别有了结局：等着它的那条输入现在可以交过去了
       if (event.type === EVENT_TYPES.voice) this.pump();
-      if (event.type === EVENT_TYPES.messagesPurged && this.options.sessionRewriteFor) {
+      // 清空当前对话时的那条（带 clearedThrough）不改写：旧的会话文件整份删掉（clearWhenIdle）
+      if (event.type === EVENT_TYPES.messagesPurged && this.options.sessionRewriteFor && (event.payload as MessagesPurgedEventPayload).clearedThrough === undefined) {
         this.pendingPurges.push(event.payload as MessagesPurgedEventPayload);
         this.pump();
       }
@@ -785,10 +803,20 @@ export class AgentSession {
     // 以前清空过、换过运行时：之后拉起都带上那一段的名字（新开过就照常接着它）
     this.freshSession = latestSessionName(store, conversation);
     const purgedBefore = this.options.sessionRewriteFor
-      ? store.read(conversation, 0, EVENT_TYPES.messagesPurged).map((e) => e.payload as MessagesPurgedEventPayload)
+      ? store
+          .read(conversation, 0, EVENT_TYPES.messagesPurged)
+          .map((e) => e.payload as MessagesPurgedEventPayload)
+          .filter((p) => p.clearedThrough === undefined)
       : [];
-    if (purgedBefore.length > 0) this.relaunch(() => this.rewriteSessions(purgedBefore), 0);
-    else this.pump();
+    // 最近一次清空是彻底删除的（479）：旧的会话文件删到一半守护进程停了的，先补删（有记号的不再删）
+    const cleared = this.options.clearPurge ? lastClearMarker(store.reader, conversation) : undefined;
+    const wipe = cleared && isPurgedClearMarker(getMessage(store.reader, cleared.messageId)) ? cleared.messageId : undefined;
+    if (purgedBefore.length > 0 || wipe !== undefined) {
+      this.relaunch(async () => {
+        if (wipe !== undefined) await this.clearSessions(wipe);
+        if (purgedBefore.length > 0) await this.rewriteSessions(purgedBefore);
+      }, 0);
+    } else this.pump();
   }
 
   /** 状态变了（能处理输入了、有新的装配）：看一眼队首 */
@@ -1365,34 +1393,113 @@ export class AgentSession {
 
   /**
    * 闲着时清空当前对话：会话里记一条分隔线，之后拉起时按它的名字新开一段会话；有子进程就停掉（常驻的马上按新的一段拉起）。
-   * 审视在做时不清（子进程还要交审视的结果），做完了再看。手头的追问、"工具包已变更"的说明、等着的压缩都不带到新的一段
+   * 审视在做时不清（子进程还要交审视的结果），做完了再看。手头的追问、"工具包已变更"的说明、等着的压缩都不带到新的一段。
+   * 清空就是彻底删除的（给了 clearPurge，479）：排着、还没交给 agent 的输入照抄一条到分隔线后面，分隔线（标 purged）、抄过去的、
+   * 分隔线之前全部的改写在同一个事务里；彻底删除被拒（没登记改写函数的事件类型）就这次不清、记日志（当场清的 clear() 报错）。
+   * 写完停掉子进程、整份删掉旧的会话文件（relaunchCleared）再拉起
    */
   private clearWhenIdle(): void {
     if (this.reviews?.inFlight) return;
     const key = this.clearWanted!;
     this.clearWanted = undefined;
-    const { store, conversation } = this.options;
-    const built = buildMessage({ conversation, speaker: "system", parts: [{ type: "conversation_cleared" }] }, { ...this.scope(), idempotencyKey: `clear:${conversation}:${key}` });
+    const { store, conversation, clearPurge } = this.options;
+    const idempotencyKey = `clear:${conversation}:${key}`;
+    // 同一个幂等键已经清过了
+    if (store.eventByIdempotencyKey(idempotencyKey)) return this.pump();
+    const carried = clearPurge ? this.carriedOnClear(key) : [];
+    let plan: ReturnType<NonNullable<AgentSessionOptions["clearPurge"]>> | undefined;
+    if (clearPurge) {
+      try {
+        plan = clearPurge({
+          conversation,
+          agentId: this.options.agentId,
+          through: store.lastSeq(conversation),
+          carried: new Set(carried.map((c) => c.from)),
+          carriedVoices: new Set(carried.flatMap((c) => c.voices)),
+        });
+      } catch (err) {
+        const reason = err instanceof Error ? err.message : String(err);
+        this.options.log(`${this.options.label}（${this.options.agentId}）清空当前对话没清成（彻底删除被拒）：${reason}`);
+        this.clearRefused = t("conversation.session.clearRefused", { reason });
+        return this.pump();
+      }
+    }
+    const built = buildMessage(
+      { conversation, speaker: "system", parts: [{ type: "conversation_cleared", ...(plan ? { purged: true as const } : {}) }] },
+      { ...this.scope(), idempotencyKey },
+    );
     // 写分隔线时挡住重入的 pump（见 clearing）：不然排着的那条（秘书不收插话，用户接着说的；负责人排着的运行时通知）会交给旧的子进程
     this.clearing = true;
-    let appended: ReturnType<typeof store.append>;
+    let appended: ReturnType<typeof store.appendBatch>;
     try {
-      appended = store.append(built.event);
+      appended = store.appendBatch([built.event, ...carried.map((c) => c.event), ...(plan?.events ?? [])], plan && plan.purge.length > 0 ? { purge: plan.purge } : undefined);
     } finally {
       this.clearing = false;
     }
-    const { event, duplicate } = appended;
+    const { event, duplicate } = appended[0]!;
     if (duplicate) return this.pump();
+    for (const step of plan?.afterCommit ?? []) step();
     const marker = (event.payload as MessageEventPayload).message;
     this.freshSession = clearedSessionName(marker.id);
-    this.options.log(`${this.options.label}（${this.options.agentId}）清空了当前对话：新开一段会话 ${this.freshSession}`);
+    this.options.log(
+      `${this.options.label}（${this.options.agentId}）清空了当前对话：新开一段会话 ${this.freshSession}${plan ? `，之前的彻底删除（改写 ${plan.purge.length} 条事件，带到新的一段 ${carried.length} 条输入）` : ""}`,
+    );
     this.pendingNotice = undefined;
     this.compactWanted = false;
     this.autoCompactWanted = undefined;
     this.switchTriedFor = undefined;
     this.dropFollowUp();
+    if (plan) return this.relaunchCleared(marker.id);
     this.stale = true;
     this.restartWhenIdle();
+  }
+
+  /**
+   * 清空就是彻底删除时（479）排着、还没交给 agent 的输入：照抄一条（新的消息 id、此刻的时间）到分隔线后面交给新的一段，
+   * 原来那条随分隔线之前的一起删（同会话回退的 carried）；带着语音的记下语音对象（不改，抄过去的那条还用）
+   */
+  private carriedOnClear(key: string): { from: string; event: NewEvent; voices: string[] }[] {
+    const { store, conversation } = this.options;
+    const time = store.now();
+    return pendingInputs(store.reader, conversation).flatMap((input) => {
+      const event = store.readGlobal(input.globalSeq - 1, 1)[0];
+      if (!event || event.channel !== conversation || event.type !== EVENT_TYPES.message || isDeletedEventPayload(event.payload)) return [];
+      const payload = event.payload as MessageEventPayload;
+      const copy: MessageEnvelope = { ...payload.message, id: `m-${randomUUID()}`, time };
+      const voices = copy.parts.flatMap((p) => (p.type === "voice" && p.voiceId !== undefined ? [p.voiceId] : []));
+      return [{ from: payload.message.id, event: { channel: conversation, type: EVENT_TYPES.message, payload: { ...payload, message: copy }, idempotencyKey: `carry:${conversation}:clear-${key}:${payload.message.id}` }, voices }];
+    });
+  }
+
+  /**
+   * 清空就是彻底删除（479）：分隔线写下了，停掉子进程、整份删掉旧的会话文件（子进程内存里还有原文，所以先停），再拉起
+   * （常驻的马上按新的一段拉起，按需的有输入才唤起）。删不掉的记日志，下次启动时补删（start()）
+   */
+  private relaunchCleared(stamp: string): void {
+    this.stale = false;
+    const proc = this.proc;
+    // 这次退出是计划内的：onExit 看到它不是当前的子进程就不当崩溃处理
+    this.proc = undefined;
+    this.ready = false;
+    this.endReply();
+    this.relaunch(async () => {
+      if (proc) {
+        proc.kill();
+        await proc.exited;
+      }
+      await this.clearSessions(stamp);
+    }, 0);
+  }
+
+  /** 整份删掉旧的会话文件（清空就是彻底删除，479）；删不掉只记日志（下次启动时再删） */
+  private async clearSessions(stamp: string): Promise<void> {
+    const { options } = this;
+    try {
+      const { removed } = await options.agents.clearSessions(options.agentId, stamp);
+      if (removed > 0) options.log(`清空当前对话：删掉了${options.label}（${options.agentId}）之前的会话文件 ${removed} 个`);
+    } catch (err) {
+      options.log(`清空当前对话：删${options.label}（${options.agentId}）之前的会话文件出错，下次启动时再删：${err instanceof Error ? (err.stack ?? err.message) : String(err)}`);
+    }
   }
 
   /**
