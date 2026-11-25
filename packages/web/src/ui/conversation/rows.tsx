@@ -10,6 +10,7 @@ import { type ChatLine, type ChatLook, REPLY_OPEN_BY_DEFAULT, t } from "../../st
 import { clockLabel } from "../../util/time.ts";
 import { NamedText } from "../assistant-name.tsx";
 import { Icon } from "../icons.tsx";
+import { CopyButton } from "./copy-button.tsx";
 
 /**
  * 回复里的图片（![名字](地址)）：没有演示图，只写名字（MD_PARTS），
@@ -21,21 +22,25 @@ const MD_PARTS = {
 
 /**
  * 回复：Markdown，按第一个空行切成第一段和后文；有后文时气泡里给"收起 ▴ / 展开细节 ▾"和"详情 ›"，只有一段的两个都没有。
- * 默认整段展开（REPLY_OPEN_BY_DEFAULT）
+ * 默认整段展开（REPLY_OPEN_BY_DEFAULT）。copy：气泡底下那一行最前面的"复制"复制什么（state/chat-copy.ts 的 chatItemCopyText），
+ * 不给就没有（正在出字的）；收起着也复制整条
  */
-export function AssistantBubble({ text, look, onDetail }: { text: string; look: Extract<ChatLook, { form: "reply" }>; onDetail?: (() => void) | undefined }) {
+export function AssistantBubble({ text, look, onDetail, copy }: { text: string; look: Extract<ChatLook, { form: "reply" }>; onDetail?: (() => void) | undefined; copy?: string | undefined }) {
   const [open, setOpen] = useState(REPLY_OPEN_BY_DEFAULT);
   return (
     <div className="bubble md">
       <Markdown remarkPlugins={[remarkGfm]} components={MD_PARTS}>
         {open ? text : look.head}
       </Markdown>
-      {look.more && (
+      {(copy !== undefined || look.more) && (
         <div className="bubble-more">
-          <button type="button" className="link-btn" onClick={() => setOpen(!open)} aria-expanded={open}>
-            {open ? t("ui.rows.collapse") : t("ui.rows.expand")}
-          </button>
-          {onDetail && (
+          {copy !== undefined && <CopyButton text={copy} />}
+          {look.more && (
+            <button type="button" className="link-btn" onClick={() => setOpen(!open)} aria-expanded={open}>
+              {open ? t("ui.rows.collapse") : t("ui.rows.expand")}
+            </button>
+          )}
+          {look.more && onDetail && (
             <button type="button" className="link-btn" onClick={onDetail}>
               {t("ui.rows.details")}
             </button>

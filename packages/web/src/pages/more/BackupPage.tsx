@@ -10,7 +10,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { chooseBackupFolder } from "../../app/backup-folder.ts";
-import { copyText } from "../../app/debug-page.ts";
+import { copyText } from "../../app/clipboard.ts";
 import { useStore } from "../../app/store.tsx";
 import { type BackupConfigBody, type BackupPlace, type BackupRestoreStep, type BackupSnapshotPlace, type BackupSnapshotsView, type BackupStatusView, backupDoneText, backupSnapshotRows, backupText, backupVerifyText, t } from "../../state/index.ts";
 import { Section, Segmented, Sheet } from "../../ui/common.tsx";

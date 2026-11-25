@@ -33,6 +33,7 @@ export * from "./timeline.ts";
 export * from "./chat-items.ts";
 export * from "./agent-letters.ts";
 export * from "./chat-look.ts";
+export * from "./chat-copy.ts";
 export * from "./memory-recall.ts";
 export * from "./tool-nature.ts";
 export * from "./call-sentence.ts";

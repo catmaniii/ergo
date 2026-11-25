@@ -4256,9 +4256,66 @@ describe.skipIf(!CHROME)("打开页面不崩（构建产物在真的 Chrome 里�
       expect(errors).toEqual([]);
     }
   }, 60_000);
+
+  // 476：聊天里每条消息下面的"复制"。剪贴板换成记下写了什么的假的（无头 Chrome 的剪贴板要权限、要焦点；"复制"走的是
+  // app/clipboard.ts 的 copyText，有 navigator.clipboard 就先用它）。点用户消息、回复下面的"复制"：剪贴板里是整条原文
+  // （回复是 Markdown 原文），按钮变"已复制"、过一会儿变回"复制"，不打开详情（点气泡本身照旧打开详情）；语音、收成一行的没有"复制"
+  for (const [name, viewport] of [
+    ["手机宽", { width: 390, height: 844 }],
+    ["电脑宽", { width: 1280, height: 800 }],
+  ] as const) {
+    test(`476 ${name}：用户消息、回复下面的「复制」点一下复制整条，按钮变"已复制"再变回来，不打开详情；语音、收成一行的没有`, async () => {
+      const { page, errors } = await open(viewport);
+      await page.context().addInitScript(COPY_SPY);
+      await page.reload();
+      await page.evaluate(`window.location.hash = "#/secretary"`);
+      const detail = page.locator(".pane-detail, .dp-page.at-detail");
+      const user = page.locator(".conv .msg.user", { hasText: "每个月 8 号早上九点提醒我交房租" });
+      await user.waitFor({ timeout: 10_000 });
+      const copied = () => page.evaluate("window.__copied") as Promise<string[]>;
+
+      // 用户消息：气泡下面一个"复制"，点了剪贴板里是那句话，按钮变"已复制"，没打开详情
+      const userCopy = user.locator(".msg-acts .msg-copy");
+      expect((await userCopy.innerText()).trim()).toBe("复制");
+      await userCopy.click();
+      await page.waitForFunction(`window.__copied.length === 1`, undefined, { timeout: 5000 });
+      expect(await copied()).toEqual(["每个月 8 号早上九点提醒我交房租"]);
+      expect((await userCopy.innerText()).trim()).toBe("已复制");
+      expect(await userCopy.getAttribute("class")).toContain("msg-copied");
+      expect(await detail.count()).toBe(0);
+      // 过一会儿变回"复制"（不弹提示）
+      await page.waitForFunction(`[...document.querySelectorAll(".msg-copy")].every((b) => b.textContent.trim() === "复制")`, undefined, { timeout: 5000 });
+
+      // 多段的回复：气泡底下那一行"复制"排在"收起""详情"前面；复制的是 Markdown 原文，整条（收起着也是整条）
+      const reply = page.locator(".conv .msg.assistant", { hasText: "九月三张卡在吃上一共花了" });
+      const row = reply.locator(".bubble-more");
+      expect((await row.innerText()).replace(/\s+/g, " ").trim()).toBe("复制 收起 ▴ 详情 ›");
+      await row.locator(".link-btn", { hasText: "收起" }).click();
+      await row.locator(".msg-copy").click();
+      await page.waitForFunction(`window.__copied.length === 2`, undefined, { timeout: 5000 });
+      expect((await copied())[1]).toBe(
+        "九月三张卡在吃上一共花了 **¥3,412.60**，比八月多 12%。\n\n- 外卖 ¥1,286.00（38%）\n- 餐馆 ¥1,530.60\n- 超市生鲜 ¥596.00\n\n外卖大多在工作日晚上 9 点以后。要不要让记账本在周报里把「外卖」单列出来？",
+      );
+      expect(await detail.count()).toBe(0);
+
+      // 语音（长按菜单里有"复制文字"）、收成一行的（思考、工具调用、卡片……）没有"复制"
+      expect(await page.locator(".conv .msg", { has: page.locator(".voice-bubble") }).locator(".msg-copy").count()).toBe(0);
+      expect(await page.locator(".conv .msg-line .msg-copy").count()).toBe(0);
+
+      // 点气泡本身照旧打开详情（上面没打开不是因为打不开）
+      await user.locator(".bubble").click();
+      await detail.first().waitFor({ timeout: 5000 });
+      await page.close();
+      expect(errors).toEqual([]);
+    }, 60_000);
+  }
 });
 
+/** 476：剪贴板换成假的，记下写进去的每一段 */
+const COPY_SPY = `window.__copied = []; Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async (text) => { window.__copied.push(text); } } });`;
+
 /** 秘书会话里打一句、回车发出去 */
+
 async function sendInSecretary(page: Page, text: string): Promise<void> {
   await page.evaluate(`window.location.hash = "#/secretary"`);
   await page.waitForTimeout(300);

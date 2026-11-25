@@ -14,7 +14,7 @@
 // 几块纯渲染的（DataSourceStatusBlock、DataSourceSettingsBlock、StoredView、LiveView）测试在 Node 里直接渲染；
 // 走一级 → 点卡片 → 二级 → 返回见 page-opens.test.ts。
 import { useEffect, useState } from "react";
-import { copyText } from "../../app/debug-page.ts";
+import { copyText } from "../../app/clipboard.ts";
 import { useStore } from "../../app/store.tsx";
 import { type DataSourceSlot, usePlugins } from "../../plugins/api.ts";
 import {

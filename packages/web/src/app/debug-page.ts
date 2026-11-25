@@ -1,5 +1,4 @@
 // Debug 工具集在页面上要的几样（接浏览器、鸿蒙 App 的原生桥）：
-// - 复制一段文字：先用 navigator.clipboard，ArkWeb 里不行（没有、被拒）就退回选中文字的老办法（execCommand("copy")）；
 // - 录几秒：App 里用原生录音（NativeVoiceRecorder），浏览器里用页面录音（VoiceRecorder），和"按住说话"同一套后端；
 // - 放一段音频（录的回放、合成的那一句）；
 // - 版本与环境：原生桥有哪些方法、屏幕和视口、安全区、风格和深浅色、主色；
@@ -13,35 +12,6 @@ import { pageTheme } from "./page-theme.ts";
 import { browserVoiceEnv, resetMicDenied, voiceSupport } from "./voice-browser.ts";
 import { NativeVoiceRecorder } from "./voice-native-recorder.ts";
 import { type Recording, type VoiceCaptureBackend, VoiceRecorder } from "./voice-recorder.ts";
-
-/** 复制一段文字：成了回 true（clipboard 不行时退回老办法：临时文本框选中再 execCommand("copy")） */
-export async function copyText(text: string): Promise<boolean> {
-  try {
-    if (navigator.clipboard?.writeText) {
-      await navigator.clipboard.writeText(text);
-      return true;
-    }
-  } catch {
-    // ArkWeb、http 页面上 clipboard 可能被拒：走老办法
-  }
-  const area = document.createElement("textarea");
-  area.value = text;
-  area.setAttribute("readonly", "");
-  area.style.position = "fixed";
-  area.style.top = "0";
-  area.style.opacity = "0";
-  document.body.appendChild(area);
-  area.select();
-  area.setSelectionRange(0, text.length);
-  let ok = false;
-  try {
-    ok = document.execCommand("copy");
-  } catch {
-    ok = false;
-  }
-  area.remove();
-  return ok;
-}
 
 /** 录几秒的结果：录音、走的哪条（App 原生、浏览器） */
 export interface DebugTake {

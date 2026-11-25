@@ -19,6 +19,7 @@
  * 贴着气泡：默认在下方，放不下翻到上方；自己发的右边对齐，agent 的左边对齐（原来样式里 .user .voice-menu 的规矩）。
  */
 import { useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { copyText } from "../../app/clipboard.ts";
 import { pageTheme } from "../../app/page-theme.ts";
 import { agentVoiceUrls, toggleVoice, useVoiceBlocked, useVoicePaused, useVoicePlaying } from "../../app/page-voice.ts";
 import { useStore } from "../../app/store.tsx";
@@ -181,10 +182,8 @@ export function VoiceBubbleView({ playId, source, duration, wave, text, look, no
   const copy = () => {
     setMenu(false);
     if (!text) return;
-    navigator.clipboard?.writeText(text).then(
-      () => toast(t("ui.voiceBubble.copied")),
-      () => toast(t("ui.voiceBubble.copyFailed")),
-    );
+    // 两个 App 的网页里 clipboard 可能没有或被拒：app/clipboard.ts 退回老办法
+    void copyText(text).then((ok) => toast(t(ok ? "ui.voiceBubble.copied" : "ui.voiceBubble.copyFailed")));
   };
 
   const { body } = look;

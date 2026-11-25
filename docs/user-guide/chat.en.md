@@ -165,7 +165,7 @@ To back out, press Esc or click elsewhere. On a phone, tapping a row selects it;
 
 | What you see | What it is | What clicking does |
 |---|---|---|
-| Bubble | ergo's reply | Longer ones have **Show less ▴**, **Show details ▾** and **Details ›** below |
+| Bubble | ergo's reply | **Copy** below; longer ones also have **Show less ▴**, **Show details ▾** and **Details ›** |
 | **Thinking**　The bills are in the Ledger project › | What it was thinking: the first sentence. While it's thinking it says **Thinking…** | The details hold the full text |
 | **Tool calls**　Run sum_by_category.py (2 steps) › | What it did | See [Tool call details](#tool-call-details) |
 | **Memory**　Recalled 3: Bank A's September statement › | It checked its memory, with the title of the first memory | See [How ergo uses memory when it replies](memory.en.md#how-ergo-uses-memory-when-it-replies) |
@@ -191,6 +191,13 @@ To back out, press Esc or click elsewhere. On a phone, tapping a row selects it;
 - Voice: press and hold the bubble, then choose **Details ›**.
 
 **Show in conversation** at the top right of the details pane scrolls back to this item in the session and flashes it.
+
+**Copying a whole message.** What you said and ergo's replies both have **Copy** below them. Click it to copy the whole message; the button says **Copied** for a moment.
+
+- For a reply you get the original text it wrote, Markdown marks included (`**bold**`, `- list` and so on), so it keeps its formatting when you paste it. A reply in several parts is joined with a blank line between them.
+- Images and files aren't copied, only the text. A message with only attachments and no text has no **Copy**.
+- To copy just part of it, select the text as usual: press and hold on a phone, drag on a computer.
+- For voice, press and hold the bubble and choose **Copy text**. Queued messages and one-line items have no **Copy**.
 
 **Scrolling back:** It opens with only the latest stretch. Scroll to the top and an earlier stretch loads automatically, or click **Load earlier messages**. Away from the bottom, there's a ↓ at the lower right; click it to return to the latest message.
 
