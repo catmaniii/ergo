@@ -3159,6 +3159,87 @@ describe.skipIf(!CHROME)("打开页面不崩（构建产物在真的 Chrome 里�
     }
   }, 60_000);
 
+  // 474：设置 · 规则里叫「系统提示词」；编辑某一份时编辑框上面「从文件导入」——选的文件按 UTF-8 读（去 BOM、换行统一），内容替换编辑框里的、
+  // 还没保存；有没保存的修改时先在页面上问一句；太大、不是文本的就地说清楚、不填进去
+  test("电脑宽：设置里叫系统提示词；编辑页从文件导入替换内容、没保存，有修改先问，文件不对就地说", async () => {
+    const { page, errors } = await open({ width: 1280, height: 800 });
+    try {
+      await page.evaluate(`window.location.hash = "#/more/settings"`);
+      expect(await page.locator('.menu-item[data-page="prompts"] .menu-text').innerText()).toContain("系统提示词");
+      await page.evaluate(`window.location.hash = "#/more/prompts/secretary"`);
+      const editor = page.locator("textarea.prompt-editor");
+      await editor.waitFor();
+      const before = await editor.inputValue();
+      const input = page.locator('.prompt-import input[type="file"]');
+      // 电脑上筛 .md、.txt
+      expect(await input.getAttribute("accept")).toBe(".md,.markdown,.txt,text/plain,text/markdown");
+      const button = page.locator(".prompt-import-btn");
+      expect(await button.innerText()).toContain("从文件导入");
+      const save = page.locator('.prompt-actions button:has-text("保存")');
+      expect(await save.isDisabled()).toBe(true);
+
+      // 没修改：直接换；带 BOM、Windows 换行的读成 \n
+      const text = "你是用户的个人助理，叫「{{名字}}」。\r\n回答尽量短，只说要点。\r\n";
+      await input.setInputFiles({ name: "我的提示.md", mimeType: "text/markdown", buffer: Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), Buffer.from(text)]) });
+      await expect.poll(() => editor.inputValue()).toBe("你是用户的个人助理，叫「{{名字}}」。\n回答尽量短，只说要点。\n");
+      expect(await page.locator(".prompt-imported").innerText()).toBe("已换成「我的提示.md」的内容，还没保存：看一下没问题再点「保存」。");
+      expect(await save.isDisabled()).toBe(false);
+
+      // 有没保存的修改：先问一句，「先不换」不动，「换成文件里的」才换
+      await editor.fill("我自己改了一半");
+      await input.setInputFiles({ name: "另一份.txt", mimeType: "text/plain", buffer: Buffer.from("另一份的内容") });
+      const ask = page.locator('.modal[role="dialog"]:has-text("换成文件里的内容？")');
+      await ask.waitFor();
+      expect(await ask.innerText()).toContain("编辑框里有还没保存的修改。换成「另一份.txt」的内容后，这些修改就没了。");
+      await ask.locator('button:has-text("先不换")').click();
+      await ask.waitFor({ state: "detached" });
+      expect(await editor.inputValue()).toBe("我自己改了一半");
+      await input.setInputFiles({ name: "另一份.txt", mimeType: "text/plain", buffer: Buffer.from("另一份的内容") });
+      await ask.locator('button:has-text("换成文件里的")').click();
+      await expect.poll(() => editor.inputValue()).toBe("另一份的内容");
+      expect(await page.locator(".prompt-imported").innerText()).toContain("已换成「另一份.txt」的内容，还没保存");
+
+      // 不是文本、太大：就地说，编辑框不动
+      await input.setInputFiles({ name: "截图.png", mimeType: "image/png", buffer: Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00]) });
+      await expect.poll(() => page.locator(".prompt-import .field-error").innerText()).toContain("「截图.png」不是文本文件");
+      await input.setInputFiles({ name: "大文件.md", mimeType: "text/markdown", buffer: Buffer.alloc(300 * 1024, 0x61) });
+      await expect.poll(() => page.locator(".prompt-import .field-error").innerText()).toContain("「大文件.md」有 300 KB，超过了 200 KB");
+      expect(await editor.inputValue()).toBe("另一份的内容");
+
+      // 撤销修改：回到原来的，导入的那一句也收起
+      await page.locator('.prompt-actions button:has-text("撤销修改")').click();
+      expect(await editor.inputValue()).toBe(before);
+      expect(await page.locator(".prompt-imported").count()).toBe(0);
+      expect(errors).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  }, 60_000);
+
+  test("手机宽：⚙ 里单独的提示词也能从文件导入；英文", async () => {
+    for (const [search, menu, label, imported] of [
+      ["", "这个 agent 的设置", "从文件导入", "已换成「短一点.md」的内容，还没保存"],
+      ["?lang=en", "Settings for this agent", "Import from file", "Replaced with the contents of “短一点.md”. Not saved yet"],
+    ] as const) {
+      const { page, errors } = await open({ width: 390, height: 844 }, search);
+      try {
+        await page.evaluate(`window.location.hash = "#/secretary"`);
+        await page.waitForTimeout(400);
+        await page.click(".topbar .th-more");
+        await page.getByRole("menuitem", { name: menu }).click();
+        const editor = page.locator("textarea.agent-prompt-editor");
+        await editor.waitFor();
+        expect(await page.locator(".agent-panel .prompt-import-btn").innerText()).toContain(label);
+        await page.locator('.agent-panel .prompt-import input[type="file"]').setInputFiles({ name: "短一点.md", mimeType: "text/markdown", buffer: Buffer.from("回答尽量短，只说要点。") });
+        await expect.poll(() => editor.inputValue()).toBe("回答尽量短，只说要点。");
+        expect(await page.locator(".agent-panel .prompt-imported").innerText()).toContain(imported);
+        expect(errors).toEqual([]);
+      } finally {
+        await page.close();
+      }
+    }
+  }, 60_000);
+
   test.each([
     ["手机", { width: 390, height: 844 }],
     ["电脑", { width: 1280, height: 800 }],

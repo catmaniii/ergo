@@ -320,7 +320,7 @@ Once created you can **Edit rule** or **Delete** it.
 
 ### System prompts
 
-**What it is:** Each agent's system prompt: view, edit or restore the default. Use it when you want to change ergo's speaking habits.
+**What it is:** Each agent's system prompt: view, edit, import from a file or restore the default. Use it when you want to change ergo's speaking habits.
 
 **Where:** Settings · Rules · System prompts. The list has three sections: Prefix, Roles, Shared fragments. Each one says **Default** or **Edited**.
 
@@ -331,13 +331,19 @@ Once created you can **Edit rule** or **Delete** it.
 3. Click **Save**. It says **Saved. Takes effect the next time the agent starts**.
 4. To go back, click **Restore default** and confirm. The edited copy is deleted and can't be recovered. For unsaved changes use **Discard changes**.
 
+**Import from a file:** If it's already written in a file, click **Import from file** above the box and pick a text file such as .md or .txt. On a computer you pick a local file; in the HarmonyOS and Android apps you pick one on the phone.
+
+- The file's contents replace what's in the box. Like pasting, nothing is saved yet: above the box it says **Replaced with the contents of “…”. Not saved yet**, a wrong placeholder still gets a note right there, and it only takes effect when you click **Save**.
+- If the box has unsaved changes, it first asks **Replace with the file's contents?**; it only replaces them when you click **Replace**.
+- The file is read as UTF-8. Files over 200 KB, files that aren't text (an image or a Word document, say), files that aren't UTF-8 (they read as garbled text) and empty files aren't filled in; it says right there which file and why. In Notepad, use **Save as** with UTF-8 encoding and import again.
+
 **Effect:** Takes effect the next time the agent starts, with no restart. The secretary's takes effect once it finishes the current message.
 
 **Good to know:**
 
 - **Prefix** goes at the very start of every agent's system prompt, and is empty by default.
 - If an edited copy has errors, ergo falls back to the default, and the page says so.
-- To change just one agent, write an **Own prompt** in its ⚙ and leave this alone.
+- To change just one agent, write an **Own prompt** in its ⚙ and leave this alone. You can import from a file there too, the same way.
 
 ### Workday rules
 

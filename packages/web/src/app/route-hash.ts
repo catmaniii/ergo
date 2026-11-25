@@ -10,7 +10,7 @@ export type Tab = "secretary" | "tasks" | "projects" | "inbox" | "browse" | "cal
  * 设置里的"工作日历"升为主导航的日历（#/calendar），设置里只留"工作日规则"（额外上班规则）；旧地址 #/more/workday-calendar
  * 认作工作日规则。
  * 外观（浅色 / 深色 / 跟随系统）和风格不再摊在设置列表上，合成设置下面的一页"外观与风格"（appearance）
- * 设置下面的"系统提示"（prompts）：按角色列出各 agent 的系统提示，点进某一份是下一级（#/more/prompts/<编号>）
+ * 设置下面的"系统提示词"（prompts）：按角色列出各 agent 的系统提示词，点进某一份是下一级（#/more/prompts/<编号>）
  * 设置下面加一页"模型"（models）：服务商、API key 的状态、默认模型、各个 agent 的模型和思考档位、看图能力、连通测试
  * 设置最下面的"关于二狗"（about）：版本、更新日志；连点版本号 8 次打开的"Debug 工具集"（debug，1 小时内有效）
  * 设置下面的"浏览与填框"（browsing）："浏览"页签的搜索引擎（授权的文件夹在目录授权那一页）

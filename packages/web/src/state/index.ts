@@ -74,6 +74,7 @@ export * from "./composer-outbox.ts";
 export * from "./skill-groups.ts";
 export * from "./github-skill.ts";
 export * from "./system-prompts.ts";
+export * from "./prompt-file.ts";
 export * from "./agent-settings.ts";
 export * from "./slash-commands.ts";
 export * from "./runtimes.ts";

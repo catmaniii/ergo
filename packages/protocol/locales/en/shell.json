@@ -41,7 +41,7 @@
   "shell.pages.skills.title": "Skills & MCP",
   "shell.pages.skills.sub": "Import skills for project and task toolkits",
   "shell.pages.prompts.title": "System prompts",
-  "shell.pages.prompts.sub": "Each agent's system prompt: view, edit or restore the default, plus the prefix added at the top",
+  "shell.pages.prompts.sub": "Each agent's system prompt: view, edit, import from a file or restore the default, plus the prefix added at the top",
   "shell.pages.voice.title": "Voice",
   "shell.pages.voice.sub": "Recognition and synthesis models, reference voices, auto-playing agents' voice replies",
   "shell.pages.browsing.title": "Browsing & form filling",

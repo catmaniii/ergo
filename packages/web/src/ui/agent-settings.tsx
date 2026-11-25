@@ -3,7 +3,8 @@
 // - 这个 agent 自己的名字和音色：名字（输入框，占位写"跟默认：<默认名>"，影响界面上的称呼、它自己的系统提示、语音播报的开头）、
 //   音色（下拉：跟默认 / 各个参考音色，带试听；语音插件停用时写"语音插件没启用"），都能"恢复跟默认"；
 // - 这个 agent 单独的提示词：在通用模板后面追加（默认）、整份自己写两种，边改边查（和守护进程同一个检查），存了从它的下一轮起生效；
-//   "恢复用通用模板"；下面是现在实际用的系统提示全文（只读，收着）；
+//   编辑框上面「从文件导入」（ui/prompt-file-import.tsx，和设置 · 系统提示词同一个）；
+//   "恢复用通用模板"；下面是现在实际用的系统提示词全文（只读，收着）；
 // - 清空当前对话：先确认；项目负责人是重置负责人（入口并到这里，项目档案栏里不再另放一个）；
 // - 上下文用量：用了多少 / 窗口多大和进度条、上次压缩、离自动压缩还有多少，"现在压缩"；
 //   自动压缩点（420）：跟随设置 · 模型里的默认还是单独设的，能改成别的数、能"恢复默认"改回跟随；设的比这个模型的上限大时写按多少算、为什么；
@@ -62,6 +63,7 @@ import { FolderGrantsBlock } from "./folder-grants.tsx";
 import { Section, Segmented, Sheet } from "./common.tsx";
 import { T } from "./i18n.tsx";
 import { Icon } from "./icons.tsx";
+import { PromptFileImport } from "./prompt-file-import.tsx";
 import { useRuntimes } from "./runtimes.tsx";
 import { TakeoverPanel } from "./takeover.tsx";
 import { useToast } from "./toast.tsx";
@@ -161,6 +163,8 @@ function PromptBlock({ view, onView }: { view: AgentSettingsView; onView(v: Agen
   const [rejected, setRejected] = useState<string>();
   const [busy, setBusy] = useState(false);
   const [confirmReset, setConfirmReset] = useState(false);
+  /** 编辑框里的是从哪个文件导入的（保存、撤销、换写法后清掉） */
+  const [imported, setImported] = useState<string>();
   const readOnly = view.readOnly !== undefined;
   const value = draft ?? agentPromptDraft(view, mode);
   const check = checkAgentPromptDraft(view, mode, value);
@@ -169,6 +173,7 @@ function PromptBlock({ view, onView }: { view: AgentSettingsView; onView(v: Agen
   const done = (v: AgentSettingsView, text: string) => {
     setDraft(undefined);
     setRejected(undefined);
+    setImported(undefined);
     onView(v);
     toast(text);
   };
@@ -216,9 +221,21 @@ function PromptBlock({ view, onView }: { view: AgentSettingsView; onView(v: Agen
           setMode(m);
           setDraft(undefined);
           setRejected(undefined);
+          setImported(undefined);
         }}
       />
       <div className="muted agent-note">{AGENT_PROMPT_MODE_INFO[mode].hint}</div>
+      <PromptFileImport
+        dirty={check.changed}
+        disabled={readOnly || busy}
+        imported={imported}
+        changed={check.changed}
+        onText={(text, name) => {
+          setDraft(text);
+          setRejected(undefined);
+          setImported(name);
+        }}
+      />
       <textarea
         className="input prompt-editor agent-prompt-editor"
         value={value}
@@ -248,6 +265,7 @@ function PromptBlock({ view, onView }: { view: AgentSettingsView; onView(v: Agen
           onClick={() => {
             setDraft(undefined);
             setRejected(undefined);
+            setImported(undefined);
           }}
         >
           {t("ui.agentSettings.prompt.discard")}

@@ -135,8 +135,8 @@ describe("466：秘书默认用的 skill 是 ego-browser、yt-dlp", () => {
 
 describe("秘书的系统提示里 skill 说明有多长", () => {
   test("写出一共多少字、多少 KB；超过 8 KB 提醒一句，没超过不提醒；一个都没有时照说", () => {
-    expect(secretaryPromptSizeText({ promptChars: 900, promptBytes: 1536 })).toEqual({ text: "这些 skill 的说明在系统提示里一共约 900 字（1.5 KB），每轮对话都带上", warn: undefined });
+    expect(secretaryPromptSizeText({ promptChars: 900, promptBytes: 1536 })).toEqual({ text: "这些 skill 的说明在系统提示词里一共约 900 字（1.5 KB），每轮对话都带上", warn: undefined });
     expect(secretaryPromptSizeText({ promptChars: 6000, promptBytes: 9 * 1024 }).warn).toBe("超过 8 KB 了：每轮都多花 token、挤占上下文，用不上的可以去掉（整套的集合可以点开只留几个）");
-    expect(secretaryPromptSizeText({ promptChars: 0, promptBytes: 0 })).toEqual({ text: "系统提示里没有 skill 说明", warn: undefined });
+    expect(secretaryPromptSizeText({ promptChars: 0, promptBytes: 0 })).toEqual({ text: "系统提示词里没有 skill 说明", warn: undefined });
   });
 });
