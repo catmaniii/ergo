@@ -6,6 +6,9 @@
 // - 每条都露完过一段、且总共露了不少于 ALERT_AUTO_HIDE_MS 之后收起（连同框里的全部，它们都在待办里）；都露过了还不够时
 //   停在最后一条等够；新来一条从头算；
 // - 手指、鼠标或键盘焦点停在上面时不换、不收，离开后接着数剩下的。
+// - 框里的一条被拿掉了（对应的事项处理了，在哪处理的都算，ui-state 随即拿掉，480；点开了它的系统通知）：排着的直接拿掉、
+//   "第几条 / 共几条"跟着变；正露着的马上换下一条没露过的，没有了就整个收起——框里一条都不剩时停在上面也收；
+//   还剩的都露过了：够 8 秒（又没停在上面）就收，不够接着露剩下的那条。
 // 收起只是不在顶上显示（ui-state 的 alert_seen 把它从 alerts 里拿掉）：待办里那一项、tab 上的红点照旧，浏览器通知照旧。
 // 计时器、指针事件在 ui/alerts.tsx，这里只管什么时候换、什么时候收；钟是界面给的（每个输入带上 at）。
 import type { NotifyEventPayload } from "./protocol.ts";
@@ -135,9 +138,11 @@ function slideOver(state: AlertCarousel): AlertCarousel {
   return due(s.hideLeft) ? { ...s, hidden: true } : s;
 }
 
-/** 顶上的几条变了：新来的排在后面、8 秒从头算；露着的那条拿掉了换后面没露过的 */
+/**
+ * 顶上的几条变了：新来的排在后面、8 秒从头算；露着的那条拿掉了换后面没露过的，都露过了而且够 8 秒（没停在上面）就收起
+ */
 function arrive(state: AlertCarousel, ids: readonly string[], at: number): AlertCarousel {
-  // 顶上没有了：停在上面的也算离开了（点"关闭"时框一拿掉，离开的事件就不来了）
+  // 顶上没有了：停在上面的也算离开了（点"关闭"、对应的事项处理了，框一拿掉，离开的事件就不来了）
   if (ids.length === 0) return ALERT_CAROUSEL_IDLE;
   const fresh = ids.some((id) => !state.ids.includes(id));
   const s: AlertCarousel = {
@@ -150,5 +155,7 @@ function arrive(state: AlertCarousel, ids: readonly string[], at: number): Alert
   if (state.shownId === undefined) return show({ ...s, since: at }, ids[0]!);
   if (ids.includes(state.shownId)) return s;
   const from = state.ids.indexOf(state.shownId) % ids.length;
-  return show(s, nextUnseen(s, from) ?? ids[from]!);
+  const next = nextUnseen(s, from);
+  if (next !== undefined) return show(s, next);
+  return due(s.hideLeft) && !s.held ? { ...s, hidden: true } : show(s, ids[from]!);
 }

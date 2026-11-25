@@ -3346,6 +3346,45 @@ describe.skipIf(!CHROME)("打开页面不崩（构建产物在真的 Chrome 里�
     }
   }, 60_000);
 
+  // 480：顶上框里一条对应的事项处理了（在待办卡片上点了「知道了」），这一条马上拿掉——只剩它时整个框马上收，不等 8 秒，
+  // 鼠标停在框上也收；还有别的时框里只剩别的。原型 ?demo-alerts=N 连上后陆续来 N 条（待办里前几条没读的：交房租的提醒、
+  // 去几天的问题卡）。"知道了"用事件点，鼠标一直停在框上
+  test("480 电脑宽：在待办卡片上点了知道了，顶上框里那一条马上拿掉；只剩它时整个框收（鼠标停在上面也收），还有别的只剩别的", async () => {
+    const banner = ".alert-stack .alert-banner";
+    const gotIt = '.auth-actions button:has-text("知道了")';
+
+    const one = await open({ width: 1280, height: 800 }, "?demo-alerts=1");
+    try {
+      const { page } = one;
+      await page.evaluate("location.hash = '#/inbox/i-rent'");
+      await page.locator(banner).waitFor({ timeout: 5000 });
+      expect(await page.locator(banner).locator(".alert-title").innerText()).toBe("提醒：交房租");
+      await page.locator(banner).hover();
+      await page.locator(gotIt).dispatchEvent("click");
+      // 不等计时（8 秒），鼠标还停在上面也收
+      await page.locator(banner).waitFor({ state: "detached", timeout: 2000 });
+      expect(await page.locator(".alert-stack").count()).toBe(0);
+      expect(one.errors).toEqual([]);
+    } finally {
+      await one.page.close();
+    }
+
+    const two = await open({ width: 1280, height: 800 }, "?demo-alerts=2");
+    try {
+      const { page } = two;
+      await page.evaluate("location.hash = '#/inbox/i-rent'");
+      await expect.poll(() => page.locator(banner).locator(".alert-count").allInnerTexts(), { timeout: 5000 }).toEqual([expect.stringMatching(/^[12]\/2$/)]);
+      await page.locator(banner).hover();
+      await page.locator(gotIt).dispatchEvent("click");
+      // 框里只剩去几天那张问题卡，不再标第几条
+      await expect.poll(() => page.locator(banner).locator(".alert-title").allInnerTexts(), { timeout: 2000 }).toEqual(["有 3 个问题等你回答：去几天？"]);
+      expect(await page.locator(banner).locator(".alert-count").count()).toBe(0);
+      expect(two.errors).toEqual([]);
+    } finally {
+      await two.page.close();
+    }
+  }, 60_000);
+
   // 向导的"手机配对""安全默认值"两步，副标题和步骤内容各画了一次同一句说明
   test("设置向导：每一步的说明只显示一遍", async () => {
     const { page, errors } = await open({ width: 1280, height: 800 });
