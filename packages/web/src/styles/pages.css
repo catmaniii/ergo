@@ -415,6 +415,41 @@ fieldset {
   font-size: max(10.5px * var(--fs-k), 10.5px);
   color: var(--muted);
 }
+/*
+ * 每条消息下面的"复制"（ui/conversation/copy-button.tsx）：小、灰、不抢眼，一个图标加"复制"两个字，一直显示（手机没有悬停）。
+ * 回复的在气泡底下那一行（.bubble-more）最前面；用户的在气泡下面单独一行（.msg-acts），靠右和气泡对齐。
+ * 手指点的地方往外扩一圈（不占位置），点了变成勾和"已复制"
+ */
+.msg-acts {
+  display: flex;
+  justify-content: flex-end;
+}
+.msg-copy {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  border: none;
+  background: none;
+  padding: 0;
+  color: var(--muted);
+  font-family: var(--font-body);
+  font-size: var(--fs-s);
+  line-height: 1.4;
+}
+@media (hover: hover) {
+  .msg-copy:hover {
+    color: var(--text);
+  }
+}
+.msg-copy.msg-copied {
+  color: var(--primary);
+}
+@media (pointer: coarse) {
+  .msg-copy {
+    padding: 6px 8px;
+    margin: -6px -8px;
+  }
+}
 .msg-pending .bubble {
   opacity: 0.65;
 }

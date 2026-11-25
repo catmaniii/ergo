@@ -22,10 +22,14 @@
 // 运行时跟在任务做完的通知后面放的附件（只有文件的系统消息）画成一排附件卡片。
 // 排队的消息（二狗回复时发的）是虚线的用户气泡、标"排队中"，右上角一个叉，长按（电脑上按住）拖动改顺序（queue-drag.tsx）；
 // 交出去之后同一个条目 id（发送请求的幂等键）换成正常气泡，原地不动。说到一半被停下的回复标"已停止"。
+// 用户的消息、agent 的回复下面有"复制"（copy-button.tsx，复制什么由状态层的 chatItemCopyText 给出）：回复的在气泡底下那一行，
+// 用户的在气泡下面单独一行、靠右（.msg-acts，在时间那一行前面：好几套风格把时间挪到气泡上面，"复制"照样紧贴气泡下面）。
+// 语音、排队的、收成一行的没有。
 import type { MouseEvent, ReactNode } from "react";
 import {
   browsingLabel,
   type ChatItem,
+  chatItemCopyText,
   chatItemIdOf,
   type ChatLine,
   chatLook,
@@ -40,6 +44,7 @@ import {
 } from "../../state/index.ts";
 import { clockLabel } from "../../util/time.ts";
 import { NamedText } from "../assistant-name.tsx";
+import { CopyButton } from "./copy-button.tsx";
 import { ClearedDivider, FileCards, PartView } from "./parts.tsx";
 import { useQueuedBubble } from "./queue-drag.tsx";
 import { AssistantBubble, ChatLineView } from "./rows.tsx";
@@ -120,6 +125,8 @@ export function ChatItemView({ item, actions }: { item: ChatItem; actions: ChatI
       if (!agent && item.queued) return <QueuedBubble item={item} onQuote={onQuote} />;
       const parts = agent ? [item.part] : item.message.parts;
       const { pending } = item;
+      // 用户打的字下面的"复制"（语音没有：长按菜单里有"复制文字"）
+      const copy = chatItemCopyText(item);
       // 用户气泡点整条：点在链接、按钮、播放器上的除外
       const onUserClick =
         !agent && onDetail
@@ -136,6 +143,11 @@ export function ChatItemView({ item, actions }: { item: ChatItem; actions: ChatI
             ) : (
               <Part key={run.index} part={run.part} onDetail={open?.(agent ? item.id : partItemId(item.id, run.part, run.index))} onQuote={onQuote} />
             ),
+          )}
+          {copy !== undefined && (
+            <div className="msg-acts">
+              <CopyButton text={copy} />
+            </div>
           )}
           <Meta>
             {/* 在"浏览"里网页的框上说的：写明在哪个网页、哪个框上 */}
@@ -173,7 +185,7 @@ export function ChatItemView({ item, actions }: { item: ChatItem; actions: ChatI
                 <Part key={run.index} part={run.part} onDetail={open?.(item.id)} onQuote={onQuote} />
               ) : run.index === firstText ? (
                 <div key={run.index} className="msg-part part-text">
-                  <AssistantBubble text={item.text} look={look} onDetail={look.open ? open?.(item.id) : undefined} />
+                  <AssistantBubble text={item.text} look={look} onDetail={look.open ? open?.(item.id) : undefined} copy={chatItemCopyText(item)} />
                 </div>
               ) : null,
             )}
