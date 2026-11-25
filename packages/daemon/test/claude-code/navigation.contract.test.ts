@@ -2,12 +2,13 @@
 // （helpers/fake-claude-sdk.ts：测试扮演 claude 一条条吐消息；会话记录、forkSession、getSessionMessages、文件检查点在 FakeClaudeStore 里），
 // 不启动真的 claude、不花额度；适配子进程本身是真的（runClaudeChild，stdin / stdout 换成内存里的流）。
 // - 撤回到某条输入之前：从它前一条分叉出新会话（截到那一条），活着的 query 按检查点把那条及之后改的文件恢复，关掉手头的 query，
-//   下一条按新会话 id 恢复；守护进程写好的分支摘要随新会话的下一条输入的 UserPromptSubmit 交给模型、只交一次；记录写进会话记录；
+//   下一条按新会话 id 恢复；守护进程拼好的撤回说明（后面补一句恢复了哪些文件）随新会话的下一条输入的 UserPromptSubmit 交给模型、
+//   只交一次；没交撤回说明的（那段什么都没做）什么都不记；记录写进会话记录；
 // - 撤回到会话开头之前：新开一个空会话（新 id、新开不恢复）；撤回点在更早的会话里：一路往上恢复文件（现在的会话恢复到它自己的第一条，
 //   更早的那个会话临时起一个 query 恢复，只做这一件、不加载用户设置）；
 // - 切到废弃分支：接着那个会话 id，不分叉、不动文件；撤回到这条分支开始前：照它当初分叉的地方再分叉；
 // - 撤回到一次工具调用前后（阶段、步骤开始前）：before 回到那次回复之前、after 回到那几条工具结果之后，文件不恢复；
-// - 撤回不了的（没记下的输入、没接会话函数、守护进程要它自己写摘要）：回原因，会话不动。
+// - 撤回不了的（没记下的输入、没接会话函数）：回原因，会话不动。
 import fs from "node:fs";
 import path from "node:path";
 import { PassThrough } from "node:stream";
@@ -110,7 +111,7 @@ function recordOf(child: Child): { claudeSessionId: string; started: boolean; li
 }
 
 describe("Claude Code 适配子进程的撤回和切分支（假 SDK）", () => {
-  it("撤回到某条输入之前：从它前一条分叉出新会话、按检查点恢复文件、下一条按新会话恢复，写好的分支摘要随下一条输入交一次", async () => {
+  it("撤回到某条输入之前：从它前一条分叉出新会话、按检查点恢复文件、下一条按新会话恢复，撤回说明（补上恢复了哪些文件）随下一条输入交一次", async () => {
     const child = startChild();
     const ready = await child.log.next("ready");
     const notes = path.join(child.assembly.cwd, "notes.md");
@@ -132,13 +133,18 @@ describe("Claude Code 适配子进程的撤回和切分支（假 SDK）", () => 
     expect(child.fake.store.rewinds).toEqual([{ session: ready.sessionId, uuid: second.uuid, files: [notes] }]);
     expect(fs.existsSync(notes)).toBe(false);
     expect(first.query.closed).toBe(true);
-    expect(recordOf(child)).toMatchObject({ claudeSessionId: fork!.to, started: true, lineage: { notes: { [fork!.to]: "SUMMARY-CONTEXT：记了笔记" } } });
+    // 撤回说明后面补了一句：这些文件已经恢复到撤回点之前（说明里列的改它们的事已经不在了）
+    const note = recordOf(child).lineage?.notes[fork!.to];
+    expect(note?.startsWith("SUMMARY-CONTEXT：记了笔记\n")).toBe(true);
+    expect(note).toContain(`已经恢复到撤回点之前，上面列的对它们的改动已经不在了：${notes}`);
+    expect(recordOf(child)).toMatchObject({ claudeSessionId: fork!.to, started: true });
 
-    // 下一条：按新会话 id 恢复（新的 query），分支摘要随它的 UserPromptSubmit 交给模型
+    // 下一条：按新会话 id 恢复（新的 query），撤回说明随它的 UserPromptSubmit 交给模型
     const third = await turn(child, 2, "in-3", "照片多大");
     expect(third.query.options.resume).toBe(fork!.to);
     expect(third.query.options.sessionId).toBeUndefined();
     expect(third.context).toContain("SUMMARY-CONTEXT：记了笔记");
+    expect(third.context).toContain("已经恢复到撤回点之前");
     // 新会话的主线：复制来的那段（到第一条回复为止）加上这条
     expect(child.fake.store.messages(fork!.to).map((m) => m.type)).toEqual(["user", "assistant", "user", "assistant"]);
     // 只交一次
@@ -156,6 +162,8 @@ describe("Claude Code 适配子进程的撤回和切分支（假 SDK）", () => 
     const s0 = ready.sessionId;
     const toS1 = await navigate(child, { beforeInput: "in-2" }, "rollback");
     expect(toS1).toMatchObject({ ok: true, from: s0, files: { restored: [b] } });
+    // 没交撤回说明（那段什么都没做）：恢复了文件也不记
+    expect(recordOf(child).lineage?.notes).toEqual({});
     const s1 = toS1.ok ? toS1.at : "";
     const third = await turn(child, 2, "in-3", "写 c", { writes: { [c]: "c" } });
     expect([a, b, c].map((f) => fs.existsSync(f))).toEqual([true, false, true]);
@@ -227,15 +235,12 @@ describe("Claude Code 适配子进程的撤回和切分支（假 SDK）", () => 
     expect(child.fake.store.forks[1]).toMatchObject({ from: s1, upTo: copied[0]!.uuid });
   });
 
-  it("撤回不了的：没记下的输入、没接会话函数、要它自己写分支摘要——回原因，会话不动", async () => {
+  it("撤回不了的：没记下的输入、没接会话函数——回原因，会话不动", async () => {
     const child = startChild();
     const ready = await child.log.next("ready");
     await turn(child, 1, "in-1", "第一条");
     const unknown = await navigate(child, { beforeInput: "in-x" }, "rollback");
     expect(unknown).toMatchObject({ ok: false, error: expect.stringContaining("没有交给 Claude Code 的记录") });
-    child.send({ type: "navigate_session", requestId: "own", target: { beforeInput: "in-1" }, summary: { instructions: "写摘要" }, marker: { branchId: "b9", change: "rollback" } });
-    const own = await child.log.next("session_navigated");
-    expect(own).toMatchObject({ requestId: "own", ok: false, error: expect.stringContaining("不自己写分支摘要") });
     expect(child.fake.store.forks).toEqual([]);
     expect(recordOf(child).claudeSessionId).toBe(ready.sessionId);
 

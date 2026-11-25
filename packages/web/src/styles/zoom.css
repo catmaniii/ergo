@@ -188,6 +188,14 @@
   margin: 0 auto var(--space-msg);
 }
 
+/* 什么都没记的分支摘要（撤回后新分支开头那条）：三档都不画、不占高度，只留分叉处的 ⑂（.zd-fork 挂在它上面） */
+.zi.zi-bare {
+  margin-bottom: 0;
+}
+.zi-bare .zi-l1,
+.zi-bare .zi-l2 {
+  display: none;
+}
 .zi.flash .zi-l0 {
   animation: zh-flash 1.6s;
 }

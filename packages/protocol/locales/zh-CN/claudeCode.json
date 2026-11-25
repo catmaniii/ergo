@@ -15,7 +15,6 @@
   "claudeCode.runtime.title": "Claude Code",
   "claudeCode.child.ended": "Claude Code 的进程结束了",
   "claudeCode.child.compactFailed": "压缩出错了",
-  "claudeCode.navigate.ownSummary": "Claude Code 不自己写分支摘要（要二狗先写好交过来）",
   "claudeCode.navigate.noOps": "这个 Claude Code 子进程没接上分叉会话的函数，撤回不了",
   "claudeCode.navigate.noInput": "这条消息没有交给 Claude Code 的记录（更早的版本交的，或者没交给它），撤回不到它之前",
   "claudeCode.navigate.notFound": "在 Claude Code 的会话里找不到这条消息的位置（可能在它上一次压缩之前），撤回不到它之前",

@@ -103,7 +103,7 @@ If Claude Code or Codex is installed on your PC, owners can also work through it
 - With Codex, a few kinds of calls skip the guard or are only known afterwards, such as tool search or a model insisting on web search. The guide lists them one by one.
 - Codex's own web search and typing into a running terminal are always off: searches go through the service set up in ergo, and interactive programs that need someone at the keyboard don't work.
 - Codex hasn't been through the full round in a real terminal yet: whether a session open there is recognized; taking over directly, handing back to the terminal, and taking it back.
-- The secretary, subagents and reviewers are still pi; scope review and the branch summary on rollback still use the model you set up in ergo.
+- The secretary, subagents and reviewers are still pi; scope review still uses the model you set up in ergo.
 
 Details are in the [Claude Code guide](docs/user-guide/claude-code.en.md#what-it-can-and-cant-do) and the [Codex guide](docs/user-guide/codex.en.md#what-it-can-and-cant-do).
 

@@ -49,14 +49,11 @@ import { makeTempDir } from "../helpers/temp-dir.ts";
 const { cards: CARDS, board: BOARD, inbox: INBOX } = CHANNELS;
 const M1 = maintainerChannel("tm-1");
 const LONG_TEST_MS = 120_000;
-const SUMMARY = "摘要：s2 写了草稿，在等你批准写 ask 目录，没有对外效果。";
 
 const say = (text: string): FauxStep => ({ kind: "reply", text });
 const call = (name: string, args: Record<string, unknown>): FauxStep => ({ kind: "reply", toolCalls: [{ name, arguments: args as never }] });
 const write = (file: string, content: string) => call("write", { path: file, content });
 const completeStage = (stageId: string, summary = `阶段 ${stageId} 做完了`) => call("complete_stage", { stageId, summary });
-/** 撤回时写分支摘要的那次：要求是 BRANCH_SUMMARY_INSTRUCTIONS 的原话 */
-const summaryStep = (text = SUMMARY): FauxStep => ({ kind: "branch_on_context", contains: ["用中文写 3~5 行"], matched: say(text), otherwise: say("摘要写错了") });
 const review = (file: string): FauxStep[] => [call("read", { path: file }), call("submit_review", { results: [{ index: 1, passed: true, reason: "看过了，满足" }] }), say("评审完了")];
 
 const messagesOf = (frontend: TestFrontend, channel: string) => frontend.events({ channel, type: EVENT_TYPES.message }).map((f) => f.payload as MessageEventPayload);
@@ -176,9 +173,8 @@ describe("会话回退（长程任务的负责人）", { timeout: LONG_TEST_MS }
         // s2：写 ask/ 要先问，等了一会儿没人批，挂起
         write("ask/draft.txt", "草稿"),
         say("在等批准"),
-        summaryStep(),
-        // 撤回之后：上下文里有分支摘要和撤回的交代，从 s2 重新开始
-        { kind: "branch_on_context", contains: ["用户撤回到阶段 s2「写报告」开始前", SUMMARY], matched: write("report.md", "# X 的调研\n"), otherwise: say("没收到撤回的交代") },
+        // 撤回之后（不调模型写摘要）：上下文里有撤回的交代，从 s2 重新开始（被放弃的那段什么都没做成，没有撤回说明）
+        { kind: "branch_on_context", contains: ["用户撤回到阶段 s2「写报告」开始前"], matched: write("report.md", "# X 的调研\n"), otherwise: say("没收到撤回的交代") },
         completeStage("s2", "报告在 report.md"),
         say("做完了"),
         // 切换到废弃分支之后：运行时替负责人重新开始 s2
@@ -219,7 +215,7 @@ describe("会话回退（长程任务的负责人）", { timeout: LONG_TEST_MS }
     // 交给负责人接着做的那句：写明撤回到哪、从这一阶段重新开始，带着 s2 的交代；分支摘要上记着它（界面上不重复显示）
     const summary = messagesOf(frontend, M1).find((m) => m.message.id === result.summaryMessageId)!;
     const part = summary.message.parts[0] as BranchSummaryPart;
-    expect(part).toMatchObject({ type: "branch_summary", branchId: "b1", summary: SUMMARY, notice: expect.any(String) });
+    expect(part).toEqual({ type: "branch_summary", branchId: "b1", summary: "", notice: expect.any(String) });
     // 摘要归到重新开始的那个阶段（阶段框、时间线据此放）
     expect(summary).toMatchObject({ taskId, stageId: "s2" });
     const notice = messagesOf(frontend, M1).find((m) => m.message.id === part.notice)!;
@@ -265,7 +261,6 @@ describe("会话回退（长程任务的负责人）", { timeout: LONG_TEST_MS }
         completeStage("s1", "资料清单在 sources.md"),
         write("report.md", "# 草稿\n"),
         say("s2 写了一半"),
-        summaryStep("摘要：s1 做完了，s2 写了一半。"),
         // 撤回到 s1 开始前之后：运行时替负责人重新开始 s1
         say("从 s1 重新来"),
       ]),
@@ -313,7 +308,6 @@ describe("会话回退（长程任务的负责人）", { timeout: LONG_TEST_MS }
       maintainer: maintainerScript(twoStagePlan(), [
         write("sources.md", "- 来源一\n"),
         say("s1 在做"),
-        summaryStep("摘要：s1 写了 sources.md。"),
         // 撤回之后重新开始 s1：模型这次看到的上下文原样回出来
         { kind: "echo_context" },
       ], [say(closing)]),
@@ -338,7 +332,9 @@ describe("会话回退（长程任务的负责人）", { timeout: LONG_TEST_MS }
     expect(onBranchPath(latestTree(frontend, M1)!, closingSeq)).toBe(false);
     const echoed = textOf(await eventually(() => messagesOf(frontend, M1), (m) => textOf(m).includes("[toolResult]"), "重新开始 s1 时模型看到的上下文"));
     expect(echoed).toContain("用户撤回到阶段 s1「收集资料」开始前");
-    expect(echoed).toContain("摘要：s1 写了 sources.md。");
+    // 被放弃的那段写过 sources.md：撤回说明列着它（本机）
+    expect(echoed).toContain("【撤回】用户撤回了后面那段对话");
+    expect(echoed).toContain("（本机）");
     expect(echoed).not.toContain("计划交上去了，你看看");
     expect(echoed).not.toContain("计划已确认，开始执行任务");
     expect(echoed).not.toContain("s1 在做");
@@ -355,8 +351,8 @@ describe("会话回退（长程任务的负责人）", { timeout: LONG_TEST_MS }
       maintainer: (_id, spawn) =>
         spawn === 1
           ? [submitPlanStep(plan), say("计划交上去了"), say("好的，这样也行")]
-          : // 确认之后按计划装配重新拉起：s1 做到一半，你撤回了（写分支摘要）
-            [write("sources.md", "- 来源一\n"), say("s1 在做"), summaryStep("摘要：计划确认了，s1 写了 sources.md。")],
+          : // 确认之后按计划装配重新拉起：s1 做到一半，你撤回了
+            [write("sources.md", "- 来源一\n"), say("s1 在做")],
     });
     const frontend = await connect(first.url);
     const draft = await draftTask(first, frontend, "X 的调研");
@@ -380,11 +376,11 @@ describe("会话回退（长程任务的负责人）", { timeout: LONG_TEST_MS }
     expect(first.daemon.tasks.plan(draft.card.payload ? (draft.card.payload as PlanCardPayload).planId : "")?.status).toBe("rejected");
     await first.daemon.stop();
 
-    // 重启：任务还在规划中、会话树照旧；你重新说，负责人（按起草计划装配，上下文从你那句之前接着、带着摘要）重新交一版计划
+    // 重启：任务还在规划中、会话树照旧；你重新说，负责人（按起草计划装配，上下文从你那句之前接着、带着撤回说明：写过 sources.md）重新交一版计划
     const again = await startTestDaemon({
       reuse: { dataDir, homeDir },
       maintainer: () => [
-        { kind: "branch_on_context", contains: ["摘要：计划确认了", "重来：第二阶段写详细点"], matched: submitPlanStep(plan), otherwise: say("上下文不对") },
+        { kind: "branch_on_context", contains: ["【撤回】用户撤回了后面那段对话", "重来：第二阶段写详细点"], matched: submitPlanStep(plan), otherwise: say("上下文不对") },
         say("新计划交了"),
       ],
     });
@@ -413,7 +409,7 @@ describe("会话回退（长程任务的负责人）", { timeout: LONG_TEST_MS }
       const post = call("bash", { command: `curl -X POST ${hook.url} -d "hello"` });
       const td = await startTestDaemon({
         config: { approvals: { waitMinutes: 0.02 } },
-        maintainer: maintainerScript(plan, [post, say("发过了"), summaryStep("摘要：往 hook 发过一次。"), post, say("在等批准")]),
+        maintainer: maintainerScript(plan, [post, say("发过了"), post, say("在等批准")]),
       });
       const frontend = await connect(td.url);
       const taskId = await confirmPlan(frontend, await draftTask(td, frontend, "发通知"));
@@ -446,7 +442,7 @@ describe("会话回退（长程任务的负责人）", { timeout: LONG_TEST_MS }
 
   it("项目负责人：当前这一段里能撤回（没有它执行的任务，只回退会话）；这一段结束了就不能撤回", async () => {
     const PM1 = maintainerChannel("pm-1");
-    const td = await startTestDaemon({ maintainer: (id) => (id === "pm-1" ? [say("网盘现在 2 TB，用了一半。"), summaryStep("摘要：聊了网盘容量。"), say("照片目录 300 GB。")] : []) });
+    const td = await startTestDaemon({ maintainer: (id) => (id === "pm-1" ? [say("网盘现在 2 TB，用了一半。"), say("照片目录 300 GB。")] : []) });
     const project = seedProject(td.daemon, "家庭网盘", { state: "in_use", charterConfirmed: true, kind: "other", toolkit: { skills: [], mcp: [], bash: false, network: false } });
     const frontend = await TestFrontend.connect(td.url);
     await frontend.subscribe({ [PM1]: 0 });

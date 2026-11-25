@@ -64,7 +64,7 @@ describe("Claude Code 插件（假 SDK）", () => {
       // 新建时能选工作文件夹（还没设默认文件夹）
       workFolder: {},
     });
-    // 撤回、切分支能做（分支摘要由二狗写、撤回时恢复文件）；Remote Control 能做
+    // 撤回、切分支能做（撤回时恢复文件）；Remote Control 能做
     expect(CLAUDE_CODE_CAPABILITIES).toMatchObject({
       interject: true,
       compact: true,
@@ -72,7 +72,6 @@ describe("Claude Code 插件（假 SDK）", () => {
       slash_passthrough: true,
       rollback: true,
       branch_switch: true,
-      branch_summary: false,
       rewind_files: true,
       take_over: true,
       remote_control: true,

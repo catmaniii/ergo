@@ -35,7 +35,7 @@
 // - 追加的系统提示后面补一句二狗的工具在这里叫什么（负责人的系统提示是按 pi 写的，留的④）。
 // 撤回和分支，navigation.ts：query 一律开文件检查点（enableFileCheckpointing）；每条输入记下推进了哪个 Claude 会话、二狗给它定的
 // uuid、那个会话里上一条（records.ts 的 lineage）；navigate_session 按 navigation.ts 分叉出新会话、按检查点恢复文件、切到废弃分支的会话，
-// 换会话时关掉手头的 query（下一条输入按新的会话 id 起）；守护进程写好的分支摘要在新会话的下一条输入的 UserPromptSubmit 钩子交给模型。
+// 换会话时关掉手头的 query（下一条输入按新的会话 id 起）；守护进程拼好的撤回说明在新会话的下一条输入的 UserPromptSubmit 钩子交给模型。
 // 范围审视由二狗另起：装配了范围审视的会话交给 SDK 一个 PreCompact 钩子，压缩之前报 compacting（手动 / 自动），守护进程按自己记下的
 // 事件另起一次审视要压缩掉的那段；钩子不等它、不拦压缩。
 // @i18n-ignore-file log：子进程的日志（守护进程记进日志）
@@ -275,7 +275,7 @@ export class ClaudeSessionRunner {
     this.phase = { kind: "turn", inputId, interjections: [], consumed: new Set([uuid]), aborting: false, slashCompact: /^\/compact\b/.test(text.trim()) };
     this.turnSeq += 1;
     this.translator.beginTurn();
-    // 记下这条输入推进了哪个会话（撤回到它之前要），撤回后还没交给模型的分支摘要跟着它交
+    // 记下这条输入推进了哪个会话（撤回到它之前要），撤回后还没交给模型的撤回说明跟着它交
     const note = this.noteInput(inputId, uuid, true);
     // 跟在这条输入后面的上下文、上下文块经它的 UserPromptSubmit 钩子交给模型，不放进用户消息
     this.context.beginPrompt(note === undefined ? context : context ? `${note}\n\n${context}` : note);
@@ -327,7 +327,7 @@ export class ClaudeSessionRunner {
 
   /**
    * 记下一条交给 Claude 的输入：推进了哪个会话、二狗定的 uuid；轮次开头的（prompt）另记那个会话里的上一条（这个 query 里见过的）、
-   * 是不是这个会话的第一条输入，取走这个会话还没交给模型的分支摘要（交回它）
+   * 是不是这个会话的第一条输入，取走这个会话还没交给模型的撤回说明（交回它）
    */
   private noteInput(inputId: string, uuid: string, prompt: boolean): string | undefined {
     const lineage = this.lineage();

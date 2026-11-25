@@ -46,8 +46,6 @@ const say = (text: string): FauxStep => ({ kind: "reply", text });
 const call = (name: string, args: Record<string, unknown>): FauxStep => ({ kind: "reply", toolCalls: [{ name, arguments: args as never }] });
 const propose = (draft: WorkflowPlanDraft) => call("propose_plan", draft as unknown as Record<string, unknown>);
 const report = (stepId: string, status: string) => call("report_step", { stepId, status });
-/** 撤回时写分支摘要的那次：要求是 BRANCH_SUMMARY_INSTRUCTIONS 的原话 */
-const summaryStep = (text: string): FauxStep => ({ kind: "branch_on_context", contains: ["用中文写 3~5 行"], matched: say(text), otherwise: say("摘要写错了") });
 
 const messagesOf = (frontend: TestFrontend, channel = M1) => frontend.events({ channel, type: EVENT_TYPES.message }).map((f) => f.payload as MessageEventPayload);
 const cardsOf = (frontend: TestFrontend): Card[] => [...new Map(frontend.events({ channel: CARDS, type: EVENT_TYPES.card }).map((f) => [(f.payload as CardEventPayload).card.id, (f.payload as CardEventPayload).card])).values()];
@@ -129,8 +127,7 @@ describe("流程撤回之后等你", { timeout: LONG_TEST_MS }, () => {
               say("资料和周报写好了，s3 等一下再读"),
               // 收尾提醒（s3 没做）
               say("好的，晚点读"),
-              // 撤回到 s3 开始前：写分支摘要
-              summaryStep("摘要：写了资料和周报，s3 开始了还没读；没有对外效果。"),
+              // 撤回到 s3 开始前：不调模型（477 起不写分支摘要）
               // 你说"接着做"：从 s3 接着做（被催的话这一步会被催促的那一轮用掉，后面对不上）
               report("s3", "in_progress"),
               call(TOOL.read, { path: "b.md" }),
@@ -197,7 +194,6 @@ describe("流程撤回之后等你", { timeout: LONG_TEST_MS }, () => {
   it("定时触发的流程运行中撤回：这次运行记已撤回、不算失败，连续失败次数不变、不触发连续失败自动暂停", async () => {
     const clock = new ManualClock(at(10, 8, 8, 0));
     const ls = call(TOOL.ls, { path: "." });
-    const RUN_SUMMARY = "摘要：第二次运行看过工作目录，正说着被撤回了。";
     // 第二次运行看过目录之后说一段很长的话（慢慢吐），说到一半你撤回到这一步开始前
     const LONG = "这一段话很长，二狗正在慢慢说。".repeat(150);
     const draft: WorkflowPlanDraft = { goal: "看看工作目录", steps: [{ id: "s1", title: "看看工作目录", tool: TOOL.ls, args: { path: "." } }], rules: [] };
@@ -213,8 +209,8 @@ describe("流程撤回之后等你", { timeout: LONG_TEST_MS }, () => {
           : spawn === 2
             ? [say("今天先不看了")]
             : spawn === 3
-              ? [report("s1", "in_progress"), ls, say(LONG), summaryStep(RUN_SUMMARY)]
-              : [summaryStep(RUN_SUMMARY)],
+              ? [report("s1", "in_progress"), ls, say(LONG)]
+              : [],
     });
     const frontend = await connect(td.url);
     ok(await frontend.startTask("每天看看工作目录", "k-flow", [], "workflow", { kind: "schedule", schedule: { kind: "daily", time: "09:00" } }));

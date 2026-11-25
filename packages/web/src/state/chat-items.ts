@@ -46,6 +46,8 @@
 //   locateChatItem 按组原来的 id、组里任何一步（调用、思考）的 id 都找得到它。
 import {
   type BranchFilesRewind,
+  type BranchSummaryEffect,
+  type BranchSummaryPart,
   type Card,
   type MessageEnvelope,
   type MessagePart,
@@ -57,13 +59,15 @@ import {
   type ConversationId,
   currentWording,
   idLabel,
+  letterSummaryOf,
   type WorkflowPlanCardPayload,
   t,
   tTable,
 } from "./protocol.ts";
 import { awaitingApproval, type OpStyle, opReasonOf, opStyleOf, partMarksOf, relayLabel, type TimelineMark, marksOf, timelineItemKey, timelineItemTime, toolOutcome } from "./timeline.ts";
 import { type AgentLetter, agentLetterOf } from "./agent-letters.ts";
-import { callKeyLine, type CallSentence, callSentence, toolLabel } from "./call-sentence.ts";
+import { callKeyLine, type CallSentence, callSentence, effectSentence, toolLabel } from "./call-sentence.ts";
+import { branchFilesLine } from "./runtimes.ts";
 import { readableId } from "./readable-ids.ts";
 import { toolVoiceCalls } from "./agent-voice.ts";
 import { workflowPlanStateLabel } from "./workflow-view.ts";
@@ -350,11 +354,10 @@ export type ChatItem = ChatItemBase &
         /** 运行时写给 agent 的来信（任务做完、负责人来信、计划检查）在会话里折成一行；给用户看的说明没有 */
         readonly letter: AgentLetter | undefined;
         /**
-         * 分支摘要（会话回退之后新分支开头那一条，branch_summary part）：对话层显示 🧭 加摘要，
-         * 缩放层标题"分支摘要"；它本身也是回退点（撤回到这条分支开始前）。text 就是摘要。files：运行时把它改过的文件恢复到撤回点没有
-         * （Claude Code 的文件检查点；撤回不动文件的运行时没有）
+         * 分支摘要（会话回退之后新分支开头那一条，branch_summary part，见 ChatBranch）：它本身也是回退点（撤回到这条分支开始前）。
+         * text 是详情的全文（做过的事逐条、接着做的那条通知；旧数据是模型写的摘要）
          */
-        readonly branch?: { readonly id: string; readonly summary: string; readonly files?: BranchFilesRewind };
+        readonly branch?: ChatBranch;
         /** 第一版任务书交给负责人的那条（消息上的 taskBrief）：对话层照常显示 */
         readonly taskBrief?: true;
         /** 运行时交给 agent 的（消息事件上的 agentInput：通知、任务书……）：agent 的一轮从它开始；只给人看的说明没有 */
@@ -588,6 +591,68 @@ function piecesOf(state: UiState, it: TimelineItem, voiceCalls: ReadonlyMap<stri
   return out;
 }
 
+/**
+ * 分支摘要（会话回退之后新分支开头那一条）在条目上的样子。477 起撤回不再让模型写摘要，这一条只记着：
+ * 撤回前被放弃的那段已经做了的事（effects）、长程任务交给负责人接着做的那条通知（notice：一句话总结和全文，那条通知本身不再显示）、
+ * 运行时把改过的文件恢复到撤回点没有（files：Claude Code 的文件检查点）。summary 是 477 之前模型写的摘要（旧数据照旧显示）。
+ * bare：什么都没记（没有做过的事、没有接着做的、文件没恢复也没出错、也不是旧的摘要）——对话里这一行不显示、打不开详情，
+ * 缩小后只在分叉处留 ⑂（不带字），它的回退点挪到新分支的第一条上（zoom-decor.ts 的 zoomRollbacks）
+ */
+export interface ChatBranch {
+  readonly id: string;
+  readonly summary: string;
+  readonly effects: readonly BranchSummaryEffect[];
+  readonly notice: { readonly summary: string; readonly text: string } | undefined;
+  readonly files?: BranchFilesRewind;
+  readonly bare: boolean;
+}
+
+/** 分支摘要那一条：手里有那条接着做的通知就取它的一句话总结和全文，没有（还没翻到）写一句泛泛的 */
+function chatBranch(state: UiState, conversation: ConversationId, part: BranchSummaryPart): ChatBranch {
+  const effects = part.effects ?? [];
+  let notice: ChatBranch["notice"];
+  if (part.notice !== undefined) {
+    const entry = state.conversations[conversation]?.messages.find((m) => "message" in m && m.message.id === part.notice);
+    const found = entry && "message" in entry ? entry.message : undefined;
+    const text = found ? currentWording(textOf(found.parts)).trim() : "";
+    // 一句话总结同来信那一行（交代阶段的写"接着做第 N 阶段：…"，别的取第一句）
+    const summary = found ? (agentLetterOf(found, true)?.summary ?? currentWording(letterSummaryOf(found))) : "";
+    notice = { summary: summary || t("state.chatItems.branchNoticeMissing"), text };
+  }
+  const files = part.files;
+  const filesSaid = files !== undefined && (files.restored.length > 0 || files.error !== undefined);
+  const bare = part.summary.trim() === "" && effects.length === 0 && notice === undefined && !filesSaid;
+  return { id: part.branchId, summary: part.summary, effects, notice, ...(files === undefined ? {} : { files }), bare };
+}
+
+/**
+ * 分支摘要那一行写什么（477 起的；旧数据写模型摘要的第一句，见 chat-look.ts）：撤回前做过的事（一件写这件事，几件写几件、逐件接着），
+ * 没做事的写接着做的那条通知的一句话总结，再没有写恢复了哪些文件；什么都没记的是空的
+ */
+export function branchLine(branch: ChatBranch): string {
+  const what = branch.effects.map(effectSentence);
+  if (what.length === 1) return t("state.chatItems.branchDone", { what: what[0]! });
+  if (what.length > 1) return t("state.chatItems.branchDoneMany", { n: what.length, what: what.join(t("state.chatItems.branchDoneSep")) });
+  if (branch.notice) return branch.notice.summary;
+  if (branch.files && (branch.files.restored.length > 0 || branch.files.error !== undefined)) return branchFilesLine(branch.files);
+  return "";
+}
+
+/** 分支摘要详情的全文：旧数据是模型写的摘要；之后的是做过的事逐条（本机 / 对外）、接着做的那条通知的全文（恢复了哪些文件另写在下面） */
+function branchText(branch: ChatBranch): string {
+  if (branch.summary.trim()) return branch.summary;
+  const lines: string[] = [];
+  if (branch.effects.length > 0) {
+    lines.push(t("state.chatItems.branchDoneHead"));
+    for (const e of branch.effects) lines.push(t("state.chatItems.branchDoneItem", { scope: e.scope === "external" ? t("state.chatItems.branchExternal") : t("state.chatItems.branchLocal"), what: effectSentence(e) }));
+  }
+  if (branch.notice) {
+    if (lines.length > 0) lines.push("");
+    lines.push(t("state.chatItems.branchNoticeHead"), branch.notice.text || branch.notice.summary);
+  }
+  return lines.join("\n");
+}
+
 /** 一次调用：出的状况、结果的说法、算不算进 N（顺利执行的内部工具、发出了气泡的发语音不算）、说人话的那一句 */
 function toolCall(
   state: UiState,
@@ -615,19 +680,20 @@ function mainItem(
 ): Draft {
   const { streaming, ...rest } = base;
   const text = textOf(parts);
-  // 分支摘要：标题"分支摘要"
-  const branch = parts.find((p) => p.type === "branch_summary");
-  if (message.speaker === "system" && branch) {
+  // 分支摘要：做过的事、接着做的、恢复的文件（旧数据是模型写的摘要）；什么都没记的打不开详情（对话里也不显示）
+  const branchPart = parts.find((p) => p.type === "branch_summary");
+  if (message.speaker === "system" && branchPart) {
+    const branch = chatBranch(state, message.conversation, branchPart);
     return {
       kind: "system",
       ...rest,
       content: "context",
-      keyLine: t("state.chatItems.branchSummary", { text: firstLine(branch.summary) }),
-      detail: "text",
-      text: branch.summary,
+      keyLine: branch.summary.trim() ? t("state.chatItems.branchSummary", { text: firstLine(branch.summary) }) : branchLine(branch),
+      ...(branch.bare ? {} : { detail: "text" as const }),
+      text: branchText(branch),
       parts,
       letter: undefined,
-      branch: { id: branch.branchId, summary: branch.summary, ...(branch.files === undefined ? {} : { files: branch.files }) },
+      branch,
     };
   }
   if (message.speaker === "system") {

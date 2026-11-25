@@ -339,11 +339,18 @@ export type RunDividerPart = Static<typeof RunDividerPart>;
 export const ConversationClearedPart = Type.Object({ type: Type.Literal("conversation_cleared") });
 export type ConversationClearedPart = Static<typeof ConversationClearedPart>;
 
-/**
- * 分支摘要（会话回退）：用户在缩小视图里点 ↶ 回到某条之前，会话树上长出一条新分支，开头这一条写着给被放弃的
- * 那段写的摘要（做到了哪一步、对外产生了哪些效果、风险点）。对话层显示 🧭 加摘要，缩放层标题"分支摘要"；它本身也是回退点
- * （撤回到这条分支开始前）。branchId 是这条新分支（session-branches.ts）。系统消息，不进 agent 的输入队列（摘要已经在模型的上下文里）
- */
+/** 撤回前被放弃的那段已经做了的一件事（撤回确认框里"做了的事"那一件的一部分：哪次调用、什么工具、参数摘要、效果摘要、本机还是对外） */
+export const BranchSummaryEffect = Type.Object({
+  callId: Type.String(),
+  tool: Type.String(),
+  /** 参数摘要：界面照工具调用那一行说成人话 */
+  argsSummary: Type.String(),
+  /** 效果摘要（效果日志里的） */
+  summary: Type.String(),
+  scope: Type.Union([Type.Literal("local"), Type.Literal("external")]),
+});
+export type BranchSummaryEffect = Static<typeof BranchSummaryEffect>;
+
 /**
  * 撤回时运行时把它改过的文件恢复了没有（能力清单 rewind_files：Claude Code 的文件检查点，只追它自己的 Write、Edit 改的文件）：
  * 恢复了哪些文件（运行时报的路径，没有要恢复的是空的）；撤回点是一次工具调用前后（阶段、步骤开始前）时不恢复（skipped：检查点只按整条输入记）；
@@ -356,15 +363,25 @@ export const BranchFilesRewind = Type.Object({
 });
 export type BranchFilesRewind = Static<typeof BranchFilesRewind>;
 
+/**
+ * 分支摘要（会话回退）：用户在缩小视图里点 ↶ 回到某条之前，会话树上长出一条新分支，开头这一条记着这次撤回。
+ * 被放弃的那段在外面真做过事的（effects），对话层 🧭 那一行列出撤回前已经做了的事；长程任务交给负责人接着做的（notice）、
+ * 运行时恢复了的文件（files）也挂在它上面；什么都没有的对话里不显示（缩小后只留分叉标记）。它本身也是回退点
+ * （撤回到这条分支开始前）。branchId 是这条新分支（session-branches.ts）。系统消息，不进 agent 的输入队列
+ * （做过的事守护进程拼成固定写法的一段话，撤回时已经放进了新分支的上下文）。
+ * summary：477 之前撤回时模型给被放弃的那段写的摘要（旧数据照旧显示）；之后不再写，是空的
+ */
 export const BranchSummaryPart = Type.Object({
   type: Type.Literal("branch_summary"),
   branchId: Type.String(),
   summary: Type.String(),
+  /** 被放弃的那段已经做了、撤回收不回来的事（477 起；那段什么都没做的没有） */
+  effects: Type.Optional(Type.Array(BranchSummaryEffect)),
   /** 运行时把文件恢复到撤回点没有（见 BranchFilesRewind）；撤回不动文件的运行时没有 */
   files: Type.Optional(BranchFilesRewind),
   /**
    * 撤回之后交给 agent 接着做的那句（长程任务回退之后运行时替负责人重新开始一个阶段的交代，撤回后让负责人
-   * 接着做的提醒）：这条分支摘要已经说清楚了，界面上不重复显示那条通知。没有接着做的没有
+   * 接着做的提醒）的消息 id：这条分支摘要上显示它，界面上不重复显示那条通知。没有接着做的没有
    */
   notice: Type.Optional(Type.String()),
 });

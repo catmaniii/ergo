@@ -3745,7 +3745,8 @@ describe.skipIf(!CHROME)("打开页面不崩（构建产物在真的 Chrome 里�
       await page.evaluate(`window.location.hash = "#/secretary"`);
       await check("秘书页 340", ["thinking", "tool", "letter", "recall", "card", "note", "branch"]);
       await page.evaluate(`window.location.hash = "#/projects/p-ledger/chat"`);
-      await check("负责人会话页 340", ["thinking", "tool", "letter", "recall", "card", "record", "note", "branch"]);
+      // 记账本负责人那次撤回只是聊了几句：新分支开头什么都不显示（没有回退那一行）
+      await check("负责人会话页 340", ["thinking", "tool", "letter", "recall", "card", "record", "note"]);
       await page.setViewportSize({ width: 1280, height: 800 });
       await page.evaluate(`window.location.hash = "#/secretary"`);
       await check("秘书页 1280", ["thinking", "tool", "letter", "recall", "card", "note", "branch"]);

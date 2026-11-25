@@ -22,7 +22,7 @@ import {
 } from "../../src/state/index.ts";
 
 const caps = (yes: readonly string[]): RuntimeCapabilities => Object.fromEntries(RUNTIME_OPERATIONS.map((op) => [op, yes.includes(op)])) as RuntimeCapabilities;
-const PI: AgentRuntimeView = { id: "pi", title: "pi", available: true, capabilities: caps(["rollback", "branch_switch", "branch_summary", "compact"]), settings: [] };
+const PI: AgentRuntimeView = { id: "pi", title: "pi", available: true, capabilities: caps(["rollback", "branch_switch", "compact"]), settings: [] };
 const CLAUDE: AgentRuntimeView = {
   id: "claude-code",
   title: "Claude Code",
@@ -52,23 +52,23 @@ describe("负责人的运行时（网页状态层）", () => {
     expect(projectRuntime(project("p4", { runtime: "claude-code", fromTaskId: "t2" }), state.tasks)).toBe("claude-code");
   });
 
-  it("撤回的确认框按运行时多说的：分支摘要不是它自己写的、撤回时恢复文件（阶段、步骤开始前不恢复）；pi 什么都不多说", () => {
+  it("撤回的确认框按运行时多说的：不是 pi 的另起一个会话接着、撤回时恢复文件（阶段、步骤开始前不恢复）；pi 什么都不多说", () => {
     const withRollback: AgentRuntimeView = { ...CLAUDE, capabilities: caps(["rollback", "branch_switch", "rewind_files", "compact"]) };
     expect(rollbackRuntimeNotes([PI, withRollback], "pi", false)).toEqual({ lines: [], restoresFiles: false, runtimeTitle: "pi" });
     // 恢复不了文件的（Codex：rewind_files 是 false）：写明改过的文件留着
     const codex: AgentRuntimeView = { ...CLAUDE, id: "codex", title: "Codex", capabilities: caps(["rollback", "branch_switch"]) };
     expect(rollbackRuntimeNotes([PI, codex], "codex", false)).toEqual({
-      lines: ["Codex 从这条之前另起一个会话接着，分支摘要由二狗按自己记下的写。", "Codex 不恢复文件：它改过的文件留着，撤回只回对话。"],
+      lines: ["Codex 从这条之前另起一个会话接着。", "Codex 不恢复文件：它改过的文件留着，撤回只回对话。"],
       restoresFiles: false,
       runtimeTitle: "Codex",
     });
     expect(rollbackRuntimeNotes([PI, withRollback], "claude-code", false)).toEqual({
-      lines: ["Claude Code 从这条之前另起一个会话接着，分支摘要由二狗按自己记下的写。", "Claude Code 用 Write、Edit 改过的文件会恢复到这条之前；Bash 改的文件追不到。"],
+      lines: ["Claude Code 从这条之前另起一个会话接着。", "Claude Code 用 Write、Edit 改过的文件会恢复到这条之前；Bash 改的文件追不到。"],
       restoresFiles: true,
       runtimeTitle: "Claude Code",
     });
     expect(rollbackRuntimeNotes([PI, withRollback], "claude-code", true)).toMatchObject({
-      lines: ["Claude Code 从这条之前另起一个会话接着，分支摘要由二狗按自己记下的写。", "撤回到阶段、步骤开始前不恢复文件：Claude Code 的文件检查点只按整条输入记。"],
+      lines: ["Claude Code 从这条之前另起一个会话接着。", "撤回到阶段、步骤开始前不恢复文件：Claude Code 的文件检查点只按整条输入记。"],
       restoresFiles: false,
     });
   });

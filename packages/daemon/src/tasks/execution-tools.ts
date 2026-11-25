@@ -269,13 +269,13 @@ export const noticeText = inChinese({
   /**
    * 用户撤回了会话之后（撤回到阶段开始前之后让负责人接着做的那句）：任务回到那时的进度，
    * 运行时替你重新开始了一个阶段。stage：撤回到的就是这个阶段开始前；external：被放弃的那段里已经对外做了的（撤不回、仍然有效）；
-   * switched：是切换到了另一条分支（不写摘要、不作废）
+   * switched：是切换到了另一条分支（不作废）
    */
   rolledBack: (how: { stage?: StageRef; external: readonly { toolTitle?: string; tool: string; argsSummary: string }[]; switched?: boolean }) =>
     [
       how.switched
         ? "用户切换到了会话的另一条分支：任务回到这条分支上的进度。"
-        : `用户撤回到${how.stage ? `${stageName(how.stage)}开始前` : "之前的一处"}：之后那一段作废了（被放弃的那段写了分支摘要，在上面）${
+        : `用户撤回到${how.stage ? `${stageName(how.stage)}开始前` : "之前的一处"}：之后那一段作废了${
             how.external.length > 0
               ? `；对外已经做了的 ${how.external.length} 件撤不回、仍然有效（${how.external.map((e) => oneLine(`${e.toolTitle ?? e.tool}（${e.argsSummary}）`, 120)).join("；")}），重做时不要再做一遍，内容不对就跟用户说怎么补救`
               : ""

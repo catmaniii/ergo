@@ -2,7 +2,7 @@
 // - 上下文块（contributions.contextBlocks）：每条输入之前一次最新的；contribution 命令按 id 换文字（没有这个 id 的当成新的一块）；
 // - 跟在这条输入后面的上下文（user_input.context）：这条输入带上；
 // - 钩子订阅 system_prompt_suffix 和范围审视的近期范围记录：当成"一直在"的一段，新起的进程、压缩之后、文字变了的时候带一次；
-// - 二狗要告诉模型的话（分支摘要、交接摘要）：下一条输入带上。
+// - 二狗要告诉模型的话（撤回说明、交接摘要）：下一条输入带上。
 // 压缩指令（compaction_instructions，只有秘书用、秘书是 pi）不接：thread/compact/start 不收指令。
 // 系统提示：二狗的只追加（developerInstructions），不替换 Codex 自己的说明；用户在 config.toml 写的 developer_instructions 排在前面（会话那边读 config/read 拼上）。
 // @i18n-ignore-file model：给 Codex 看的话

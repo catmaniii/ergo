@@ -3,7 +3,9 @@
 // - 分支摘要是一条系统说明：对话层 🧭 摘要，要点层写"分支摘要：…"；
 // - 回退点（条左边的 ↶）：这段会话里每条用户消息"撤回到这条请求之前"、每条分支摘要"撤回到这条分支开始前"；清空之前的、
 //   排队一起交出的一批里第一条之后的、网页上下的指令、系统说明都没有；只在能回退的会话（秘书）里有；
-// - 分叉点（条右边的 ⑂）：挂在当前路径上分叉处之后的第一条（新分支开头的分支摘要），几条分支挂在同一处时都在。
+// - 分叉点（条右边的 ⑂）：挂在当前路径上分叉处之后的第一条（新分支开头的分支摘要），几条分支挂在同一处时都在；
+// - 477 起撤回不写摘要：那段什么都没做的分支摘要对话里不显示（⑂ 照旧挂在它上面，回退点挪到新分支第一条不是用户消息的那一条上），
+//   做过事的写撤回前已经做了的事。
 import { describe, expect, test } from "vitest";
 import {
   chatItems,
@@ -17,6 +19,7 @@ import {
   type UiInput,
   type UiState,
   zoomDecor,
+  zoomRects,
 } from "../../src/state/index.ts";
 import { frame, textMessage } from "./events.ts";
 
@@ -85,6 +88,42 @@ describe("会话树（前端）", () => {
     const state = replay(rolledBack);
     expect(leftOf(state)).toEqual(["你：第一句：查天气 ← 撤回到这条请求之前", "分支摘要：摘要一 ← 撤回到这条分支开始前", "你：重新来 ← 撤回到这条请求之前"]);
     expect(forksOf(state)).toEqual(["分支摘要：摘要一 → b0"]);
+  });
+
+  test("477 起：那段什么都没做的分支摘要对话里不显示、打不开详情、缩小后不算一块；⑂ 照旧挂在它上面（不带字的分叉标记）；它的回退点不挂——第一条用户消息回到的是同一处", () => {
+    const bare = summary(8, "m-s1", "b1", "");
+    const state = replay([...base, branchEvent(7, ONE, "b0", "b1"), bare, user(9, "m-7", "重新来"), agent(10, "m-8", "好")]);
+    const items = chatItems(state, S);
+    const branch = items.find((it) => it.kind === "system")!;
+    expect(branch).toMatchObject({ kind: "system", branch: { id: "b1", summary: "", bare: true }, detail: undefined });
+    expect(forksOf(state)).toEqual([" → b0"]);
+    expect(leftOf(state)).toEqual(["你：第一句：查天气 ← 撤回到这条请求之前", "你：重新来 ← 撤回到这条请求之前"]);
+    expect(zoomRects(items).map((r) => r.id)).not.toContain(branch.id);
+    // 刚撤回、新分支上还什么都没有：⑂ 一样找得到废弃分支
+    const fresh = replay([...base, branchEvent(7, ONE, "b0", "b1"), bare]);
+    expect(forksOf(fresh)).toEqual([" → b0"]);
+  });
+
+  test("477 起：不显示的分支摘要后面第一条不是用户消息（带过来的排队通知）：它的回退点挂到那一条上，回得到这条分支开始前", () => {
+    const carried = frame(S, 9, "message", { message: textMessage("m-n", "system", "子 agent 做完了"), agentInput: true });
+    const state = replay([...base, branchEvent(7, ONE, "b0", "b1"), summary(8, "m-s1", "b1", ""), carried, agent(10, "m-8", "收到"), user(11, "m-9", "接着")]);
+    expect(leftOf(state)).toEqual(["你：第一句：查天气 ← 撤回到这条请求之前", "系统：子 agent 做完了 ← 撤回到这条分支开始前", "你：接着 ← 撤回到这条请求之前"]);
+  });
+
+  test("477 起：做过事的分支摘要照常显示，写撤回前已经做了的事；回退点、⑂ 都在它上面", () => {
+    const done = frame(S, 8, "message", {
+      message: {
+        id: "m-s1",
+        conversation: S,
+        speaker: "system",
+        time: "2026-10-18T10:00:00+08:00",
+        parts: [{ type: "branch_summary", branchId: "b1", summary: "", effects: [{ callId: "c-1", tool: "book_restaurant", argsSummary: "name=蜀九香", summary: "订好了", scope: "external" }] }],
+      } satisfies MessageEnvelope,
+    });
+    const state = replay([...base, branchEvent(7, ONE, "b0", "b1"), done, user(9, "m-7", "重新来")]);
+    expect(texts(state)[2]).toMatch(/^撤回前已经做了的事：/);
+    expect(leftOf(state)[1]).toMatch(/^撤回前已经做了的事：.* ← 撤回到这条分支开始前$/);
+    expect(forksOf(state)).toEqual([expect.stringMatching(/^撤回前已经做了的事：.* → b0$/)]);
   });
 
   test("撤回到分支开始前又长出一条：两条废弃分支挂在同一处", () => {

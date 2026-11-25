@@ -7,7 +7,7 @@
 //     paginated 的会话，还会改写原来的历史，切不回去，不用）。只回对话：Codex 不恢复文件（rewind_files 是 false，撤回确认框写明）；只能回到一条输入之前，回不到一次工具调用前后；
 //   · model_handoff：换了模型的，旧模型在临时分叉里写交接摘要，新模型新开会话；
 //   · scope_review：和 Claude Code 一样由二狗按自己记下的事件另起（recordedScopeReview），子进程在压缩开始时报 compacting；
-//   · branch_summary：Codex 不写，由二狗写好交来；purge_rewrite：不改写 Codex 的会话文件；remote_control：这期不做；
+//   · purge_rewrite：不改写 Codex 的会话文件；remote_control：这期不做；
 //   · slash_passthrough：false：斜杠命令是 Codex 终端界面的，app-server 没有转交的接口，/目录名 由二狗展开成 skill；
 //   · live_toolkit：false：实测（0.166，临时 CODEX_HOME）会话连着的 MCP 服务发 tools/list_changed、再 config/mcpServer/reload，会话里的工具清单都不换；
 //   · yield：false：没有"做完手头这一步、下一次模型调用之前停下"的口子。工具包变了，这一轮做完之后按新的装配重新拉起。
@@ -32,7 +32,6 @@ export const CODEX_CAPABILITIES: RuntimeCapabilities = {
   compact: true,
   rollback: true,
   branch_switch: true,
-  branch_summary: false,
   rewind_files: false,
   model_handoff: true,
   thinking_levels: true,

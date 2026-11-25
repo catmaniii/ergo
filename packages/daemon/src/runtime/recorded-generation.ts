@@ -20,11 +20,9 @@ export function runRecordedGeneration(request: RecordedGenerationRequest, option
   return runOneShotChild<RecordedGenerationResult>(RECORDED_GENERATION_ENTRY, request, labelOf(request), RECORDED_GENERATION_TIMEOUT_MS, options);
 }
 
-/** 出错说明里写的是哪件事（"写分支摘要超时（300 秒），结束了子进程"、"做范围审视……"） */
+/** 出错说明里写的是哪件事（"做范围审视超时（300 秒），结束了子进程"） */
 function labelOf(request: RecordedGenerationRequest): string {
   switch (request.task.kind) {
-    case "branch_summary":
-      return t("runtime.recorded.branchSummary");
     case "scope_review":
       return t("runtime.recorded.scopeReview");
   }

@@ -46,7 +46,8 @@ export function stageChatShown(state: UiState, item: ChatItem): boolean {
       return card.type !== "progress" && card.status === "pending";
     }
     case "system":
-      return isTurnFailedNote(item.text) || item.taskBrief === true || item.text.startsWith(TASK_BRIEF_PREFIX);
+      // 什么都没记的分支摘要（对话里不显示）不收进框里：一个空框；它只是分叉处的 ⑂ 挂的地方
+      return item.branch?.bare === true || isTurnFailedNote(item.text) || item.taskBrief === true || item.text.startsWith(TASK_BRIEF_PREFIX);
     case "record":
       // 自行调整计划的记录；重做记录收进框里；
       // 重做之后复验没过要先告诉你，照常显示、不收进框里

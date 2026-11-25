@@ -51,7 +51,8 @@
  * 会话回退（数据由状态层的 zoomRollbacks、zoomForks 给，能回退的会话才有）——
  * - 回退点：条左边的 ↶（.zd-left > .zd-rollback），缩小后才看得见；一条直线指到它撤回的那条分界线（layoutAnnotations
  *   里回退点那一段：挨太近时只向左让位，线随之变长；有书脊时线停在书脊外沿）；点了弹出确认（rollback.tsx 的 RollbackDialog）；
- * - 分叉点：条右边的 ⑂ 小方块（.zd-fork > .zd-ab-dot，分支收着的样子），同一处几条分支横着排；
+ * - 分叉点：条右边的 ⑂ 小方块（.zd-fork > .zd-ab-dot，分支收着的样子），同一处几条分支横着排；新分支开头那条分支摘要什么都没记的，
+ *   三档都不画（.zi-bare：不占高度），⑂ 照旧挂在它上面，就是一个不带字的分叉标记；
  * - 书脊名避让撤回箭头（placeLabels）。
  *
  * 废弃分支（AbandonedStub、SwapOverlay、measureCol 在 ui/zoom/branches.tsx，数据在状态层 abandoned-branch.ts）——
@@ -445,9 +446,11 @@ const ZItem = memo(function ZItem({
     nature: chatItemNature(item),
     group: blocks.length > 0 ? { id: item.id, role: "row" } : undefined,
   };
+  // 什么都没记的分支摘要：三档都不画，只留分叉处的 ⑂（.zi-bare 不占高度）
+  const unshown = item.kind === "system" && item.branch?.bare === true;
   return (
     <>
-      <ZItemView view={view} fresh={fresh} above={above} side={sideOf(item.id, blocks.length === 0)} extra={`${grpClass(grp, item.id)}${boxed ? " zi-boxrow" : ""}`} bare={bare}>
+      <ZItemView view={view} fresh={fresh} above={above} side={sideOf(item.id, blocks.length === 0)} extra={`${grpClass(grp, item.id)}${boxed ? " zi-boxrow" : ""}${unshown ? " zi-bare" : ""}`} bare={bare}>
         {strip ? <VerdictStripView strip={strip} onDetail={onOpenBlock && (() => onOpenBlock(item.id))} /> : renderItem(item)}
       </ZItemView>
       {blocks.map((b, i) => (

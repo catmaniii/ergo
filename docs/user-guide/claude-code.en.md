@@ -231,13 +231,15 @@ When the session is zoomed out, the ↶ to the left of a row still works. Claude
 
 Files it changed with Write or Edit are restored to how they were before that message. Changes made through Bash can't be traced. You can't roll back past the backstory imported at takeover. To see how to do it, see [Talking to the secretary](chat.en.md).
 
+If the abandoned part already did things outside, ergo lists them for the new session and notes which files were restored, so it won't do them again; if it was only talk, nothing is added.
+
 ## Good to know
 
 - Every tool call's arguments and results are recorded in ergo, including calls inside subagents.
 - Its built-in to-do list, spawning subagents, using skills and other things inside the session work as usual. Tools it doesn't recognize (such as an MCP server you configured yourself) are judged as **Unknown write**.
 - It can call all of ergo's tools (submitting plans, reporting progress, sending attachments, web search, MCP servers in the toolkit), and each call still goes through the guard.
 - It uses your subscription quota. `ANTHROPIC_API_KEY` is removed from the environment it gets, so it won't quietly switch to pay-as-you-go billing.
-- Scope review and the branch summary when rolling back still use ergo's own model.
+- Scope review still uses ergo's own model.
 - ergo doesn't touch your `~/.claude` or the project's `.claude/`.
 - Newly authorized [folders](browser.en.md#authorized-folders): the next call is judged against the new list. But in the **Don't ask (deny anything not allowed)** permission mode, they can only be read after the next process start; and in this mode, reading elsewhere through Bash never works.
 
@@ -274,7 +276,7 @@ The scope of taking over and handing back, all in one place. For how to do each 
 - **Spawning subagents**: when it asks for a subagent to run in the cloud or in a separate worktree, the guard doesn't judge that separately; it's treated like any other subagent.
 - **When it wants to ask you something itself**: once the guard has allowed the call, ergo just allows it and doesn't ask you again.
 - **The Don't ask permission mode**: a newly authorized folder can only be read after the next process start, and reading elsewhere through Bash never works.
-- **Still on ergo's own model**: scope review and the branch summary when rolling back.
+- **Still on ergo's own model**: scope review.
 - **Who can use it**: only task and project owners. The secretary, subagents and reviewers are still pi.
 
 ## Related

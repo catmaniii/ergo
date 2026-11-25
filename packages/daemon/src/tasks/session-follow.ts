@@ -142,9 +142,9 @@ export interface SessionFollowResult {
   voidedInputs: ReadonlySet<string>;
   /** 作废了的卡（记进 session_branch 的 expiredCards） */
   expiredCards: readonly string[];
-  /** 交给负责人接着做的那句（分支摘要说清楚了，界面上不重复显示） */
+  /** 交给负责人接着做的那句（消息 id：记在分支摘要上，界面在那一行显示，不重复显示那条通知） */
   notice?: string;
-  /** 分支摘要那条消息的归属：这个任务、跟着走完之后它在做的阶段（时间线、阶段框据此把摘要放进重新开始的那个阶段）；任务状态不跟着走的没有 */
+  /** 分支摘要那条消息的归属：这个任务、跟着走完之后它在做的阶段（时间线、阶段框据此把它放进重新开始的那个阶段）；任务状态不跟着走的没有 */
   scope?: { taskId: string; stageId?: string };
   afterCommit(): void;
 }

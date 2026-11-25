@@ -9,10 +9,11 @@
 //   撤回到一次工具调用前后（阶段、步骤开始前）不恢复：检查点只按整条输入记。恢复出错只报原因，对话照样撤回；
 // - 切到废弃分支：接着那条分支离开时的 Claude 会话 id（不分叉、不动文件）；
 // - "撤回到这条分支开始前"：照这条分支的会话当初分叉的地方（记在 lineage 里）再分叉一次，文件一路恢复到这条分支的会话的第一条输入；
-// - 分支摘要 Claude 自己不写（能力清单 branch_summary 是 false），守护进程按自己记下的事件写好交来（summary.written），记在新会话名下，
-//   它的下一条输入的 UserPromptSubmit 钩子交给模型（切走了没交的留着，切回来再交）。
+// - 被放弃的那段在外面真做过事时，守护进程交来拼好的一段话（summary.written：那段不算数、已经做了哪些事、别重复做；477 起撤回不再写
+//   分支摘要），记在新会话名下，它的下一条输入的 UserPromptSubmit 钩子交给模型（切走了没交的留着，切回来再交）；文件恢复到了撤回点的，
+//   后面补一句恢复了哪些（那段话里列的对这些文件的改动已经不在了，别让 agent 当成"已经做了"）。什么都没做的不记。
 // 这些都要二狗自己记着（会话记录里的 lineage，records.ts）：每条输入推进了哪个 Claude 会话、二狗给它定的 uuid；每个会话从哪分叉来的、
-// 它自己的第一条输入；还没交给模型的分支摘要。以前交的输入没有记录，撤回不到它之前。
+// 它自己的第一条输入；还没交给模型的撤回说明。以前交的输入没有记录，撤回不到它之前。
 // @i18n-ignore-file log
 import { randomUUID } from "node:crypto";
 import { t, type BranchFilesRewind } from "@ergo/protocol";
@@ -51,7 +52,7 @@ export interface ClaudeLineage {
   inputs: Record<string, { session: string; uuid: string; anchor?: string }>;
   /** 每个 Claude 会话：撤回时分叉出来的记着从哪分叉（origin），它自己的第一条输入的 uuid（first） */
   sessions: Record<string, { origin?: ClaudeForkPoint; first?: string }>;
-  /** 还没交给模型的分支摘要（Claude 会话 id → 进上下文的那段） */
+  /** 还没交给模型的撤回说明（Claude 会话 id → 进上下文的那段话） */
   notes: Record<string, string>;
 }
 
@@ -90,15 +91,14 @@ export async function navigateClaude(host: NavigationHost, command: NavigateComm
       host.log(`切到废弃分支：接着 Claude 会话 ${to}（离开 ${from}）`);
       return { type: "session_navigated", requestId, ok: true, from, at: to };
     }
-    // 分支摘要 Claude 自己不写（能力清单 branch_summary 是 false）：守护进程按理只交写好的
-    if (command.summary && "instructions" in command.summary) throw new NavigationError(t("claudeCode.navigate.ownSummary"));
     if (!host.ops) throw new NavigationError(t("claudeCode.navigate.noOps"));
     const { at: point, rewind } = await forkPoint(host, command.target);
     // 先分叉（不动原来的会话；没分叉成什么都没变），再恢复文件（要原来的会话的检查点），最后换过去
     const to = point === "empty" ? randomUUID() : await host.ops.fork(point.session, point.anchor);
     const files = await rewindFiles(host, rewind);
     host.lineage.sessions[to] = { origin: point };
-    if (command.summary && "written" in command.summary && command.summary.written.trim()) host.lineage.notes[to] = command.summary.written;
+    const note = rollbackNote(command.summary?.written, files);
+    if (note) host.lineage.notes[to] = note;
     host.switchTo(to, point !== "empty");
     host.log(`撤回：从 Claude 会话 ${from} ${point === "empty" ? "新开空会话" : `的 ${point.session} 截到 ${point.anchor} 分叉出`} ${to}；文件：${JSON.stringify(files)}`);
     return { type: "session_navigated", requestId, ok: true, from, at: to, files };
@@ -106,6 +106,18 @@ export async function navigateClaude(host: NavigationHost, command: NavigateComm
     const error = err instanceof NavigationError ? err.message : t("runtime.navigate.failed", { message: err instanceof Error ? err.message : String(err) });
     return { type: "session_navigated", requestId, ok: false, error };
   }
+}
+
+/**
+ * 记给新会话下一条输入的那段话：守护进程拼好的（被放弃的那段做过的事），文件恢复到了撤回点的后面补一句恢复了哪些
+ * （那段话里列的改这些文件的事已经不算数了）。没有要交的（那段什么都没做）是 undefined
+ */
+function rollbackNote(written: string | undefined, files: BranchFilesRewind): string | undefined {
+  const text = written?.trim();
+  if (!text) return undefined;
+  if (files.restored.length === 0) return text;
+  // @i18n-ignore-next model：交给模型的话
+  return `${text}\n其中这些文件撤回时已经恢复到撤回点之前，上面列的对它们的改动已经不在了：${files.restored.join("、")}`;
 }
 
 /** 撤回点和文件要恢复到哪 */

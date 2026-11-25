@@ -213,8 +213,9 @@ export function ChatItemView({ item, actions }: { item: ChatItem; actions: ChatI
       );
     case "system": {
       if (look.form !== "line") return null;
-      // 分支摘要（会话回退之后新分支开头那一条）："回退"加摘要的第一句；恢复了哪些文件在详情里
-      if (item.branch) return <LineItem look={look} onOpen={openLine} />;
+      // 分支摘要（会话回退之后新分支开头那一条）："回退"加撤回前已经做了的事（旧数据是摘要的第一句）；恢复了哪些文件在详情里。
+      // 什么都没记的不显示（缩小后只在分叉处留 ⑂）
+      if (item.branch) return item.branch.bare ? null : <LineItem look={look} onOpen={openLine} />;
       // 系统说明："说明"加第一行，点整行看全文；运行时放的附件（任务做完时交付的 md）照旧一排卡片，点"预览"去报告页
       const firstText = item.parts.findIndex((p) => p.type === "text");
       return (

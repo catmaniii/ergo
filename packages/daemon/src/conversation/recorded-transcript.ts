@@ -1,11 +1,11 @@
-// 按二狗自己记下的事件整理一段会话：给"另起一次生成"用（runtime/recorded-generation.ts：Claude Code 撤回时给被放弃的那段写分支摘要；
-// 还有 Claude Code 的范围审视——审视哪段由 unreviewedRanges 定，整理时另记下里面交给 agent 的输入，recordedSegment）。运行时自己的会话记录（Claude Code 的是内部格式）不读——二狗这一侧全程有记录（每条消息、
-// 每次工具调用都记），够写摘要、做审视。
+// 按二狗自己记下的事件整理一段会话：给"另起一次生成"用（runtime/recorded-generation.ts：Claude Code 的范围审视——审视哪段由
+// unreviewedRanges 定，整理时另记下里面交给 agent 的输入，recordedSegment）。运行时自己的会话记录（Claude Code 的是内部格式）不读——
+// 二狗这一侧全程有记录（每条消息、每次工具调用都记），够做审视。
 // 怎么整理（会话频道上给定的序号段里的消息，按先后）：
 // - 用户说的（文字、语音识别出的字）、运行时交给 agent 的通知（系统消息里的文字）→ user；
 // - agent 的回复：文字、思考、这条回复里的工具调用 → assistant，每次调用后面跟一条 tool_result（结果按完整内容记的，取不到用结果摘要；
 //   参数按完整内容记的原样参数，长字符串截短）；Claude Code 的文件路径参数（file_path）另抄一份成 path，pi 写摘要时据此列出读过、改过的文件；
-// - 之前的分支摘要 → branch_summary；分隔线、卡片、清空这些不算会话内容，不带。
+// - 分支摘要（撤回说明）、分隔线、卡片、清空这些不算会话内容，不带。
 // 交给 agent 的输入（recordedSegment 的 inputIds）：整理进来的用户消息（不交给 agent 的、接管时导进来的前情不算）和运行时给 agent 的通知
 // （agentInput）的消息 id——范围审视的工作记录里有它们的原话，范围记录记着，彻底删除其中一条时连带改写（同 pi 子进程报的 inputIds）。
 import {
@@ -93,11 +93,6 @@ function agentInputOf(payload: MessageEventPayload): boolean {
   return payload.agentInput === true;
 }
 
-/** 会话频道上这几段序号里的会话内容，按先后（见文件开头） */
-export function recordedTranscript(store: EventStore, conversation: string, ranges: readonly SeqRange[]): RecordedTurn[] {
-  return recordedSegment(store, conversation, ranges).turns;
-}
-
 /** 会话频道上这几段序号里的会话内容，连同交给 agent 的输入（范围审视的结果记着它们） */
 export function recordedSegment(store: EventStore, conversation: string, ranges: readonly SeqRange[]): RecordedSegment {
   const turns: RecordedTurn[] = [];
@@ -112,11 +107,7 @@ export function recordedSegment(store: EventStore, conversation: string, ranges:
         turns.push(...replyTurns(store, message));
         continue;
       }
-      const branch = message.parts.find((p) => p.type === "branch_summary");
-      if (branch) {
-        turns.push({ role: "branch_summary", text: branch.summary });
-        continue;
-      }
+      if (message.parts.some((p) => p.type === "branch_summary")) continue;
       const text = messageText(store, message);
       if (!text) continue;
       turns.push({ role: "user", text });

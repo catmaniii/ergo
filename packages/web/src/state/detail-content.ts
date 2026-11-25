@@ -73,8 +73,8 @@ export interface TextDetail {
   /** 文字以外的部分：图片、文件、引用的卡片 */
   readonly attachments: readonly MessagePart[];
   /**
-   * 分支摘要：运行时把它改过的文件恢复到撤回点没有（"恢复了 a.ts、b.ts"，Claude Code 的文件检查点）——对话里那一行只写摘要的第一句，
-   * 这一句在详情里写。别的、撤回不动文件的运行时没有
+   * 分支摘要：运行时把它改过的文件恢复到撤回点没有（"恢复了 a.ts、b.ts"，Claude Code 的文件检查点）——全文是做过的事、接着做的那条通知
+   * （旧数据是摘要）时这一句写在全文下面；只有这一句的就是全文。别的、撤回不动文件的运行时没有
    */
   readonly branchFiles?: string;
   /** 语音：谁说的（用户的是语音转写，agent 的是语音回复）、时长；用户的还有识别状态 */
@@ -317,8 +317,13 @@ export function detailContent(state: UiState, items: readonly ChatItem[], ref: D
       return textOf("reply", item.text, item.parts);
     case "system": {
       const detail = textOf("system", item.text, item.parts);
-      // 分支摘要：种类写"分支摘要"，恢复了哪些文件写在全文下面
-      if (item.branch) return { ...detail, label: t("state.detailContent.branchSummary"), ...(item.branch.files ? { branchFiles: branchFilesLine(item.branch.files) } : {}) };
+      // 分支摘要：种类写"回退"（旧数据是模型写的摘要，写"分支摘要"），恢复了哪些文件写在全文下面（只有这一句的就是全文）
+      if (item.branch) {
+        const label = item.branch.summary.trim() ? t("state.detailContent.branchSummary") : t("state.detailContent.branchRollback");
+        const files = item.branch.files ? branchFilesLine(item.branch.files) : undefined;
+        if (files !== undefined && !item.text) return { ...textOf("system", files, item.parts), label };
+        return { ...detail, label, ...(files === undefined ? {} : { branchFiles: files }) };
+      }
       // 写给 agent 的来信：种类写"任务做完""负责人来信"……，不是"系统说明"
       return item.letter ? asLetter(detail, item.letter) : detail;
     }

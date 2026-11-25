@@ -31,7 +31,10 @@ export interface ConversationBranch {
   readonly cutoff?: number;
   /** 这条分支从哪个序号开始（长出它的那条 session_branch 事件的序号；最初那条是 0） */
   readonly start: number;
-  /** 回退时写的分支摘要：被放弃的那段做到了哪一步、对外产生了哪些效果、风险点（这条分支开头 🧭 那条消息） */
+  /**
+   * 回退长出它时开头那条分支摘要（🧭 那条消息，也是"撤回到这条分支开始前"的回退点）。text 是 477 之前模型给被放弃的那段写的摘要
+   * （旧数据）；之后不再写，是空的
+   */
   readonly summary?: { readonly messageId: string; readonly text: string };
   /** 会话文件里这条分支从哪一条长出来（子进程报回的）：撤回到"这条分支开始前"就回到这里 */
   readonly entry?: string;
@@ -230,12 +233,6 @@ followLocale(() => {
   ROLLBACK_VOIDED_CARD = t("protocol.sessionBranches.voidedCard");
 });
 
-/**
- * 回退前写分支摘要的要求：接在 pi 写分支摘要的提示后面
- */
-export const BRANCH_SUMMARY_INSTRUCTIONS =
-  "用中文写 3~5 行：这条被放弃的分支做到了哪一步、已经对外产生了哪些效果（发出的消息、创建的会议等）、有哪些风险点。不要用 Markdown 标题。"; // @i18n-ignore model
-
 /** session_branch 事件（会话频道，落盘）：回退、切换分支之后这个会话的会话树 */
 export interface SessionBranchEventPayload {
   change: "rollback" | "switch";
@@ -292,7 +289,7 @@ export interface RollbackPreview {
 }
 
 // ───────────────────────── 废弃分支：预览、详情、切换 ─────────────────────────
-// 废弃分支的预览（⑂ 展开）、切换的双向动画、分支详情（遗留效果、申请撤回），切换分支（停稳、只挪末端、不写摘要）。
+// 废弃分支的预览（⑂ 展开）、切换的双向动画、分支详情（遗留效果、申请撤回），切换分支（停稳、只挪末端）。
 
 /** 从 a 的序号段里去掉落在 b 里的部分（两组都从早到晚、不交叠） */
 export function subtractRanges(a: readonly SeqRange[], b: readonly SeqRange[]): SeqRange[] {
@@ -366,7 +363,7 @@ export interface BranchEffect extends RollbackEffect {
 /**
  * 一条分支的样子（GET /api/conversations/<会话>/branch?branch=&against=）：它自己的那一段（branchOwnRanges）里的消息、
  * 时间线记录、语音对象（和往上翻的一页同一个形状，前端照样并进来）；那一段已经在真实世界里做了的事；分支摘要——这条分支被回退离开时
- * 写的那份（按离开时的叶子取：做到了哪一步、对外产生了哪些效果、风险点；只被切换离开过的没有）
+ * 模型写的那份（477 之前的旧数据：按离开时的叶子取；只被切换离开过的、477 起撤回离开的没有——做过的事已经在 effects 里逐条列着）
  */
 export interface BranchView extends Omit<HistoryPage, "hasMore"> {
   branchId: string;

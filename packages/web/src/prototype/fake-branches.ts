@@ -1,19 +1,21 @@
-// 原型里的会话回退：秘书主线最后演过一次回退，缩小后看得到 ↶（回退点）、⑂（废弃分支）、🧭 分支摘要；
+// 原型里的会话回退：秘书主线最后演过一次回退（被放弃的那段订了餐厅：新分支开头 🧭 那一行列出撤回前已经做了的事），记账本的负责人
+// 也演过一次（被放弃的那段只是聊了几句、什么都没做：新分支开头干干净净，缩小后只在分叉处留 ⑂），缩小后看得到 ↶（回退点）、⑂（废弃分支）；
 // 点 ↶ 弹出的确认框列出这一段做了的事（按假会话里的工具调用编，见 fakeRollbackPreview），确认了照守护进程的算法长出新分支
-// （session_branch 加一条分支摘要；原型不停 agent、不写真的摘要）。
+// （session_branch 加一条分支摘要，列着这一段做了的事；原型不停 agent）。
 // ⑂ 展开的预览、分支详情要的一条分支的样子（fakeBranchView：它自己那一段的消息、遗留效果、分支摘要），切换分支（fakeSwitchBranch：
 // 照守护进程只挪末端、记一条 session_branch），申请撤回（fakeEffectUndo：记一条 effect_undo_requested）。
 // 长程任务负责人的会话也能撤回——阶段开始的回退点照守护进程截的那一处（stage_start 记号写明负责人是怎么知道的），撤回之后
 // 任务的阶段照"那个阶段及之后回到未开始"推一遍（原型不翻看板上的历史：这个阶段重新开始、之后开始过的回到未开始），看板上推一条
-// rolled_back，再交给负责人一句接着做的通知（分支摘要上记着它，界面上不重复显示）和这一阶段新的开始记号。
+// rolled_back，再交给负责人一句接着做的通知（分支摘要上记着它、那一行显示它，那条通知不重复显示）和这一阶段新的开始记号。
 // 流程的步骤开始也能撤回（同一条记号带 stepId，截在含那次 report_step 的那条消息）——那一步及之后（记号在它后面的）回到没做，
 // 看板上推一条 rolled_back；固定计划不交给负责人接着做的话、不记新的开始记号（等你说话）。
 // 一分钟没说话的提醒在假连接里（fake-connection.ts 的 armRollbackWait）；定时、事件触发的流程任务状态不跟着走，
 // 正在跑的那次运行记"已撤回"（不算失败），看板上推一条 run_finished。
-// 用 Claude Code 的负责人（fake-runtimes.ts 的 FAKE_CLAUDE_MAINTAINERS）撤回时照守护进程：分支摘要是二狗写的（原型照做了的事编一句），
-// 摘要上记着按文件检查点恢复了哪些文件（被放弃那段里 write、edit 的路径；撤回到阶段、步骤开始前的不恢复）。
+// 用 Claude Code 的负责人（fake-runtimes.ts 的 FAKE_CLAUDE_MAINTAINERS）撤回时照守护进程：分支摘要上另记着按文件检查点恢复了哪些文件
+// （被放弃那段里 write、edit 的路径；撤回到阶段、步骤开始前的不恢复）。
 import {
   type BranchEffect,
+  type BranchSummaryEffect,
   branchForks,
   branchOwnRanges,
   type BranchView,
@@ -57,7 +59,6 @@ import {
   type StageStartEventPayload,
   type Task,
   type TaskEventPayload,
-  startRollbackLabel,
   toolNatureOf,
 } from "../state/index.ts";
 import { at, MAINTAINERS } from "./fake-conversations.ts";
@@ -106,12 +107,6 @@ const ABANDONED: MessageEnvelope[] = [
   ),
 ];
 
-const SUMMARY_TEXT = [
-  "用户让订周六晚上的川菜馆，已经订了「蜀九香」周六 19:00 的 4 人位（对外生效，确认短信已发到用户手机）。",
-  "用户撤回了这一段，订位没有取消；用户要是不去了，提醒他打电话取消或者在短信里退订。",
-  "风险点：周六到店不取消可能被记爽约。",
-].join("\n");
-
 /** 新分支：改主意，整理行程发给小王、删旧草稿（本机能撤的一件、删了没备份的一件、对外的一件） */
 const AFTER: MessageEnvelope[] = [
   message("msg-rb-redo", "user", at("10-07", "22:10"), text("算了周六在家吃。把西安行程整理成一页发给小王，旧的行程草稿删掉")),
@@ -126,7 +121,7 @@ const AFTER: MessageEnvelope[] = [
   ),
 ];
 
-// ---------- 记账本的负责人也演过一次回退（对话里过程条目收成一行的那段的后半：分支摘要、接着做的一组调用和一张审批卡） ----------
+// ---------- 记账本的负责人也演过一次回退（被放弃的那段只是聊了几句：新分支开头什么都不显示；接着做的一组调用和一张审批卡） ----------
 
 const LEDGER = MAINTAINERS.ledger;
 const ledgerMessage = (id: string, speaker: MessageEnvelope["speaker"], time: string, ...parts: MessagePart[]): MessageEnvelope => ({ id, conversation: LEDGER, speaker, time, parts });
@@ -150,17 +145,11 @@ function call(callId: string, name: string, argsSummary: string, o: { outcome: "
   return { ...part, nature: toolNatureOf(part) };
 }
 
-/** 被放弃的那一段：顺手把 10 月的分类按商户重排了 */
+/** 被放弃的那一段：问了一句要不要按商户重排 10 月的分类，负责人只是说了说会改什么，还没动 */
 const LEDGER_ABANDONED: MessageEnvelope[] = [
   ledgerMessage("msg-rbl-ask", "user", at("10-07", "07:50"), text("顺手把 10 月的分类按商户重排一遍")),
-  ledgerMessage("msg-rbl-do", "agent", at("10-07", "07:51"), tool("call-rbl-1", "write", "rules/categories.yaml", "按商户重排了 23 条规则", [DELETE]), text("10 月的分类按商户重排好了，规则文件改了 23 条。")),
+  ledgerMessage("msg-rbl-do", "agent", at("10-07", "07:51"), text("按商户重排的话，rules/categories.yaml 里有 23 条规则要改。要现在改吗？")),
 ];
-
-const LEDGER_SUMMARY = [
-  "用户让顺手把 10 月的分类按商户重排，已经改了 rules/categories.yaml 里的 23 条规则（本机，备份里找得回来）。",
-  "用户撤回了这一段：分类规则先别动，接着导信用卡账单。",
-  "风险点：规则文件停在重排后的样子，下次汇总前要核一遍。",
-].join("\n");
 
 /**
  * 新分支：接着导信用卡账单——用登记好的 MCP 搜邮件、取附件（读邮箱按你的设置做完告诉你，缩小后两块合成一条"…等 2 次"），
@@ -196,11 +185,11 @@ const LEDGER_DEVIATION: TimelineRecordEventPayload = {
 export function appendRollbackDemo(log: FakeBranchLog): void {
   for (const m of ABANDONED) log.append(S, EVENT_TYPES.message, { message: m } satisfies MessageEventPayload);
   const cut = log.frames(S).find((f) => f.type === EVENT_TYPES.message && (f.payload as MessageEventPayload).message.id === "msg-rb-ask")!.seq;
-  commitRollback(log, S, SINGLE_BRANCH, { messageId: "msg-rb-ask" }, cut, "b1", SUMMARY_TEXT, at("10-07", "22:09"));
+  commitRollback(log, S, SINGLE_BRANCH, { messageId: "msg-rb-ask" }, cut, "b1", at("10-07", "22:09"));
   for (const m of AFTER) log.append(S, EVENT_TYPES.message, { message: m } satisfies MessageEventPayload);
   for (const m of LEDGER_ABANDONED) log.append(LEDGER, EVENT_TYPES.message, { message: m } satisfies MessageEventPayload);
   const ledgerCut = log.frames(LEDGER).find((f) => f.type === EVENT_TYPES.message && (f.payload as MessageEventPayload).message.id === "msg-rbl-ask")!.seq;
-  commitRollback(log, LEDGER, fakeBranchTree(log, LEDGER), { messageId: "msg-rbl-ask" }, ledgerCut, "b1", LEDGER_SUMMARY, at("10-07", "07:53"));
+  commitRollback(log, LEDGER, fakeBranchTree(log, LEDGER), { messageId: "msg-rbl-ask" }, ledgerCut, "b1", at("10-07", "07:53"));
   for (const m of LEDGER_AFTER) {
     if (m.id === "msg-rbl-approval") log.append(LEDGER, EVENT_TYPES.timelineRecord, LEDGER_DEVIATION);
     log.append(LEDGER, EVENT_TYPES.message, { message: m } satisfies MessageEventPayload);
@@ -294,12 +283,16 @@ function undoRequests(log: FakeBranchLog, conversation: ConversationId): Map<str
   return out;
 }
 
-/** 这条分支最后一次被回退离开时写的分支摘要；之后它又是当前分支时多了消息的不算（同守护进程的 abandonSummary） */
+/**
+ * 这条分支最后一次被回退离开时模型写的分支摘要（477 之前的旧数据；原型撤回不再写，是空的，没有）；之后它又是当前分支时多了消息的不算
+ * （同守护进程的 abandonSummary）
+ */
 function abandonSummary(log: FakeBranchLog, conversation: ConversationId, tree: ConversationBranches, branchId: string): string | undefined {
   const last = log.frames(conversation).findLast((f) => f.type === EVENT_TYPES.sessionBranch && (f.payload as SessionBranchEventPayload).change === "rollback" && (f.payload as SessionBranchEventPayload).from === branchId);
   if (!last) return undefined;
   const payload = last.payload as SessionBranchEventPayload;
   const written = findBranch(payload.branches, payload.to)?.summary?.text;
+  if (!written) return undefined;
   const later = tree.epochs.flatMap((epoch, i) => (epoch.branch === branchId && epoch.from > last.seq ? [{ from: epoch.from, to: tree.epochs[i + 1]?.from ?? Number.POSITIVE_INFINITY }] : []));
   return log.frames(conversation).some((f) => f.type === EVENT_TYPES.message && inRanges(later, f.seq)) ? undefined : written;
 }
@@ -328,7 +321,7 @@ export function fakeBranchView(log: FakeBranchLog, conversation: ConversationId,
   return { conversation, branchId, against: other, messages, records, effects, ...(summary === undefined ? {} : { summary }) };
 }
 
-/** 切换分支（原型）：只挪末端、不写摘要，原来的当前分支记下末端；记一条 session_branch（change: switch）。切不过去时抛出原因 */
+/** 切换分支（原型）：只挪末端，原来的当前分支记下末端；记一条 session_branch（change: switch）。切不过去时抛出原因 */
 export function fakeSwitchBranch(log: FakeBranchLog, conversation: ConversationId, branchId: string): { result: SwitchBranchResult; frames: EventFrame[] } {
   const tree = fakeBranchTree(log, conversation);
   const target = findBranch(tree, branchId);
@@ -371,15 +364,9 @@ export function fakeRollback(log: FakeBranchLog, conversation: ConversationId, b
   const cut = cutOf(log, conversation, tree, before);
   const branchId = nextBranchId(tree);
   const mark = "stageStart" in before ? stageMarkOf(log, conversation, before.stageStart)?.mark : undefined;
-  const target = "messageId" in before ? "这条请求之前" : "branchId" in before ? `分支 ${before.branchId} 开始前` : startRollbackLabel(mark ?? { title: "" }).replace(/^撤回到/, "");
-  // 用 Claude Code 的负责人——摘要由二狗写、文件按检查点恢复
+  // 用 Claude Code 的负责人——文件按检查点恢复
   const claude = FAKE_CLAUDE_MAINTAINERS.some((id) => maintainerChannel(id) === conversation);
   const effects = effectsIn(log, conversation, rangesFrom(pathRanges(tree), cut));
-  const summary = claude
-    ? effects.length > 0
-      ? `被放弃的这段做了 ${effects.length} 件事：${effects.map((e) => `${e.tool} ${e.argsSummary}`).join("、")}，都在本机、还没推送。（原型：Claude Code 自己不写分支摘要，这段由二狗按自己记下的事写）`
-      : "被放弃的这段还没做什么事。（原型：Claude Code 自己不写分支摘要，这段由二狗按自己记下的事写）"
-    : `（原型）撤回到${target}：守护进程会在这里写被放弃那一段的摘要——做到哪一步、对外产生了哪些效果、有哪些风险点。`;
   const files: BranchFilesRewind | undefined = claude
     ? mark
       ? { restored: [], skipped: "call_point" }
@@ -387,11 +374,11 @@ export function fakeRollback(log: FakeBranchLog, conversation: ConversationId, b
     : undefined;
   // 流程的步骤开始：步骤跟着退，不交代、不记新的开始记号
   if (mark?.stepId !== undefined) {
-    const committed = commitRollback(log, conversation, tree, before, cut, branchId, summary, nowIso(), undefined, files);
+    const committed = commitRollback(log, conversation, tree, before, cut, branchId, nowIso(), undefined, files);
     const markSeq = stageMarkOf(log, conversation, mark.id)!.seq;
     return { ...committed, frames: [...committed.frames, ...followStep(log, conversation, mark, markSeq, nowIso(), tree.current)] };
   }
-  return commitRollback(log, conversation, tree, before, cut, branchId, summary, nowIso(), mark, files);
+  return commitRollback(log, conversation, tree, before, cut, branchId, nowIso(), mark, files);
 }
 
 /**
@@ -459,11 +446,26 @@ function followStage(log: FakeBranchLog, conversation: ConversationId, mark: Sta
     conversation,
     speaker: "system",
     time,
-    parts: [{ type: "text", text: `用户撤回到第 ${mark.code ?? mark.stageId} 阶段「${mark.title}」开始前：之后那一段作废了（被放弃的那段写了分支摘要，在上面）。从这一阶段重新开始、重做。` }],
+    parts: [{ type: "text", text: `用户撤回到第 ${mark.code ?? mark.stageId} 阶段「${mark.title}」开始前：之后那一段作废了。从这一阶段重新开始、重做。` }],
   };
   frames.push(log.append(conversation, EVENT_TYPES.message, { message: notice, agentInput: true, taskId: mark.taskId, stageId: mark.stageId } satisfies MessageEventPayload));
   frames.push(log.append(conversation, EVENT_TYPES.stageStart, { ...mark, id: `${mark.id}-again-${markSeq}`, via: { notice: notice.id }, time } satisfies StageStartEventPayload));
   return frames;
+}
+
+/**
+ * 新分支开头列的做过的事（同守护进程的 doneEffects）：这一段做了的，前面加上这一段里分支摘要上列过的（更早撤回时列的），同一次调用只列一次
+ */
+function doneEffects(log: FakeBranchLog, conversation: ConversationId, abandoned: readonly SeqRange[]): BranchSummaryEffect[] {
+  const earlier = log
+    .frames(conversation)
+    .filter((f) => f.type === EVENT_TYPES.message && inRanges(abandoned, f.seq))
+    .flatMap((f) => (f.payload as MessageEventPayload).message.parts.flatMap((p) => (p.type === "branch_summary" ? (p.effects ?? []) : [])));
+  const out = new Map<string, BranchSummaryEffect>();
+  for (const e of [...earlier, ...effectsIn(log, conversation, abandoned)]) {
+    if (!out.has(e.callId)) out.set(e.callId, { callId: e.callId, tool: e.tool, argsSummary: e.argsSummary, summary: e.summary, scope: e.scope });
+  }
+  return [...out.values()];
 }
 
 function commitRollback(
@@ -473,17 +475,17 @@ function commitRollback(
   before: RollbackTarget,
   cut: number,
   branchId: string,
-  summary: string,
   time: string,
   stage?: StageStartEventPayload,
   files?: BranchFilesRewind,
 ): { result: RollbackSessionResult; frames: EventFrame[] } {
   const fork = "branchId" in before ? rollbackFork(tree, before) : rollbackFork(tree, { seq: cut });
+  const done = doneEffects(log, conversation, rangesFrom(pathRanges(tree), cut));
   const start = (log.frames(conversation).at(-1)?.seq ?? 0) + 1;
   const summaryId = `msg-rb-summary-${branchId}`;
-  const next = grownTree(tree, { id: branchId, ...fork!, summary: { messageId: summaryId, text: summary }, entry: `fake-entry-${branchId}`, time }, start, `fake-tip-${tree.current}`);
+  const next = grownTree(tree, { id: branchId, ...fork!, summary: { messageId: summaryId, text: "" }, entry: `fake-entry-${branchId}`, time }, start, `fake-tip-${tree.current}`);
   const payload: SessionBranchEventPayload = { change: "rollback", branches: next, from: tree.current, to: branchId, before, by: "user", time };
-  // 撤回到阶段开始前：交给负责人接着做的那句记在分支摘要上（界面上不重复显示）
+  // 撤回到阶段开始前：交给负责人接着做的那句记在分支摘要上（那一行显示它，那条通知不重复显示）
   const noticeId = stage ? `msg-rb-notice-${conversation}-${branchId}` : undefined;
   const frames = [
     log.append(conversation, EVENT_TYPES.sessionBranch, payload),
@@ -493,7 +495,16 @@ function commitRollback(
         conversation,
         speaker: "system",
         time,
-        parts: [{ type: "branch_summary", branchId, summary, ...(noticeId === undefined ? {} : { notice: noticeId }), ...(files === undefined ? {} : { files }) }],
+        parts: [
+          {
+            type: "branch_summary",
+            branchId,
+            summary: "",
+            ...(done.length > 0 ? { effects: done } : {}),
+            ...(noticeId === undefined ? {} : { notice: noticeId }),
+            ...(files === undefined ? {} : { files }),
+          },
+        ],
       },
       // 摘要归到重新开始的那个阶段（守护进程照跟着走完之后在做的阶段写）
       ...(stage ? { taskId: stage.taskId, stageId: stage.stageId } : {}),

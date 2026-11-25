@@ -1,9 +1,11 @@
 // 主切面：秘书主会话的会话回退（回退和分支）。真的守护进程，秘书接 faux provider；测试扮演前端：
-// - 回到某条用户消息之前：秘书停稳、写分支摘要（BRANCH_SUMMARY_INSTRUCTIONS 原样交给模型）、会话树长出新分支；会话频道上一条 session_branch
-//   （整棵树）和新分支开头一条分支摘要；同一个幂等键重发拿到同一个结果；往上翻历史只有当前分支上的；
-//   守护进程重启后分支照旧，秘书下一轮的上下文从回退点接着、带着摘要（会话文件的叶子落了盘）；后连上的前端补发里先给最新的会话树；
+// - 回到某条用户消息之前：秘书停稳、会话树长出新分支，不调模型写摘要（477）；会话频道上一条 session_branch
+//   （整棵树）和新分支开头一条分支摘要（被放弃的那段只是聊天：什么都不记）；同一个幂等键重发拿到同一个结果；往上翻历史只有当前分支上的；
+//   守护进程重启后分支照旧，秘书下一轮的上下文和回退点之前一模一样（会话文件的叶子落了盘，什么都没多）；后连上的前端补发里先给最新的会话树；
 // - 回复中撤回：这一轮停下；排着的消息留着、交给新分支作为下一轮；废弃分支上秘书发起、还没处理的卡作废，写明"用户撤回了会话"；
 // - 回退前的确认：做了几件事、本机还是对外、能不能申请撤回（删除或覆盖、对外的不能），只看的不算；回退之后调撤销接口（默认什么都不做）；
+//   新分支开头那条分支摘要逐条列着确认框里那几件，秘书下一轮的上下文里有固定写法的撤回说明（逐条、标对外 / 本机）；再撤回到这条分支开始前，
+//   那几件照样带到新分支（不然就没人提了）；
 // - 回不到的：秘书的回复、不在当前分支上的、分支摘要之前的那条分支开始前（撤回到这条分支开始前）照样能回。
 import {
   type BranchSummaryPart,
@@ -34,7 +36,6 @@ import { makeTempDir } from "../helpers/temp-dir.ts";
 
 const { secretary: SECRETARY, cards: CARDS } = CHANNELS;
 const LONG_TEST_MS = 90_000;
-const SUMMARY = "摘要：用户让写邮件、订会议室，都做了，没有对外效果。";
 
 const say = (text: string): FauxStep => ({ kind: "reply", text });
 const textOf = (p: MessageEventPayload) => p.message.parts.map((part) => ("text" in part ? part.text : `<${part.type}>`)).join("");
@@ -53,7 +54,7 @@ const latestTree = (frames: EventFrame[]) => (frames.filter((f) => f.type === EV
 const branchSummaryOf = (p: MessageEventPayload) => p.message.parts.find((part): part is BranchSummaryPart => part.type === "branch_summary");
 
 describe("会话回退（秘书主会话）", { timeout: LONG_TEST_MS }, () => {
-  it("回到某条之前：写摘要、长出新分支；往上翻只有当前分支；重启后照旧，秘书下一轮从回退点接着、带着摘要", async () => {
+  it("回到某条之前（那段只是聊天）：不调模型、长出新分支；往上翻只有当前分支；重启后照旧，秘书下一轮的上下文和回退点之前一样", async () => {
     const dataDir = makeTempDir("ergo-rollback-data-");
     const homeDir = makeTempDir("ergo-rollback-home-");
     const first = await startTestDaemon({
@@ -62,13 +63,6 @@ describe("会话回退（秘书主会话）", { timeout: LONG_TEST_MS }, () => {
         say("好的，今天晴"),
         say("邮件写好了"),
         say("会议室订好了"),
-        // 写分支摘要的那次：要求是 BRANCH_SUMMARY_INSTRUCTIONS 的原话，被放弃的是第二、三句
-        {
-          kind: "branch_on_context",
-          contains: ["第二句：给老王写邮件", "第三句：订会议室", "用中文写 3~5 行：这条被放弃的分支做到了哪一步"],
-          matched: say(SUMMARY),
-          otherwise: say("摘要写错了"),
-        },
       ],
     });
     const phone = await TestFrontend.connect(first.url);
@@ -89,11 +83,12 @@ describe("会话回退（秘书主会话）", { timeout: LONG_TEST_MS }, () => {
     const tree = latestTree(phone.events({ channel: SECRETARY }))!;
     const branchFrame = phone.events({ channel: SECRETARY, type: EVENT_TYPES.sessionBranch }).at(-1)!;
     expect(tree).toMatchObject({ current: "b1", epochs: [{ from: 0, branch: "b0" }, { from: branchFrame.seq, branch: "b1" }] });
-    expect(tree.branches[1]).toMatchObject({ id: "b1", parent: "b0", cutoff: second.seq, start: branchFrame.seq, summary: { messageId: result.summaryMessageId, text: SUMMARY } });
+    expect(tree.branches[1]).toMatchObject({ id: "b1", parent: "b0", cutoff: second.seq, start: branchFrame.seq, summary: { messageId: result.summaryMessageId, text: "" } });
     expect(tree.branches[0]!.tip).toEqual(expect.any(String));
     const summaryMessage = messages(phone).find((m) => m.message.id === result.summaryMessageId)!;
     expect(summaryMessage.message.speaker).toBe("system");
-    expect(branchSummaryOf(summaryMessage)).toEqual({ type: "branch_summary", branchId: "b1", summary: SUMMARY });
+    // 那段只是聊天：不写摘要、没有做过的事
+    expect(branchSummaryOf(summaryMessage)).toEqual({ type: "branch_summary", branchId: "b1", summary: "" });
     // 同一个幂等键重发：同一个结果，不多一次
     expect(ok<RollbackSessionResult>(await rollback(phone, { messageId: second.messageId }, "k-rb"))).toEqual(result);
     expect(first.daemon.store.read(SECRETARY, 0, EVENT_TYPES.sessionBranch)).toHaveLength(1);
@@ -107,7 +102,7 @@ describe("会话回退（秘书主会话）", { timeout: LONG_TEST_MS }, () => {
     expect(await rollback(phone, { messageId: second.messageId }, "k-bad-2")).toMatchObject({ ok: false, error: { code: "not_allowed", message: expect.stringContaining("不在当前分支上") } });
     await first.daemon.stop();
 
-    // 重启：分支照旧；后连上的前端补发里有最新的会话树；秘书下一轮的上下文从第一句接着、带着摘要，第二、三句不在
+    // 重启：分支照旧；后连上的前端补发里有最新的会话树；秘书下一轮的上下文从第一句接着，第二、三句不在，也没多撤回说明
     const again = await startTestDaemon({ reuse: { dataDir, homeDir }, secretary: [{ kind: "echo_context" }] });
     const laptop = await TestFrontend.connect(again.url);
     await laptop.subscribe({ [SECRETARY]: 0 });
@@ -120,7 +115,8 @@ describe("会话回退（秘书主会话）", { timeout: LONG_TEST_MS }, () => {
     const seen = textOf(messages(laptop).at(-1)!);
     expect(seen).toContain("第一句：查天气");
     expect(seen).toContain("好的，今天晴");
-    expect(seen).toContain(SUMMARY);
+    expect(seen).not.toContain("【撤回】");
+    expect(seen).not.toContain("summary of a branch");
     expect(seen).toContain("重新来：只查天气");
     expect(seen).not.toContain("第二句");
     expect(seen).not.toContain("第三句");
@@ -128,7 +124,7 @@ describe("会话回退（秘书主会话）", { timeout: LONG_TEST_MS }, () => {
   });
 
   it("撤回到这条分支开始前：回到长出它的那一处（兄弟分支），两条废弃分支都留着", async () => {
-    const td = await startTestDaemon({ secretary: [say("一"), say("二"), say("摘要甲"), say("三"), say("摘要乙")] });
+    const td = await startTestDaemon({ secretary: [say("一"), say("二"), say("三")] });
     const phone = await TestFrontend.connect(td.url);
     await phone.subscribe({ [SECRETARY]: 0 });
     await phone.sendText("第一句");
@@ -150,7 +146,7 @@ describe("会话回退（秘书主会话）", { timeout: LONG_TEST_MS }, () => {
   });
 
   it("只在这段会话里有回退点：清空当前对话之前的消息回不去，之后的照常能回", async () => {
-    const td = await startTestDaemon({ secretary: [say("一"), say("二"), say("摘要")] });
+    const td = await startTestDaemon({ secretary: [say("一"), say("二"), say("三")] });
     const phone = await TestFrontend.connect(td.url);
     await phone.subscribe({ [SECRETARY]: 0 });
     const first = await phone.sendText("清空之前说的");
@@ -168,7 +164,7 @@ describe("会话回退（秘书主会话）", { timeout: LONG_TEST_MS }, () => {
 
   it("废弃分支里的话照样留在素材里：秘书检索时标“在废弃分支里”、排在当前分支的后面", async () => {
     const td = await startTestDaemon({
-      secretary: [say("好"), say("记下了"), say("摘要：说了苹果派"), { kind: "reply", toolCalls: [{ name: "search_materials", arguments: { query: "苹果", why: "用户问说过的苹果派" } }] }, { kind: "echo_context" }],
+      secretary: [say("好"), say("记下了"), { kind: "reply", toolCalls: [{ name: "search_materials", arguments: { query: "苹果", why: "用户问说过的苹果派" } }] }, { kind: "echo_context" }],
     });
     const phone = await TestFrontend.connect(td.url);
     await phone.subscribe({ [SECRETARY]: 0 });
@@ -195,7 +191,6 @@ describe("会话回退（秘书主会话）", { timeout: LONG_TEST_MS }, () => {
         say("好"),
         // 第二句：读用户目录外的文件，先问用户（审批卡），这一轮等着
         { kind: "reply", toolCalls: [{ name: "read", arguments: { path: "~/Documents/bill.txt" } }] },
-        say("摘要：读账单那一步在等你批准"),
         { kind: "branch_on_context", contains: ["第三句：顺便订餐厅"], matched: say("收到第三句"), otherwise: say("没收到") },
       ],
     });
@@ -235,7 +230,7 @@ describe("会话回退（秘书主会话）", { timeout: LONG_TEST_MS }, () => {
     ]);
   });
 
-  it("回退前的确认：做了几件事、本机还是对外、能不能申请撤回，只看的不算；回退之后调撤销接口", async () => {
+  it("回退前的确认：做了几件事、本机还是对外、能不能申请撤回，只看的不算；回退之后调撤销接口；做过的事列在新分支开头、撤回说明进上下文", async () => {
     const calls = [
       { name: "send_note", arguments: { what: "给老王发一句" } },
       { name: "wipe_notes", arguments: { what: "清空草稿" } },
@@ -251,7 +246,7 @@ describe("会话回退（秘书主会话）", { timeout: LONG_TEST_MS }, () => {
         tool("touch_note", "记便条", {}),
         tool("peek_note", "看便条", { nature: "look", readOnlyOrIdempotent: true }),
       ],
-      secretary: [say("好"), { kind: "reply", toolCalls: calls }, say("都办了"), say("摘要：发了便条、清了草稿")],
+      secretary: [say("好"), { kind: "reply", toolCalls: calls }, say("都办了"), { kind: "echo_context" }, { kind: "echo_context" }],
       sessionRollbackHook: {
         onSessionRollback: async (event) => {
           rollbacks.push(event);
@@ -292,8 +287,42 @@ describe("会话回退（秘书主会话）", { timeout: LONG_TEST_MS }, () => {
     expect(rollbacks[0]).toMatchObject({ conversation: SECRETARY, from: "b0", to: result.branchId, before: { messageId: second.messageId } });
     expect(rollbacks[0]!.effects.map((e) => e.tool)).toEqual(["send_note", "wipe_notes", "touch_note"]);
     expect(rollbacks[0]!.abandoned[0]!.from).toBe(second.seq);
+
+    // 新分支开头那条分支摘要：不写摘要，逐条列着确认框里那三件（看一眼的不算）
+    await waitUntil(() => messages(phone).some((m) => m.message.id === result.summaryMessageId));
+    const part = branchSummaryOf(messages(phone).find((m) => m.message.id === result.summaryMessageId)!)!;
+    expect(part.summary).toBe("");
+    expect(part.effects?.map(brief)).toEqual(body.effects.map(brief));
+
+    // 秘书下一轮的上下文：撤回说明（固定写法，逐条写工具的名字、标对外 / 本机，不经过模型），第二句不在
+    await phone.sendText("接着说");
+    await waitTurns(phone, 3);
+    const seen = textOf(messages(phone).at(-1)!);
+    expect(seen).toContain("【撤回】用户撤回了后面那段对话：那段不算数，不用接着做。");
+    expect(seen).toContain("- （对外）发便条");
+    expect(seen).toContain("- （本机）清空便条");
+    expect(seen).toContain("- （本机）记便条");
+    expect(seen).not.toContain("看便条");
+    expect(seen).toContain("这些已经发生了，用户没再要求就别重复做。");
+    expect(seen).not.toContain("第二句：把便条的事都办了");
+
+    // 撤回到这条分支开始前：这条分支自己没做事，但它开头列着的那三件回到更早的地方就不在上下文里了——照样带到新分支、照样告诉秘书
+    const again = ok<RollbackSessionResult>(await rollback(phone, { branchId: result.branchId }, "k-effects-2"));
+    await waitUntil(() => messages(phone).some((m) => m.message.id === again.summaryMessageId));
+    const carried = branchSummaryOf(messages(phone).find((m) => m.message.id === again.summaryMessageId)!)!;
+    expect(carried.effects?.map(brief)).toEqual(body.effects.map(brief));
+    await waitUntil(() => rollbacks.length === 2);
+    expect(rollbacks[1]!.effects).toEqual([]);
+    await phone.sendText("再说说");
+    await waitTurns(phone, 4);
+    const seenAgain = textOf(messages(phone).at(-1)!);
+    expect(seenAgain).toContain("- （对外）发便条");
+    expect(seenAgain).not.toContain("接着说");
   });
 });
+
+/** 做过的一件事比对时看的几样：哪次调用、工具、参数摘要、效果摘要、本机还是对外 */
+const brief = (e: { callId: string; tool: string; argsSummary: string; summary: string; scope: string }) => [e.callId, e.tool, e.argsSummary, e.summary, e.scope];
 
 /** 测试用的宿主工具：参数只有一个 what，执行了回"好了" */
 function tool(name: string, title: string, extra: Partial<Parameters<typeof defineHostTool>[0]>) {

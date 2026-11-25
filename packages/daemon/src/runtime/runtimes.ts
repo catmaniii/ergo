@@ -228,7 +228,6 @@ export const piRuntime: AgentRuntime = {
     compact: true,
     rollback: true,
     branch_switch: true,
-    branch_summary: true,
     // 撤回不动文件（Claude Code 的文件检查点才有）
     rewind_files: false,
     model_handoff: true,
