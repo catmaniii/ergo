@@ -265,15 +265,15 @@ function privacy(initial: boolean, title?: string) {
 
 describe("通知里不显示内容（478）", () => {
   test("换成的两句：标题是这一份的名字，没配置用语言文件里的名字；正文一句固定的", () => {
-    expect(hiddenNoticeWords("记账本")).toEqual({ title: "记账本", body: "有一条新消息，打开看看" });
-    expect(hiddenNoticeWords(undefined)).toEqual({ title: "二狗", body: "有一条新消息，打开看看" });
+    expect(hiddenNoticeWords("记账本")).toEqual({ title: "记账本", body: "有一条新通知，打开看看" });
+    expect(hiddenNoticeWords(undefined)).toEqual({ title: "二狗", body: "有一条新通知，打开看看" });
   });
 
   test("浏览器：开着时弹的标题、正文都是固定的，tag 还是那一条的 id；点了照旧去原来那一项", () => {
     const b = fakeBrowser("granted");
     const p = page({ browser: b.browser, ...privacy(true, "记账本") });
     p.notifier.show(reminder);
-    expect(b.shown).toMatchObject([{ title: "记账本", body: "有一条新消息，打开看看", tag: "n-1" }]);
+    expect(b.shown).toMatchObject([{ title: "记账本", body: "有一条新通知，打开看看", tag: "n-1" }]);
     expect(JSON.stringify(b.shown)).not.toContain("妈妈");
     b.shown[0]!.click();
     expect(p.went).toEqual(["#/inbox/i-1"]);
@@ -282,7 +282,7 @@ describe("通知里不显示内容（478）", () => {
   test("App：交给 App 的标题、正文是固定的，id、地址不变（地址不显示给人看，点了 App 交回来照旧去那一项）", () => {
     const app = fakeApp();
     page({ app, ...privacy(true) }).notifier.show(reminder);
-    expect(app.shown).toEqual([{ id: "n-1", title: "二狗", body: "有一条新消息，打开看看", route: "#/inbox/i-1" }]);
+    expect(app.shown).toEqual([{ id: "n-1", title: "二狗", body: "有一条新通知，打开看看", route: "#/inbox/i-1" }]);
   });
 
   test("同一件事照旧只发一条：开着时同一个 id 再来不再发，别的 id 各一条", () => {
@@ -315,13 +315,13 @@ describe("通知里不显示内容（478）", () => {
     b.notifier.show(reminder);
     b.notifier.show(reminder);
     expect(b.records.map((r) => [r.title, r.body, r.outcome])).toEqual([
-      ["记账本", "有一条新消息，打开看看", "sent"],
-      ["记账本", "有一条新消息，打开看看", "duplicate"],
+      ["记账本", "有一条新通知，打开看看", "sent"],
+      ["记账本", "有一条新通知，打开看看", "duplicate"],
     ]);
     const a = recorded({ app: { show: () => Promise.resolve<NativeNotifyShown>({ outcome: "sent" }) }, ...privacy(true) });
     a.notifier.show(reminder, { force: true });
     await settle();
-    expect(a.records).toMatchObject([{ id: "n-1", title: "二狗", body: "有一条新消息，打开看看", via: "app", outcome: "sent", forced: true }]);
+    expect(a.records).toMatchObject([{ id: "n-1", title: "二狗", body: "有一条新通知，打开看看", via: "app", outcome: "sent", forced: true }]);
     expect(JSON.stringify([...b.records, ...a.records])).not.toContain("妈妈");
   });
 

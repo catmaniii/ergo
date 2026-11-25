@@ -1065,7 +1065,7 @@
   "pages.toolCallStorage.cleaning": "清理中…",
   "pages.toolCallStorage.confirm": "确认清理",
   "pages.notifyPrivacy.title": "通知里不显示内容",
-  "pages.notifyPrivacy.sub": "手机通知栏、锁屏、电脑上弹的通知不写是谁、什么事，只说有一条新消息，点开才看得到",
+  "pages.notifyPrivacy.sub": "手机通知栏、锁屏、电脑上弹的通知不写是谁、什么事，只说有一条新通知，点开才看得到",
   "pages.notifyPrivacy.on": "已打开：通知里不再显示内容",
   "pages.notifyPrivacy.off": "已关掉：通知里照旧显示内容",
   "pages.notifyPrivacy.loadFailed": "读不到这个开关：{reason}",

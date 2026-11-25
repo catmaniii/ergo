@@ -1091,7 +1091,7 @@
   "pages.toolCallStorage.cleaning": "Cleaning up…",
   "pages.toolCallStorage.confirm": "Clean up",
   "pages.notifyPrivacy.title": "Hide content in notifications",
-  "pages.notifyPrivacy.sub": "Notifications on the phone's notification bar and lock screen, and pop-ups on the computer, don't say who or what — just that there's a new message. Open it to see.",
+  "pages.notifyPrivacy.sub": "Notifications on the phone's notification bar and lock screen, and pop-ups on the computer, don't say who or what — just that there's a new notification. Open it to see.",
   "pages.notifyPrivacy.on": "On: notifications no longer show their content",
   "pages.notifyPrivacy.off": "Off: notifications show their content again",
   "pages.notifyPrivacy.loadFailed": "Couldn't read this switch: {reason}",

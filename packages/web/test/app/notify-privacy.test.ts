@@ -26,14 +26,14 @@ describe("通知里不显示内容：页面这一侧", () => {
     const storage = memoryStorage();
     const privacy = notifyPrivacyIn(() => storage);
     privacy.update({ hideContent: true, title: "记账本" });
-    expect(privacy.words()).toEqual({ title: "记账本", body: "有一条新消息，打开看看" });
+    expect(privacy.words()).toEqual({ title: "记账本", body: "有一条新通知，打开看看" });
     expect(storage.items.get(NOTIFY_PRIVACY_KEY)).toBe(JSON.stringify({ title: "记账本" }));
   });
 
   test("下次打开、推送还没到：照记着的，已经是开着的", () => {
     const storage = memoryStorage();
     notifyPrivacyIn(() => storage).update({ hideContent: true });
-    expect(notifyPrivacyIn(() => storage).words()).toEqual({ title: "二狗", body: "有一条新消息，打开看看" });
+    expect(notifyPrivacyIn(() => storage).words()).toEqual({ title: "二狗", body: "有一条新通知，打开看看" });
   });
 
   test("推来关着：照原样发，这台设备上的键去掉", () => {
@@ -50,6 +50,6 @@ describe("通知里不显示内容：页面这一侧", () => {
     const broken = notifyPrivacyIn(() => memoryStorage({}, true));
     expect(broken.words()).toBeUndefined();
     expect(() => broken.update({ hideContent: true })).not.toThrow();
-    expect(broken.words()).toEqual({ title: "二狗", body: "有一条新消息，打开看看" });
+    expect(broken.words()).toEqual({ title: "二狗", body: "有一条新通知，打开看看" });
   });
 });

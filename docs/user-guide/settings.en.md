@@ -478,10 +478,10 @@ Three ways to delete: Forget, Delete completely, Don't infer. See [Memory](memor
 **What notifications look like when it's on:**
 
 - The title is this copy of ergo's name. If you haven't changed anything, that's **ergo**; if you've configured several instances on one computer and given one of them its own page title, it's that title.
-- The body is just **You have a new message. Open to take a look.** It doesn't say who it's from, what kind it is or when it's due.
+- The body is just **You have a new notification. Open to take a look.** It doesn't say who it's from, what kind it is or when it's due.
 - Tapping the notification still opens the item it was about (that reminder, that message), and each thing still sends only one notification.
 
-**With the phone's app lock:** In the phone's system settings, put an app lock on the ergo app (on HarmonyOS it's called **App lock**). Then anyone looking at the lock screen or notification bar only sees that there's a new message; opening it asks you to unlock first, and only then do you see the content.
+**With the phone's app lock:** In the phone's system settings, put an app lock on the ergo app (on HarmonyOS it's called **App lock**). Then anyone looking at the lock screen or notification bar only sees that there's a new notification; opening it asks you to unlock first, and only then do you see the content.
 
 **Good to know:**
 

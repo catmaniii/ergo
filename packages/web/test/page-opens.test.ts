@@ -3073,12 +3073,12 @@ describe.skipIf(!CHROME)("打开页面不崩（构建产物在真的 Chrome 里�
         await sendOne();
         await expect.poll(() => sent().then((s) => s.length), { timeout: 5000 }).toBe(1);
         const [hidden] = await sent();
-        expect(hidden).toMatchObject({ title: "二狗", body: "有一条新消息，打开看看" });
+        expect(hidden).toMatchObject({ title: "二狗", body: "有一条新通知，打开看看" });
         // App 那边拿到的地址照旧（浏览器通知没有地址，点了由页面自己去）
         expect(hidden!.route).toBe(via === "app" ? "#/more/debug" : undefined);
         // 记录里最新的一条（排在最上面）写的是实际发出去的那两句
         const record = page.locator(".debug-list li").first();
-        await expect.poll(() => record.innerText(), { timeout: 5000 }).toContain("有一条新消息，打开看看");
+        await expect.poll(() => record.innerText(), { timeout: 5000 }).toContain("有一条新通知，打开看看");
         expect(await record.innerText()).not.toContain("【测试】");
 
         await go("#/more/settings");
