@@ -1203,7 +1203,7 @@
   "pages.voice.pickLabel": "录音（可选）",
   "pages.voice.pickHint": "不传就跟默认角色的声音；长的录音自动截一段",
   "pages.voice.unusedTitle": "没有角色在用的录音",
-  "pages.voice.unusedHint": "以前导入的录音，现在没有哪个角色在用。可以用它建一个角色，不要了就删掉。",
+  "pages.voice.unusedHint": "现在没有哪个角色在用的录音：换掉、删掉角色时原来那段留在这里。可以用它建一个角色，不要了就删掉。",
   "pages.voice.makeRole": "用它建一个角色",
   "pages.voice.makeRoleConfirm": "建",
   "pages.voice.roleMade": "用这段录音建了角色「{name}」",

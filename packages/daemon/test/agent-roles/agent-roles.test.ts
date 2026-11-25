@@ -8,8 +8,9 @@
 //   和默认角色完全一样的 agent 不单独建角色（它现在就是那两样），旧文件保留不删；第二次启动不再迁移；
 //   迁移写不进去时先在内存里用迁移结果（名字和音色不丢），下次启动再写；
 // - 改了叫 onChange（带这次该重新装配的 agent id）；
-// - 471：一个角色 = 名字 + 一段录音。给角色换一段录音 = 导入（内部名字取角色名）+ 用上 + 旧的那段没有别的角色在用就删；
-//   带录音新建角色：名字先查、导入成了才建、建不成删掉刚导入的；删角色时它自己的录音没人用也删；中途不成不留没人用的录音。
+// - 471：一个角色 = 名字 + 一段录音。给角色换一段录音 = 导入（内部名字取角色名）+ 用上；
+//   带录音新建角色：名字先查、导入成了才建、建不成删掉刚导入的；中途不成不留刚导入的录音。
+// - 475：换录音、删角色时旧的那段录音留着（用户："小满那个声音文件还在，我下次还可以把它导入进来"）。
 import fs from "node:fs";
 import path from "node:path";
 import { DEFAULT_AGENT_ROLE_ID } from "@ergo/protocol";
@@ -383,7 +384,7 @@ describe("471：一个角色 = 名字 + 一段录音", () => {
   const audio = { audio: Buffer.from("RIFF0000WAVE") };
   const roleNamed = (doc: { roles: { id: string; name: string; voiceId?: string }[] }, name: string) => doc.roles.find((role) => role.name === name)!;
 
-  it("给角色换一段录音：导入（内部名字取角色名）、这个角色用上；旧的那段没有别的角色在用就删，有人用就留着", async () => {
+  it("给角色换一段录音：导入（内部名字取角色名）、这个角色用上；旧的那段留着，没人用了也不删", async () => {
     const voices = recordingVoices(["v-1", "v-2"], "v-1");
     const { roles } = setup({ voices });
     roles.start();
@@ -399,12 +400,12 @@ describe("471：一个角色 = 名字 + 一段录音", () => {
 
     await roles.setRecording(xiaozhou, audio);
     expect(roleNamed(roles.document(), "小周").voiceId).toBe("v-new-2");
-    // 这下 v-2 没人用了：删掉；全局的 v-1 是默认角色的，不碰
-    expect(voices.removed).toEqual(["v-2"]);
+    // 这下 v-2 没人用了：也留着（475），用户自己在"没有角色在用的录音"里删
+    expect([voices.has("v-2"), voices.removed]).toEqual([true, []]);
     expect(voices.has("v-1")).toBe(true);
   });
 
-  it("默认角色换录音 = 选成全局的那段（跟默认的角色一起换）；旧的全局那段没有别的角色指定就删", async () => {
+  it("默认角色换录音 = 选成全局的那段（跟默认的角色一起换）；旧的全局那段留着（比如自带的小满）", async () => {
     const voices = recordingVoices(["v-1", "v-2"], "v-1");
     const { roles, selected } = setup({ voices });
     roles.start();
@@ -412,14 +413,14 @@ describe("471：一个角色 = 名字 + 一段录音", () => {
     expect(selected).toEqual(["v-new-1"]);
     expect(voices.current()).toBe("v-new-1");
     expect(voices.nameOf("v-new-1")).toBe("二狗");
-    expect(voices.removed).toEqual(["v-1"]);
+    expect([voices.has("v-1"), voices.removed]).toEqual([true, []]);
 
     // 有角色自己指定了现在全局的那段：默认角色再换一段时它留着
     roles.create({ name: "小明", voiceId: "v-new-1" });
     await roles.setRecording(DEFAULT_AGENT_ROLE_ID, audio);
     expect(voices.current()).toBe("v-new-2");
     expect(voices.has("v-new-1")).toBe(true);
-    expect(voices.removed).toEqual(["v-1"]);
+    expect(voices.removed).toEqual([]);
   });
 
   it("导入不成：什么都没改；导入成了却用不上（这中间角色被删了）：把刚导入的删掉，不留没人用的录音", async () => {
@@ -464,7 +465,7 @@ describe("471：一个角色 = 名字 + 一段录音", () => {
     expect(voices.removed).toEqual(["v-new-2"]);
   });
 
-  it("删角色：它自己的录音没有别的角色在用就一起删；还有角色用、或者是全局的那段（默认角色的）都留着", () => {
+  it("删角色：它自己的录音留着，没有别的角色在用了也不删", () => {
     const voices = recordingVoices(["v-1", "v-2"], "v-1");
     const { roles } = setup({ voices });
     roles.start();
@@ -474,10 +475,10 @@ describe("471：一个角色 = 名字 + 一段录音", () => {
     roles.remove(roleNamed(roles.document(), "小明").id);
     expect(voices.has("v-2")).toBe(true);
     roles.remove(roleNamed(roles.document(), "小周").id);
-    expect(voices.has("v-2")).toBe(false);
+    expect(voices.has("v-2")).toBe(true);
     roles.remove(roleNamed(roles.document(), "阿福").id);
     expect(voices.has("v-1")).toBe(true);
-    expect(voices.removed).toEqual(["v-2"]);
+    expect(voices.removed).toEqual([]);
   });
 
   it("语音插件没启用：换录音、带录音新建都拒收（说语音插件没启用），名字照常", async () => {

@@ -205,7 +205,7 @@ When the switch is off, the owner's updates come as text, and the secretary asks
 
 - **Listen:** click **Listen** in the **Voice** cell to play the recording itself.
 - **Changing ergo's own voice:** **Replace** the default role's recording. Roles without their own recording (they say **Uses the default role's voice**) change with it.
-- **Old recordings:** when you replace a recording or delete a role, the old recording is deleted too if no other role uses it.
+- **Old recordings:** replacing a recording or deleting a role keeps the old recording. If no other role uses it, it shows up under **Recordings no role uses** below, ready to use again.
 
 **Recordings no role uses:** recordings imported earlier that aren't any role's now (for example, ones imported on the old **Voice** page) are listed below the role sections, only when there are some. Listen, delete (click **Delete**, then **Confirm delete**), or click **Make a role from it**, type a name and click **Create**.
 
@@ -214,7 +214,7 @@ When the switch is off, the owner's updates come as text, and the secretary asks
 **Good to know:**
 
 - Uploading needs ffmpeg on this computer, and speech recognition must be working. If either is missing, it says so.
-- Once you replace the default role's recording, **Xiaoman** is deleted if no other role uses it, and it doesn't come back by itself. While the default role has no recording, voice replies fall back to text, and Inbox reminds you to upload one.
+- Once you replace the default role's recording, **Xiaoman** stays under **Recordings no role uses**; delete it there if you don't want it. Once deleted, it doesn't come back by itself. While the default role has no recording, voice replies fall back to text, and Inbox reminds you to upload one.
 - The voices that come with audio.cpp aren't listed here. To use one of those, upload its recording to a role.
 - When the data folder's path has Chinese characters (a Chinese Windows user name), the speech synthesis installed from the Components page still reads the recording. A hand-configured audio.cpp service can't, and it says **your own audio.cpp service can't read**: switch to the one from the Components page, or move the data folder to an all-English path.
 
@@ -259,7 +259,7 @@ If the owner's role has no recording of its own, its recording is the same as th
 **Good to know:**
 
 - The default role can't be deleted. A role an agent is still using can't be deleted either, and the page says who's using it. For agents that can still be changed, give them another role first; a finished task can't be changed, so delete the task first; for an archived project, unarchive it and switch, or delete the project.
-- Deleting takes two clicks: **Delete**, then **Confirm delete**. The role's own recording is deleted too if no other role uses it.
+- Deleting takes two clicks: **Delete**, then **Confirm delete**. The role's own recording is kept; if no other role uses it, it shows up under **Recordings no role uses**.
 - After you change a name, how it's shown in the interface and this agent's own system prompt both change.
 - Project and task owners only appear in the table once they exist. Archived projects are view-only.
 

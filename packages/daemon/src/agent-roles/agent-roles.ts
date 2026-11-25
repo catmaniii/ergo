@@ -13,9 +13,10 @@
 // - 第一次读到文件不存在时做一次迁移（从旧的 agent-profiles.json + 全局名字 + 全局选中音色），旧文件保留；
 //   迁移写不进去时先在内存里用迁移结果，下次启动再写（不丢名字和音色）；
 // - 改了时通知 onChange（带这次该重新装配的 agent id），组合根据此让它们从下一轮起按新的名字重新装配。
-// - 471：一个角色 = 名字 + 一段参考录音。给角色换一段录音（setRecording）= 导入（内部名字取角色名）+ 这个角色用上 +
-//   旧的那段没有别的角色在用就删；新建角色可以直接带录音（createWithRecording），导入了却没建成就把刚导入的删掉；
-//   删角色时它自己的录音没有别的角色在用也一起删。"在用"：默认角色用全局选中的那段，别的角色用自己指定的那段。
+// - 471：一个角色 = 名字 + 一段参考录音。给角色换一段录音（setRecording）= 导入（内部名字取角色名）+ 这个角色用上；
+//   新建角色可以直接带录音（createWithRecording），导入了却没建成就把刚导入的删掉。
+// - 475：换录音、删角色都只是换掉关联，旧的那段录音不删（用户："小满那个声音文件还在，我下次还可以把它导入进来"），
+//   没有角色在用的录音列在页面上，用户自己删。只有刚导入、没给到角色手上的那段（中途出错）才撤回。
 import fs from "node:fs";
 import { randomUUID } from "node:crypto";
 import {
@@ -102,7 +103,7 @@ export interface AgentRoles {
    */
   createWithRecording(body: AgentRoleBody, recording: RoleRecording): Promise<RoleDocument>;
   /**
-   * 给角色换一段录音（471）：导入（内部名字取角色名）、这个角色用上（默认角色 = 选成全局的那段）、旧的那段没有别的角色在用就删；
+   * 给角色换一段录音（471）：导入（内部名字取角色名）、这个角色用上（默认角色 = 选成全局的那段）；旧的那段留着（475）。
    * 用不上就把刚导入的删掉。插件没启用、角色不在抛 RequestRejected，导入的错照原样抛
    */
   setRecording(roleId: string, recording: RoleRecording): Promise<RoleDocument>;
@@ -111,7 +112,7 @@ export interface AgentRoles {
   /**
    * 删一个角色：默认角色、还有 agent 指定的都抛 RequestRejected。
    * isGone 认哪些 agent 已经没了（任务、项目删掉时这里的指定不跟着清）：它们不算在用，那一项随角色一起清（不然报一个改不了的编号，这个角色永远删不掉）。
-   * 它自己的录音没有别的角色在用就一起删（471；语音插件没启用时留着，以后在"没有角色在用的录音"里看得到）
+   * 它自己的录音留着（475），没有别的角色在用时列在"没有角色在用的录音"里
    */
   remove(roleId: string, isGone?: (agentId: string) => boolean): RoleDocument;
   /** 把某个角色设成默认：全局名字和音色跟着变成那个角色的 */
@@ -314,18 +315,18 @@ export function openAgentRoles(options: AgentRolesOptions): AgentRoles {
     (withDefault && defaultVoice()?.id === voiceId) || doc.roles.some((role) => role.id !== doc.defaultRoleId && role.voiceId === voiceId);
 
   /**
-   * 没有角色在用了就删掉这段录音（471）；删不了只记日志，不拦着已经做成的事。
-   * rollback：刚导入、没给成角色的那段（导入前没有它，谁也不是有意在用它）
+   * 撤回刚导入、没给成角色的那段录音（导入前没有它，谁也不是有意在用它）；这中间别的角色用上了就留着。
+   * 删不了只记日志，不拦着已经做成的事。换掉、删掉角色时的旧录音不走这里：留着（475）
    */
-  const dropIfUnused = (voiceId: string, rollback = false) => {
+  const dropFreshImport = (voiceId: string) => {
     const voices = voicesNow();
     if (voices === undefined || voices.get(voiceId) === undefined) return;
-    if (recordingInUse(read(), voiceId, !rollback)) return;
+    if (recordingInUse(read(), voiceId, false)) return;
     try {
       voices.remove(voiceId);
-      log(`录音 ${voiceId} 没有角色在用了，删掉`); // @i18n-ignore log：只进日志
+      log(`刚导入的录音 ${voiceId} 没给到角色手上，撤回`); // @i18n-ignore log：只进日志
     } catch (err) {
-      log(`没有角色在用的录音 ${voiceId} 没删掉：${err instanceof Error ? err.message : String(err)}`); // @i18n-ignore log：只进日志
+      log(`刚导入的录音 ${voiceId} 没撤回：${err instanceof Error ? err.message : String(err)}`); // @i18n-ignore log：只进日志
     }
   };
 
@@ -468,7 +469,7 @@ export function openAgentRoles(options: AgentRolesOptions): AgentRoles {
       try {
         return create({ name, voiceId: voice.id });
       } catch (err) {
-        if (created) dropIfUnused(voice.id, true);
+        if (created) dropFreshImport(voice.id);
         throw err;
       }
     },
@@ -482,10 +483,9 @@ export function openAgentRoles(options: AgentRolesOptions): AgentRoles {
         // 导入要一会儿：这中间角色可能被删了、文件可能坏了，update 按现在的文件再查一遍
         update(roleId, { voiceId: voice.id });
       } catch (err) {
-        if (created) dropIfUnused(voice.id, true);
+        if (created) dropFreshImport(voice.id);
         throw err;
       }
-      if (previous !== undefined && previous !== voice.id) dropIfUnused(previous);
       log(`角色 ${roleId} 换了一段录音：${voice.id}${previous === undefined ? "" : `（原来是 ${previous}）`}`); // @i18n-ignore log：只进日志
       return read();
     },
@@ -501,8 +501,6 @@ export function openAgentRoles(options: AgentRolesOptions): AgentRoles {
       doc.roles = doc.roles.filter((item) => item.id !== roleId);
       write(doc);
       log(`删掉了角色 ${roleId}（${role.name}）`); // @i18n-ignore log：只进日志
-      // 它自己的录音：没有别的角色在用就一起删（471）
-      if (role.voiceId !== undefined) dropIfUnused(role.voiceId);
       return doc;
     },
     setDefault(roleId) {
