@@ -861,6 +861,21 @@ class MainActivity : Activity() {
 
         /** 网页退出了全屏（对应 onFullScreenExit）：都恢复成进去之前的样子 */
         override fun onHideCustomView() = videoFullscreen.hide()
+
+        /**
+         * 二狗的网页里的 <input type="file">（输入框的附件、设置 · 系统提示词的「从文件导入」、导入参考录音……）：弹系统的选文件界面
+         * （对应鸿蒙主网页不接 onShowFileSelector 时 ArkWeb 默认弹的那个；安卓不接的话 WebView 直接当取消，什么都不弹）。
+         * 要的全是图片走系统的选图，别的不按类型筛：安卓不认 .md 这类的类型，筛了反而选不到，网页读进来自己判。
+         * 选好、取消都回 filePathCallback（取消回 null），不然下一次点不出来
+         */
+        override fun onShowFileChooser(webView: WebView, filePathCallback: ValueCallback<Array<Uri>>, fileChooserParams: FileChooserParams): Boolean {
+            val accept = fileChooserParams.acceptTypes?.filter { it.isNotEmpty() } ?: emptyList()
+            val images = accept.isNotEmpty() && accept.all { it.startsWith("image/") }
+            filePicker.pick(images, emptyList(), fileChooserParams.mode == FileChooserParams.MODE_OPEN_MULTIPLE) { uris ->
+                filePathCallback.onReceiveValue(if (uris.isEmpty()) null else uris.toTypedArray())
+            }
+            return true
+        }
     }
 
     /** 往二狗的网页推（window.__ergoBrowser）：网页还没 attach（还没加载好）就不推 */

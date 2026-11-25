@@ -4707,6 +4707,26 @@ a.att-icon:hover {
   gap: 8px;
   flex-wrap: wrap;
 }
+/* 编辑框上面的「从文件导入」（ui/prompt-file-import.tsx）：按钮靠左，下面一句（导入了哪个文件、还没保存，或者为什么没填进去） */
+.prompt-import {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+}
+.prompt-import-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.prompt-import-note {
+  font-size: var(--fs-s);
+  line-height: 1.5;
+  word-break: break-word;
+}
+.prompt-imported {
+  color: var(--primary);
+}
 .prompt-file {
   font-size: var(--fs-xs);
   word-break: break-all;

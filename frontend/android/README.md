@@ -58,7 +58,7 @@ adb -s <串号> logcat -s ErgoApp               # App 和网页的日志
 
 | 目录 | 内容 |
 |---|---|
-| `app/src/main/java/.../MainActivity.kt` | 外壳：地址页、扫码连接的流程、出错页、主界面 WebView、返回键、避让、外观 |
+| `app/src/main/java/.../MainActivity.kt` | 外壳：地址页、扫码连接的流程、出错页、主界面 WebView、返回键、避让、外观；二狗的网页里的选文件（`<input type="file">`：附件、从文件导入）由主界面的 `onShowFileChooser` 弹系统的选文件界面（只要图片时弹选图，别的不按类型筛），对应鸿蒙主网页 ArkWeb 默认弹的那个 |
 | `app/src/main/java/.../scan/QrScanner.kt` | 扫码连接：Camera2 取景，ZXing 的 core 包解码（只认二维码） |
 | `app/src/main/java/.../common/ConnectCheck.kt`、`ConnectProbe.kt` | 扫到之后测连不连得上：判断（和鸿蒙拿同一份例子核对）和真的请求一次 |
 | `bridge/` | 原生桥。`BridgeChannel` 是消息通道和来源核对，`NativeBridge` 是方法表和分发 |

@@ -1,5 +1,6 @@
-// 设置 · 系统提示（一份提示一个 md 文件）：各 agent 的系统提示按前缀、各角色、共用片段列出，标明用的是默认的
+// 设置 · 系统提示词（一份提示一个 md 文件）：各 agent 的系统提示词按前缀、各角色、共用片段列出，标明用的是默认的
 // 还是改过的；点进某一份（#/more/prompts/<编号>）直接在页面里看、改、保存（存进数据目录配置区的 prompts/），能一键恢复默认。
+// 编辑框上面「从文件导入」（ui/prompt-file-import.tsx）：选一个文本文件，内容换掉编辑框里的，和粘贴一样还没保存。
 // 占位符写错时就地提示第几行错在哪、存不进去（检查和守护进程用同一个函数，守护进程那边照样再查）。
 // 每次打开现取（文件可能被直接改过），不缓存。说法在状态层（state/system-prompts.ts）。
 import { useCallback, useEffect, useState } from "react";
@@ -18,6 +19,7 @@ import {
 } from "../../state/index.ts";
 import { NamedText } from "../../ui/assistant-name.tsx";
 import { Section, Sheet } from "../../ui/common.tsx";
+import { PromptFileImport } from "../../ui/prompt-file-import.tsx";
 import { useToast } from "../../ui/toast.tsx";
 
 const errorText = (err: unknown) => (err instanceof Error ? err.message : String(err));
@@ -90,6 +92,8 @@ function PromptEditor({ id }: { id: string }) {
   const [rejected, setRejected] = useState<string>();
   const [busy, setBusy] = useState(false);
   const [confirmReset, setConfirmReset] = useState(false);
+  /** 编辑框里的是从哪个文件导入的（保存、撤销、恢复默认后清掉） */
+  const [imported, setImported] = useState<string>();
 
   const load = useCallback(() => {
     http.systemPrompt(id).then(
@@ -109,12 +113,14 @@ function PromptEditor({ id }: { id: string }) {
   useBackLayer("overlay", dirty && !busy, () => {
     setDraft(undefined);
     setRejected(undefined);
+    setImported(undefined);
   });
 
   const done = (d: SystemPromptDetail, text: string) => {
     setDetail(d);
     setDraft(undefined);
     setRejected(undefined);
+    setImported(undefined);
     toast(text);
   };
   const save = () => {
@@ -160,12 +166,30 @@ function PromptEditor({ id }: { id: string }) {
           <div>{t("pages.prompts.broken")}</div>
           <pre>{detail.problem}</pre>
           {detail.brokenContent !== undefined && (
-            <button type="button" className="btn ghost small" onClick={() => setDraft(detail.brokenContent)}>
+            <button
+              type="button"
+              className="btn ghost small"
+              onClick={() => {
+                setDraft(detail.brokenContent);
+                setImported(undefined);
+              }}
+            >
               {t("pages.prompts.loadBroken")}
             </button>
           )}
         </div>
       )}
+      <PromptFileImport
+        dirty={dirty}
+        disabled={busy}
+        imported={imported}
+        changed={dirty}
+        onText={(text, name) => {
+          setDraft(text);
+          setRejected(undefined);
+          setImported(name);
+        }}
+      />
       <textarea
         className="input prompt-editor"
         value={value}
@@ -194,6 +218,7 @@ function PromptEditor({ id }: { id: string }) {
           onClick={() => {
             setDraft(undefined);
             setRejected(undefined);
+            setImported(undefined);
           }}
         >
           {t("pages.prompts.discard")}
@@ -220,6 +245,7 @@ function PromptEditor({ id }: { id: string }) {
               onClick={() => {
                 if (detail.state !== "default") return reset();
                 setDraft(undefined);
+                setImported(undefined);
                 setConfirmReset(false);
               }}
             >

@@ -7,8 +7,8 @@ export const EN_SYSTEM_PROMPTS: Phrases = {
   "系统通知标记": "System notice marker",
   "运行时发给 agent 的消息开头的标记": "Marker at the start of messages the runtime sends to agents",
   "前缀": "Prefix",
-  "加在每个 agent 的系统提示最前面，默认是空的；范围审视、压缩指令和交接摘要不加。不能写占位符": "Added at the very start of every agent's system prompt, empty by default. Not added to scope reviews, compaction instructions or handoff summaries. Placeholders aren't allowed",
-  "对话入口的系统提示。改了之后手头这一条处理完就按新的重新拉起，从下一轮起生效": "System prompt for the chat entry point. After a change, once the current message is handled it restarts with the new one, effective from the next turn",
+  "加在每个 agent 的系统提示词最前面，默认是空的；范围审视、压缩指令和交接摘要不加。不能写占位符": "Added at the very start of every agent's system prompt, empty by default. Not added to scope reviews, compaction instructions or handoff summaries. Placeholders aren't allowed",
+  "对话入口的系统提示词。改了之后手头这一条处理完就按新的重新拉起，从下一轮起生效": "System prompt for the chat entry point. After a change, once the current message is handled it restarts with the new one, effective from the next turn",
   "（原型里的示例文字）你是用户的个人助理，是默认的对话入口。用中文和用户对话，回答直接、简洁。": "(Demo sample text) You are the user's personal assistant and the default chat entry point. Talk to the user in English, directly and briefly.",
   "用户叫你「{{名字}}」：自我介绍、说到你自己时用这个名字。": "The user calls you “{{name}}”: use this name when introducing or referring to yourself.",
   "{{#对话审批开着}}": "{{#conversation approvals on}}",
@@ -42,5 +42,5 @@ export const EN_SYSTEM_PROMPTS: Phrases = {
   "起草计划的负责人都要知道的：阶段、授权项、关注类别、用户说过的限制": "What every plan-drafting owner needs to know: stages, permissions, watch categories, limits the user set",
   "（原型里的示例文字）计划的写法：分阶段，每个阶段写交付件、验收标准。": "(Demo sample text) How to write a plan: split into stages, each with deliverables and acceptance criteria.",
   "（原型里的示例）我住在新加坡，回答用简体中文。": "(Demo sample) I live in Singapore. Answer in English.",
-  "没有这份系统提示：{}": "No such system prompt: {}",
+  "没有这份系统提示词：{}": "No such system prompt: {}",
 };

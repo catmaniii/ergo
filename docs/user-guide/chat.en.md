@@ -626,7 +626,7 @@ The phone app sends system notifications, which you have to turn on first. See [
 | Block | What it does |
 |---|---|
 | **Role** | Pick a role, and the name and voice change together. See [Roles & voice](voice.en.md#roles--voice) |
-| **Own prompt** | Add a few sentences just for it, such as "Keep answers short and to the point." They can follow the general template, or you can write the whole thing yourself. See [System prompts](settings.en.md#system-prompts) |
+| **Own prompt** | Add a few sentences just for it, such as "Keep answers short and to the point." They can follow the general template, or you can write the whole thing yourself; if it is already in a file, click **Import from file**. See [System prompts](settings.en.md#system-prompts) |
 | **Model**, **Runtime** | Owners only. Pick a model just for it, or switch runtime |
 | **Clear conversation** | Start the conversation over |
 | **Context usage** | How much is used. Click **Compact now** to write earlier parts into a summary; **Auto-compact point** sets how many tokens trigger automatic compaction |

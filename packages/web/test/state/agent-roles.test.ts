@@ -60,7 +60,7 @@ describe("秘书指定的角色优先于全局的名字", () => {
     const own = replay([
       withRoles(
         view({
-          roles: [{ id: "role-xiaoming", name: "小明", isDefault: false, usedBy: ["secretary"] }, { id: "role-default", name: "二狗", isDefault: true, usedBy: [] }],
+          roles: [{ id: "role-xiaoming", name: "小明", isDefault: false, voiceSource: "default", usedBy: ["secretary"] }, { id: "role-default", name: "二狗", isDefault: true, voiceSource: "none", usedBy: [] }],
           agents: [{ agentId: "secretary", kind: "secretary", label: ASSISTANT_NAME_MARK, identity: identity({ roleId: "role-xiaoming", ownRoleId: "role-xiaoming", name: "小明", nameSource: "own" }) }],
         }),
       ),
@@ -79,8 +79,8 @@ describe("秘书指定的角色优先于全局的名字", () => {
       withRoles(
         view({
           roles: [
-            { id: "role-default", name: "二狗", isDefault: true, usedBy: ["secretary"], voiceId: "v-1", voiceName: "音色甲" },
-            { id: "role-xiaoming", name: "小明", isDefault: false, usedBy: ["pm-1"], voiceId: "v-2", voiceName: "音色乙" },
+            { id: "role-default", name: "二狗", isDefault: true, voiceSource: "own", usedBy: ["secretary"], voiceId: "v-1", voiceName: "音色甲" },
+            { id: "role-xiaoming", name: "小明", isDefault: false, voiceSource: "own", usedBy: ["pm-1"], voiceId: "v-2", voiceName: "音色乙" },
           ],
           agents: [
             { agentId: "secretary", kind: "secretary", label: ASSISTANT_NAME_MARK, identity: identity({ voiceId: "v-1", voiceName: "音色甲", voiceSource: "default" }) },
@@ -120,10 +120,10 @@ describe("写成话", () => {
       withRoles(
         view({
           roles: [
-            { id: "role-default", name: "阿福", isDefault: true, usedBy: ["secretary"] },
-            { id: "role-xiaoming", name: "小明", isDefault: false, usedBy: ["pm-1", "tm-2"] },
-            { id: "role-nobody", name: "小周", isDefault: false, usedBy: [] },
-            { id: "role-many", name: "阿满", isDefault: false, usedBy: ["secretary", "pm-1", "tm-2", "pm-9", "tm-9"] },
+            { id: "role-default", name: "阿福", isDefault: true, voiceSource: "none", usedBy: ["secretary"] },
+            { id: "role-xiaoming", name: "小明", isDefault: false, voiceSource: "default", usedBy: ["pm-1", "tm-2"] },
+            { id: "role-nobody", name: "小周", isDefault: false, voiceSource: "default", usedBy: [] },
+            { id: "role-many", name: "阿满", isDefault: false, voiceSource: "default", usedBy: ["secretary", "pm-1", "tm-2", "pm-9", "tm-9"] },
           ],
           agents: [
             { agentId: "secretary", kind: "secretary", label: ASSISTANT_NAME_MARK, identity: identity({ name: "阿福", defaultName: "阿福" }) },

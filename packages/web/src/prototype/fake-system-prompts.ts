@@ -1,4 +1,4 @@
-// 原型里设置 · 系统提示的假数据：几份编的提示（文字都是示例，真的由守护进程从 md 文件读），改动只在内存里。
+// 原型里设置 · 系统提示词的假数据：几份编的提示（文字都是示例，真的由守护进程从 md 文件读），改动只在内存里。
 // 占位符的检查和守护进程用同一个函数（状态层的 checkSystemPromptDraft），写错了照样拒收。
 import { ASSISTANT_NAME_MARK, checkSystemPromptDraft, normalizePromptSource, type SystemPromptDetail, type SystemPromptList, type SystemPromptPlaceholder } from "../state/index.ts";
 
@@ -15,7 +15,7 @@ const SEEDS: Seed[] = [
   {
     id: "prefix",
     title: "前缀",
-    description: "加在每个 agent 的系统提示最前面，默认是空的；范围审视、压缩指令和交接摘要不加。不能写占位符",
+    description: "加在每个 agent 的系统提示词最前面，默认是空的；范围审视、压缩指令和交接摘要不加。不能写占位符",
     group: "prefix",
     defaultContent: "",
     placeholders: [],
@@ -24,7 +24,7 @@ const SEEDS: Seed[] = [
   {
     id: "secretary",
     title: ASSISTANT_NAME_MARK,
-    description: "对话入口的系统提示。改了之后手头这一条处理完就按新的重新拉起，从下一轮起生效",
+    description: "对话入口的系统提示词。改了之后手头这一条处理完就按新的重新拉起，从下一轮起生效",
     group: "role",
     defaultContent: [
       "（原型里的示例文字）你是用户的个人助理，是默认的对话入口。用中文和用户对话，回答直接、简洁。",
@@ -115,7 +115,7 @@ export class FakeSystemPrompts {
 
   private seed(id: string): Seed {
     const seed = SEEDS.find((s) => s.id === id);
-    if (!seed) throw new Error(`没有这份系统提示：${id}`);
+    if (!seed) throw new Error(`没有这份系统提示词：${id}`);
     return seed;
   }
 
