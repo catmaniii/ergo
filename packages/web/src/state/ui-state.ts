@@ -655,10 +655,13 @@ const eventHandlers: Record<string, (state: UiState, frame: EventFrame) => UiSta
     }
     const payload = frame.payload as MessageEventPayload;
     const { message, idempotencyKey } = payload;
+    // 清空就是彻底删除之后的那条分隔线（479）：它之前的都删了，往上翻到它为止
+    const floor = isPurgedClearMessage(message);
     const next = updateConversation(state, frame.channel, (conv) =>
       withoutModelRetry(
         {
           ...conv,
+          ...(floor ? { olderExhausted: true } : {}),
           messages: [...conv.messages, { seq: frame.seq, message, idempotencyKey, scope: pickMessageScope(payload), ...(payload.queueDelivery === undefined ? {} : { delivery: payload.queueDelivery }), ...(payload.agentInput === true ? { agentInput: true as const } : {}) }],
           tail: idempotencyKey === undefined ? conv.tail : conv.tail.filter((p) => p.idempotencyKey !== idempotencyKey),
         },
@@ -669,9 +672,11 @@ const eventHandlers: Record<string, (state: UiState, frame: EventFrame) => UiSta
     // 正在生成的那条定稿了：换成这条权威消息
     return next.streams[frame.channel]?.messageId === message.id ? withoutStream(next, frame.channel) : next;
   },
-  // 这些消息被彻底删除了：手里的原话换成"已删除"（语音消息的语音对象也拿掉，文字不留在前端）
+  // 这些消息被彻底删除了：手里的原话换成"已删除"（语音消息的语音对象也拿掉，文字不留在前端）。
+  // 清空当前对话（479，带 clearedThrough）：分隔线之前的整个丢掉（消息、记录、阶段记号、它们的语音对象），翻不上去
   [EVENT_TYPES.messagesPurged]: (state, frame) => {
-    const { messages, deletedAt } = frame.payload as MessagesPurgedEventPayload;
+    const { messages, deletedAt, clearedThrough } = frame.payload as MessagesPurgedEventPayload;
+    if (clearedThrough !== undefined) return withoutClearedPart(state, frame.channel, clearedThrough);
     const purged = new Map(messages.map((m) => [m.messageId, m.replacement]));
     const voices = filterVoices(state.voices, (v) => !purged.has(v.messageId) || purged.get(v.messageId) !== undefined);
     return updateConversation({ ...state, voices }, frame.channel, (conv) => ({
@@ -925,6 +930,39 @@ function mergeVoices<K extends "voices" | "agentVoices">(state: UiState, key: K,
 function filterVoices<V extends { conversation: string }>(voices: Readonly<Record<string, V>>, keep: (voice: V) => boolean): Readonly<Record<string, V>> {
   const kept = Object.entries(voices).filter(([, v]) => keep(v));
   return kept.length === Object.keys(voices).length ? voices : Object.fromEntries(kept);
+}
+
+/** 这条消息是不是清空就是彻底删除之后的那条分隔线（479）：它之前的都删了 */
+export function isPurgedClearMessage(message: Pick<MessageEnvelope, "parts">): boolean {
+  return message.parts.some((p) => p.type === "conversation_cleared" && p.purged === true);
+}
+
+/** 会话里最后那条清空就是彻底删除的分隔线的序号（479）：它之前的不显示、翻不上去；没有是 0 */
+export function purgedClearFloor(conv: Pick<ConversationState, "messages">): number {
+  for (let i = conv.messages.length - 1; i >= 0; i -= 1) {
+    const m = conv.messages[i]!;
+    if ("message" in m && isPurgedClearMessage(m.message)) return m.seq;
+  }
+  return 0;
+}
+
+/**
+ * 清空当前对话（479）：序号不大于 through 的整个丢掉——消息、记录、阶段记号、它们的语音对象（用户的、agent 的）、取回过的废弃分支，
+ * 往上翻到头了（之前的都删了）。本机快照照它存（open-snapshot.ts），手机本机存的那份收到 messages_purged 整份作废（chat-cache.ts）
+ */
+function withoutClearedPart(state: UiState, conversation: string, through: number): UiState {
+  const conv = state.conversations[conversation];
+  if (!conv) return state;
+  const dropped = new Set(conv.messages.flatMap((m) => (m.seq <= through && "message" in m ? [m.message.id] : [])));
+  const voices = filterVoices(state.voices, (v) => v.conversation !== conversation || !dropped.has(v.messageId));
+  const agentVoices = filterVoices(state.agentVoices, (v) => v.conversation !== conversation || v.messageId === undefined || !dropped.has(v.messageId));
+  return updateConversation({ ...state, voices, agentVoices }, conversation, ({ branchViews: _branchViews, ...c }) => ({
+    ...c,
+    messages: c.messages.filter((m) => m.seq > through),
+    records: c.records.filter((r) => r.seq > through),
+    ...(c.stageStarts === undefined ? {} : { stageStarts: c.stageStarts.filter((st) => st.seq > through) }),
+    olderExhausted: true,
+  }));
 }
 
 function updateConversation(state: UiState, id: string, f: (conv: ConversationState) => ConversationState): UiState {
@@ -1287,14 +1325,16 @@ export function resumeCursors(state: UiState): Record<string, number> {
 
 /**
  * 某个会话还能不能往上翻：before 是手里最早那条消息的序号（取更早的一页时带给服务端）。
- * 手里没有消息、最早那条就是序号 1、或者服务端说过更早没有了，就不能再翻。
+ * 手里没有消息、最早那条就是序号 1、服务端说过更早没有了、或者手里有清空就是彻底删除的分隔线（479，之前的都删了），就不能再翻。
  */
 export function olderHistory(state: UiState, conversation: ConversationId): { canLoadOlder: boolean; before: number | undefined } {
   const conv = state.conversations[conversation] ?? emptyConversation;
   // 当前分支上最早那条（手里还有取回来预览的废弃分支上更早的消息，往上翻沿当前分支接着翻，不从它们那里跳过去）
   const shown = onPath(conv);
   const before = conv.messages.find((m) => shown(m.seq))?.seq;
-  return { canLoadOlder: before !== undefined && before > 1 && !conv.olderExhausted, before };
+  // 清空就是彻底删除之后（479）：分隔线之前的都删了，翻到它为止
+  const floor = purgedClearFloor(conv);
+  return { canLoadOlder: before !== undefined && before > 1 && !conv.olderExhausted && !(floor > 0 && before >= floor), before };
 }
 
 /** 某张卡片的状态；没收到过这张卡就是 undefined。 */
@@ -1416,8 +1456,10 @@ export function timelineItems(state: UiState, conversation: ConversationId, bran
     ...conv.records.flatMap(({ record }) => (record.type === "timeline" && record.timeline.noticeId !== undefined ? [record.timeline.noticeId] : [])),
     ...continuedNotices(conv),
   ]);
+  // 清空就是彻底删除之后（479）：分隔线之前的不显示（收到 messages_purged 时已经丢掉了，往上翻也取不到；这里再兜一层）
+  const floor = purgedClearFloor(conv);
   const entries = conv.messages.flatMap((m): TimelineItem[] => {
-    if (!shown(m.seq)) return [];
+    if (!shown(m.seq) || m.seq < floor) return [];
     const item = entryItem(m);
     if (item.kind === "message" && noticesInRecords.has(item.message.id)) return [];
     if (item.kind === "message" && covered({ seq: m.seq, message: item.message })) {
@@ -1427,7 +1469,7 @@ export function timelineItems(state: UiState, conversation: ConversationId, bran
     }
     return [{ ...item, seq: m.seq, ...("scope" in m ? { scope: m.scope } : {}), ...("agentInput" in m ? { agentInput: m.agentInput } : {}) }];
   });
-  const records = conv.records.filter(({ seq }) => shown(seq)).map(
+  const records = conv.records.filter(({ seq }) => shown(seq) && seq >= floor).map(
     ({ seq, record }): TimelineItem => ({
       kind: "record",
       key: record.type === "timeline" ? `record:${record.timeline.id}` : `operation:${record.operation.actionId}`,

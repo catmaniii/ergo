@@ -85,7 +85,8 @@ import { type DoctorService, createDoctor, diskProbe, externalProbe, missingDefa
 import { type AgentLabel, housekeepingChecks } from "./doctor/housekeeping.ts";
 import { createDoctorWatch, type DoctorWatch } from "./doctor/watch.ts";
 import { modelCredentials, tavilyKey } from "./config/secrets.ts";
-import { messagePurge, timelineRecordPurge } from "./conversation/purge.ts";
+import { clearedMaterialCount, type ConversationClearRequest, planConversationClear, registerConversationClearDeletion } from "./conversation/clear-purge.ts";
+import { effectUndoRequestPurge, messagePurge, messageQueuePurge, sessionBranchPurge, timelineRecordPurge } from "./conversation/purge.ts";
 import { createReadMarks } from "./conversation/read-marks.ts";
 import { createStreamHub } from "./conversation/stream-hub.ts";
 import { conversationViews } from "./conversation/views.ts";
@@ -1025,6 +1026,10 @@ export async function startDaemon(options: StartDaemonOptions): Promise<Daemon> 
     purgeRewriters.register(
       messagePurge,
       timelineRecordPurge,
+      // 清空当前对话时连会话频道上别的带原话的一起改（479）：排队的消息、会话树里的分支摘要、申请撤回的效果摘要
+      messageQueuePurge,
+      sessionBranchPurge,
+      effectUndoRequestPurge,
       cardPurge(cards),
       // 卡片被关闭（长期没处理的、"记住"的记忆命令由记忆插件的数据契约登记）
       cardDismissedPurge,
@@ -1239,6 +1244,11 @@ export async function startDaemon(options: StartDaemonOptions): Promise<Daemon> 
       // 随项目、任务彻底删除的系统记录在推理库里的证据编号：问记忆的结果按证据编号引原话
       evidenceOf: purgedEvidence,
     });
+    // 清空当前对话就是彻底删除（479）：会话频道上分隔线之前的（会话这一份），守卫接入、素材库的那一份在上面一起登记了。
+    // 秘书、任务的负责人、记忆管理员的会话清空时按它算改写单（和分隔线同一个事务提交）；⚙ 的确认框里写会删几条素材
+    registerConversationClearDeletion(deletionParticipants);
+    const clearDeps = { participants: deletionParticipants, materialsOf: (conversation: string) => materials.list({ conversation }), now };
+    const clearPurge = (request: ConversationClearRequest) => planConversationClear(clearDeps, request);
     // 项目的服务停在插件之后（停的时候倒着来）
     teardown.push(() => projectSystem.stopServices());
     // 提问卡上的回答：项目负责人为工单问的交回它（派单器的澄清给通知）
@@ -2307,6 +2317,8 @@ export async function startDaemon(options: StartDaemonOptions): Promise<Daemon> 
       scratchDir: realLayout.scratch,
       // 秘书的会话文件里还有问记忆的结果：按被删素材的证据编号换行
       sessionRewriteFor: (purges) => sessionRewriteFor(purges, { evidenceOf: purgedEvidence }),
+      // 清空当前对话就是彻底删除（479）
+      clearPurge,
       timeZone: config.timeZone,
       sessionTools,
       assistantName,
@@ -2374,6 +2386,7 @@ export async function startDaemon(options: StartDaemonOptions): Promise<Daemon> 
         credentials,
         configuredVision,
         ...(sessionRewriteFor === undefined ? {} : { sessionRewriteFor }),
+        clearPurge,
         // 了解你访谈（记忆插件的服务，和每晚整理一样插件在跑才有）；访谈里听到的档案信息出核对卡
         // （快速动作 personal_file，提在管理员的会话里、总是出卡）；按住说话时回话合成语音（每个会话都配的那一份）
         ...(plugins.service(MEMORY_INTERVIEWS) === undefined ? {} : { interviews: plugins.service(MEMORY_INTERVIEWS)! }),
@@ -2587,6 +2600,8 @@ export async function startDaemon(options: StartDaemonOptions): Promise<Daemon> 
       credentials,
       timeZone: config.timeZone,
       sessionRewriteFor,
+      // 清空当前对话就是彻底删除（479）：任务的负责人
+      clearPurge,
       // 负责人的运行时：拉起哪个子进程入口、拉不拉得起；有活拉不起来时活动状态"等你"（写明哪个插件没启用）
       runtimes: runtimeGate,
       onRuntimeWait: (agentId, wait) =>
@@ -3003,6 +3018,8 @@ export async function startDaemon(options: StartDaemonOptions): Promise<Daemon> 
       runtimes: agentRuntimes,
       // 接管来的会话交还、收回
       takeover: takeoverService,
+      // 清空就是彻底删除（479）：确认框里写会随着彻底删除几条素材
+      clearMaterials: (conversation) => clearedMaterialCount(clearDeps, conversation),
       // 名字和音色按 agent id 现取；记忆管理员也有自己的 ⚙（提示词、清空、上下文用量；模型那行先跟随秘书的）
       resolve: (agentId) =>
         agentId === SECRETARY_AGENT_ID

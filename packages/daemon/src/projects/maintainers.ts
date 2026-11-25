@@ -384,6 +384,7 @@ export function createProjectMaintainers(options: ProjectMaintainersOptions): Pr
       const conversation = maintainerChannel(maintainerId);
       return {
         agentId: maintainerId,
+        conversation,
         kind: "project",
         label: t("projects.maintainer.label", { name: project.name }),
         template: "project-maintainer",

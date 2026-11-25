@@ -66,6 +66,7 @@ import {
   spawnAgentProcess,
 } from "../runtime/index.ts";
 import { runOneShotChild } from "../runtime/one-shot-child.ts";
+import { writeFileAtomic } from "../util/atomic-file.ts";
 import { type SweepScope, sweepOrphans } from "./orphans.ts";
 import { ensureWorkTempDir } from "./work-temp.ts";
 
@@ -290,6 +291,12 @@ export interface AgentManager extends UserWaits {
    */
   rewriteSessions(agentId: string, request: Omit<SessionRewriteRequest, "sessionDir">): Promise<SessionRewriteResult>;
   /**
+   * 清空当前对话（479）：这个 agent 会话目录里的全部（pi 的会话文件、运行时自己记的会话记录，都是分隔线之前的那几段）整份删掉，
+   * 删完留一个记号（stamp 是分隔线的消息 id）：有了记号的不再删（重启后补做时据此知道做过了）。删了几样。
+   * 这个 agent 的子进程还活着（或在排队）时拒绝（内存里还有原文，调用方先停掉它）
+   */
+  clearSessions(agentId: string, stamp: string): Promise<{ removed: number }>;
+  /**
    * 模型探查（设置里的"模型"）：列出模型目录里某个服务商的模型、连通测试。一次性子进程做（模型目录只有子进程查得到），
    * 不占 agent 的名额；子进程出错、超时抛错
    */
@@ -444,6 +451,30 @@ export function defaultAgentCwd(layout: DataDirLayout, agentId: string): string 
   return path.join(layout.tmp, "agents", agentId);
 }
 const AGENT_ID = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
+
+/**
+ * 清空当前对话之后会话目录里的记号：<分隔线的消息 id>.cleared，表示分隔线之前的会话已经整份删了。各运行时只认自己的扩展名
+ * （pi 的 .jsonl、Claude Code 的 .claude-session.json、Codex 的 .codex-session.json），不会把它当会话
+ */
+const CLEARED_STAMP_EXT = ".cleared";
+
+/** 清空当前对话：会话目录里的全部删掉，留下记号；有记号的不再删（见 AgentManager.clearSessions） */
+export function clearSessionDir(sessionDir: string, stamp: string): { removed: number } {
+  // @i18n-ignore-next log：编程错误
+  if (!SESSION_NAME.test(stamp)) throw new Error(`清空的记号不合法：${stamp}`);
+  const done = path.join(sessionDir, `${stamp}${CLEARED_STAMP_EXT}`);
+  if (fs.existsSync(done)) return { removed: 0 };
+  let names: string[] = [];
+  try {
+    names = fs.readdirSync(sessionDir);
+  } catch {
+    // 会话目录还没有（这个 agent 还没拉起过）
+  }
+  for (const name of names) fs.rmSync(path.join(sessionDir, name), { recursive: true, force: true, maxRetries: 3 });
+  fs.mkdirSync(sessionDir, { recursive: true });
+  writeFileAtomic(done, "");
+  return { removed: names.length };
+}
 /** 指定的会话的名字（会话目录里的一个会话；文件怎么存由子进程定） */
 const SESSION_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 
@@ -1126,6 +1157,13 @@ export function createAgentManager(options: AgentManagerOptions): AgentManager {
         { ...request, sessionDir: agentSessionDir(layout, agentId) },
         { env: buildChildEnv(options.parentEnv, {}), job: options.job, onLog: (line) => log(`[改写会话 ${agentId}] ${line}`) },
       );
+    },
+    async clearSessions(agentId, stamp) {
+      // @i18n-ignore-start log：编程错误
+      if (!AGENT_ID.test(agentId)) throw new Error(`agent 标识不合法：${agentId}`);
+      if ([...live, ...queue].some((e) => e.agentId === agentId)) throw new Error(`agent ${agentId} 还在运行：先停掉它再删会话文件`);
+      // @i18n-ignore-end
+      return clearSessionDir(agentSessionDir(layout, agentId), stamp);
     },
     contextOf: (modelKey) => contexts.get(modelKey),
     attributionOf: (agentId) => [...live, ...queue].find((e) => e.agentId === agentId)?.request.ledger?.(),

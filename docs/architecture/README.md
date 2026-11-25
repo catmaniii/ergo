@@ -208,10 +208,11 @@ npm workspaces 管这几个包。`frontend/` 不是 workspace（鸿蒙工程的 
 
 ### 删除参与方登记表
 
-删项目、删任务、移除插件时连数据删（还有个人档案删一个人）走同一张表（`deletion/participants.ts`）。删除代码只管先停、复查、提交、删文件；改写哪些事件、换成什么由**登记的参与方**定：
+删项目、删任务、移除插件时连数据删（还有个人档案删一个人、清空当前对话）走同一张表（`deletion/participants.ts`）。删除代码只管先停、复查、提交、删文件；改写哪些事件、换成什么由**登记的参与方**定：
 
 - `deletionKind<S>(id)` 是一种删除（`PROJECT_DELETION`、`TASK_DELETION`、`PLUGIN_DATA_DELETION`……），带着这次删的是什么；`participants.register(kind, { owner, join(subject, plan) })` 登记，返回撤销函数。
 - 几步按顺序：`scope`（定范围）→ `claim`（认领：整条换成删除标记、换成给出的负载、按改写函数字段级改写；整张卡换成标记或改写卡片；同一事务追加的事件；提交之后做的）→ `follow`（要看别人认领了哪些卡的）→ 登记表收卡片、做字段级改写（**没登记改写函数的事件类型在这里抛错，整个删除被拒**）→ `settle`（要看整张改写单的）。
+- **清空当前对话就是彻底删除**（`CONVERSATION_CLEAR`，479，ADR-0008 的补充）：会话（`conversation/clear-purge.ts`：分隔线之前的会话频道上的事件）、守卫接入（这个会话里的调用的完整内容、效果日志、执行记录、有了决定的审批）、素材库（这个会话的素材）三个参与方；改写单由会话（`agent-session.ts` 的 `clearWhenIdle`）连同分隔线在同一个事务里提交，子进程停下之后旧的会话文件整份删掉（agent 管家的 `clearSessions`，留记号，启动时补删）。
 - **新加一种属于项目 / 任务的事件**：在拥有它的模块里登记一个参与方认领它，再登记它的改写函数，删除代码不用改。**新模块要一种新的删除**：在自己的模块里 `deletionKind` 一个，登记自己的参与方，删的时候 `participants.plan(kind, subject, context)`。`test/deletion/participants.test.ts` 有示范。
 
 ### 转发本机服务的页面

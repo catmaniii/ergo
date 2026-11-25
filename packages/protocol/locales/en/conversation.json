@@ -9,6 +9,7 @@
   "conversation.stoppedTurn": "You stopped this turn",
   "conversation.session.who": "{name} ({agentId})",
   "conversation.session.stopped": "{who}'s session has stopped",
+  "conversation.session.clearRefused": "Not cleared: the earlier conversation couldn't be completely deleted ({reason})",
   "conversation.session.navigating": "A rollback or branch switch is in progress. Try again when it's done.",
   "conversation.session.rollbackNotStopped": "{who} didn't stop this turn, so the rollback didn't happen (try again in a moment)",
   "conversation.session.switchNotStopped": "{who} didn't stop this turn, so the branch switch didn't happen (try again in a moment)",

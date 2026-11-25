@@ -636,16 +636,28 @@ The phone app sends system notifications, which you have to turn on first. See [
 | **Role** | Pick a role, and the name and voice change together. See [Roles & voice](voice.en.md#roles--voice) |
 | **Own prompt** | Add a few sentences just for it, such as "Keep answers short and to the point." They can follow the general template, or you can write the whole thing yourself; if it is already in a file, click **Import from file**. See [System prompts](settings.en.md#system-prompts) |
 | **Model**, **Runtime** | Owners only. Pick a model just for it, or switch runtime |
-| **Clear conversation** | Start the conversation over |
+| **Clear conversation** | Start the conversation over and completely delete the earlier chat |
 | **Context usage** | How much is used. Click **Compact now** to write earlier parts into a summary; **Auto-compact point** sets how many tokens trigger automatic compaction |
 
-**Clearing the conversation:**
+**Clearing the conversation:** Start over. The earlier chat is completely deleted and can't be restored.
 
 1. Click **Clear chat**.
-2. A confirmation appears; click **Clear**.
-3. From the next message on it's a new conversation. Old messages aren't deleted: they sit above the **New conversation below** line.
+2. A confirmation lists what will be deleted and what can't be. Check it, then click **Clear and delete completely**.
+3. Only one line is left: **Earlier conversation completely deleted · 11/25 23:10**. You can't scroll up to the earlier chat. From the next message on it's a new conversation.
 
-ergo no longer remembers what was said before. It doesn't forget work in progress: a task's plan and progress are still given to it. For project owners this is called **Reset owner**, and the owner rebuilds its understanding from the project records.
+| Deleted | Can't be deleted |
+|---|---|
+| What you said, its replies and thinking | Words already passed on to other chats (relayed to task or project owners, or reported back by them) |
+| Tool call arguments and results, timeline records (such as **Conversation compacted here**), voice replies it spoke | Things already done outside, such as messages sent or files changed |
+| Attachments (images, files, voice) not used anywhere else | The cards and tasks themselves; they stay in To-do and on the board |
+| Materials taken from your words. The confirmation shows how many; conclusions that used them are re-checked | The copy in backups, until the backups rotate out (about 7 days locally, up to about 5 weeks in the sync folder) |
+| Its earlier session records; the copies stored on your phone and in the web page (pages that are open drop them right away, others the next time they connect) | |
+
+If you clear while it's replying, it clears once that message is done. Work in progress isn't forgotten: a task's plan, current stage and progress are still given to the new chat.
+
+Old messages still sitting above an earlier clear line are deleted the next time you clear.
+
+**Project owners are different:** here it's called **Reset owner**. A new session starts, and the owner rebuilds its understanding from the project records. The old session is the project's record: it isn't deleted, and you can still scroll up to see it.
 
 **Compaction:** Happens automatically when a conversation gets too long; you can also click **Compact now**. The session notes **Conversation compacted here**, and the records can still be viewed.
 

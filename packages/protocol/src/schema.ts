@@ -332,11 +332,12 @@ export const RunDividerPart = Type.Object({
 export type RunDividerPart = Static<typeof RunDividerPart>;
 
 /**
- * 清空当前对话的分隔线：用户在会话的 ⚙ 里点了"清空当前对话"，agent 从这里起新开一段会话、不再带着之前的聊天
- * （旧消息不删，界面上收在分隔线上面"更早的对话"里，往上翻照样能看）。时间就是这条消息的时间。项目负责人的"清空"是重置负责人，
- * 照旧用工单分隔线（work_order_divider）
+ * 清空当前对话的分隔线：用户在会话的 ⚙ 里点了"清空当前对话"，agent 从这里起新开一段会话、不再带着之前的聊天。
+ * 时间就是这条消息的时间。项目负责人的"清空"是重置负责人，照旧用工单分隔线（work_order_divider）。
+ * purged（479 起）：分隔线之前的全部彻底删除了（两边的话、工具调用的原话、时间线记录、旧会话文件、附件，由你的话整理出的素材），
+ * 界面上只留这一行、翻不上去；以前的清空没有它（旧消息不删，界面上收在分隔线上面"更早的对话"里，往上翻照样能看）
  */
-export const ConversationClearedPart = Type.Object({ type: Type.Literal("conversation_cleared") });
+export const ConversationClearedPart = Type.Object({ type: Type.Literal("conversation_cleared"), purged: Type.Optional(Type.Literal(true)) });
 export type ConversationClearedPart = Static<typeof ConversationClearedPart>;
 
 /** 撤回前被放弃的那段已经做了的一件事（撤回确认框里"做了的事"那一件的一部分：哪次调用、什么工具、参数摘要、效果摘要、本机还是对外） */
@@ -1460,6 +1461,8 @@ export const DeleteCommandPayload = Type.Object({
     Type.Object({ kind: Type.Literal("personal_file"), personId: Type.String() }),
     // 断开一个数据源时用户选了"连已导入的一起删"：由它导入的记录采成的素材随着彻底删除（不产生"显式记忆命令"素材）
     Type.Object({ kind: Type.Literal("data_source"), source: Type.String() }),
+    // 清空当前对话（479）：这个会话里分隔线之前由你的话整理出的素材随着彻底删除（不产生"显式记忆命令"素材，清空本身不是记忆命令）
+    Type.Object({ kind: Type.Literal("conversation_clear"), conversation: Type.String() }),
   ]),
 });
 export type DeleteCommandPayload = Static<typeof DeleteCommandPayload>;
@@ -1477,6 +1480,8 @@ export type MemoryCommandEventPayload = Static<typeof MemoryCommandEventPayload>
  * - 带原话的工具调用记录：字段级改写过（参数摘要、结果摘要换成删除标记，别的不变），`replacement` 是改写后的消息，前端换成它。
  * 秘书据此改写会话文件（被删的输入、这些工具调用的参数和结果、检索结果里提到被删素材的行）；被删消息引用过的附件，
  * 没有别的消息引用就删掉媒体文件。
+ * 清空当前对话（479）带 clearedThrough：会话频道上序号不大于它的全部都彻底删除了（分隔线就在它后面），前端把手里的、本机存的这一段
+ * 整个丢掉；agent 的旧会话文件整份删掉，不按这条改写。messages 只列消息 id（不带 replacement）。
  */
 export const MessagesPurgedEventPayload = Type.Object({
   messages: Type.Array(Type.Object({ seq: Type.Integer({ minimum: 1 }), messageId: Type.String(), replacement: Type.Optional(MessageEnvelope) })),
@@ -1487,5 +1492,7 @@ export const MessagesPurgedEventPayload = Type.Object({
   /** 被删的消息引用过的附件（媒体 id） */
   mediaIds: Type.Array(Type.String()),
   deletedAt: Type.String(),
+  /** 清空当前对话（479）：这个序号（含）之前的全部都删了；别的彻底删除没有 */
+  clearedThrough: Type.Optional(Type.Integer({ minimum: 0 })),
 });
 export type MessagesPurgedEventPayload = Static<typeof MessagesPurgedEventPayload>;

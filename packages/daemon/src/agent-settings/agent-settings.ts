@@ -3,8 +3,9 @@
 // - 这个 agent 单独的提示词（默认追加，也能整份自己写）：存在数据目录配置区的 agent-prompts/（prompts/library.ts），
 //   改完从这个 agent 的下一轮起生效（各模块收到 onAgentChange 后照改名的做法：手头这一条处理完按新的重新拉起，接着同一个会话）；
 //   面板上看得到现在实际用的系统提示全文（前缀、模板 + 追加或整份；项目负责人后面还有这一段的固定上下文）；
-// - 清空当前对话：秘书、任务的负责人新开一段会话（conversation/agent-session.ts 的 clear：旧消息不删，界面上收在分隔线上面；
-//   计划、阶段、进展照常作为上下文给到新的一段，秘书照常有看板变化），项目负责人就是重置负责人；
+// - 清空当前对话：秘书、任务的负责人、记忆管理员新开一段会话（conversation/agent-session.ts 的 clear；479 起分隔线之前的全部彻底删除，
+//   连同由你的话整理出的素材，面板上带着现在清空会删几条素材，确认框里写；计划、阶段、进展照常作为上下文给到新的一段，秘书照常有看板变化），
+//   项目负责人就是重置负责人（不变：旧会话是项目的记录，留着）；
 // - 上下文用量和"现在压缩"：数都从子进程每次模型调用报的 usage 来（token 账本），不另数一套——这段会话里最近一次成了的干活的调用的上下文
 //   （出错、被中止的不算，421）
 //   （缓存命中 + 未命中 + 输出，和 pi 自己算的一样），压缩之后还没调用过的不写；窗口和 pi 的压缩设置是子进程就绪时报的
@@ -32,6 +33,7 @@ import type {
   AgentRoleAssignmentView,
   AgentRoleBody,
   AgentRoleOption,
+  ConversationId,
   AgentRoleUpdateBody,
   AgentRoleVoiceBody,
   AgentProfileVoiceSource,
@@ -75,6 +77,8 @@ import type { TakeoverService } from "../takeover/index.ts";
 export interface AgentHandle {
   agentId: string;
   kind: AgentSettingsKind;
+  /** 它的会话（秘书会话、负责人会话频道……）：清空会删几条素材按它数 */
+  conversation: ConversationId;
   /** 给人看的：秘书（名字占位）、长程任务 t-3「…」的负责人、项目「…」的负责人 */
   label: string;
   /** 它的通用模板（设置 · 系统提示里这个角色的那份）：单独的提示词按它查、从它复制 */
@@ -145,6 +149,8 @@ export interface AgentSettingsOptions {
   runtimes?: Pick<RuntimeRegistry, "view">;
   /** 接管来的会话交还、收回（takeover/）；不给时 ⚙ 里不能交还 */
   takeover?: Pick<TakeoverService, "act">;
+  /** 清空就是彻底删除（479）：现在清空这个会话会随着彻底删除几条素材（新开一段会话的才问）；不给时面板上不写 */
+  clearMaterials?: (conversation: ConversationId) => number;
 }
 
 export interface AgentSettings {
@@ -492,7 +498,12 @@ export function createAgentSettings(options: AgentSettingsOptions): AgentSetting
         template: { id: template.id, title: template.title, content: template.content, placeholders: template.placeholders, allowEmpty: template.allowEmpty },
         effective: prompts.withPrefix(handle.systemPrompt()),
       },
-      clear: { how: handle.clearKind, pending: panel?.clearPending ?? false, ...(since.clearedAt === undefined ? {} : { lastAt: since.clearedAt }) },
+      clear: {
+        how: handle.clearKind,
+        pending: panel?.clearPending ?? false,
+        ...(since.clearedAt === undefined ? {} : { lastAt: since.clearedAt }),
+        ...(handle.clearKind === "new_session" && options.clearMaterials ? { materials: options.clearMaterials(handle.conversation) } : {}),
+      },
       context: {
         running: panel?.running ?? false,
         busy: panel?.busy ?? false,

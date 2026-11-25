@@ -32,7 +32,7 @@ import type { PluginDefinition } from "../plugins/host.ts";
 import { KERNEL } from "../plugins/kernel.ts";
 import { buildChildEnv } from "../process/child-env.ts";
 import { createJobObject } from "../process/job-object.ts";
-import { agentVoicesIn, voiceMaterialSource, voicePurge, voicesIn } from "../voice-records/index.ts";
+import { agentVoicePurge, agentVoicesIn, purgedAgentVoice, voiceMaterialSource, voicePurge, voicesIn } from "../voice-records/index.ts";
 import { agentIdOfConversation, ownVoiceOfAgent, voiceOfAgent } from "./agent-voice-ref.ts";
 import { VOICE, type VoiceApi } from "./api.ts";
 import { createDebugVoice } from "./debug-voice.ts";
@@ -80,11 +80,7 @@ const voiceRemoval: PluginDataRemoval = {
         const { voice } = event.payload as AgentVoiceEventPayload;
         return voice.text !== undefined && voice.text !== PURGED_TEXT;
       },
-      rewrite: (event) => {
-        const payload = event.payload as AgentVoiceEventPayload;
-        const { parts } = payload.voice;
-        return { ...payload, voice: { ...payload.voice, text: PURGED_TEXT, ...(parts ? { parts: parts.map((part) => ({ ...part, text: PURGED_TEXT })) } : {}) } } satisfies AgentVoiceEventPayload;
-      },
+      rewrite: (event) => purgedAgentVoice(event.payload as AgentVoiceEventPayload),
     },
   ],
   notices: [...VOICE_NOTICES],
@@ -114,8 +110,9 @@ export const voicePlugin: PluginDefinition = {
   contracts(ctx) {
     // 用户的语音：识别完成时算用户发言，文字是识别出的文字（声明进内核的素材库：停用时照样留原话副本）
     ctx.materialSources.register(voiceMaterialSource);
-    // 彻底删除：语音事件只去掉文字，连带改写消息、别的版本、重新识别成功后交给 agent 的通知
-    ctx.purge.register(voicePurge);
+    // 彻底删除：语音事件只去掉文字，连带改写消息、别的版本、重新识别成功后交给 agent 的通知；
+    // agent 的语音只在清空当前对话时连会话一起改（479：原文、口语稿换成删除标记，去掉对合成音频的引用）
+    ctx.purge.register(voicePurge, agentVoicePurge);
     // 发消息时收下语音 part、气泡菜单里的"重新识别"：插件没启用时回"语音插件没启用"
     ctx.requests.register("voiceIntake", { accept: (part, message) => ctx.active(VOICE).intake.accept(part, message) });
     ctx.requests.register("retryVoice", (params, idempotencyKey) => ctx.active(VOICE).retry(params, idempotencyKey));

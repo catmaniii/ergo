@@ -215,6 +215,11 @@ export function detailEventsOfTask(store: EventStore, task: { conversation?: str
   );
 }
 
+/** 一个会话里的调用的完整内容的事件（清空当前对话时找，479）：会话里的（含子 agent 的），按全局序号 */
+export function detailEventsOfConversation(store: EventStore, conversation: string): StoredEvent[] {
+  return detailEventsWhere(store, "conversation = ?", conversation);
+}
+
 /** 视图里一次调用的几列（不读负载）：删除项目时先按它们筛，要看负载的再逐条读（detailEventAt） */
 export interface DetailRow {
   globalSeq: number;

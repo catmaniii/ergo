@@ -111,6 +111,8 @@ describe("存成什么、哪些事件让它作废", () => {
 
   test("彻底删除、会话树、移除插件连数据删、删任务（自己的负责人）、删项目", () => {
     expect(chatCacheSignalOf(frame("secretary", 9, "messages_purged", { messages: [] }))).toEqual({ kind: "purged" });
+    // 清空当前对话（479，带 clearedThrough）：同样整份作废，手机上存的这一段丢掉
+    expect(chatCacheSignalOf(frame("maintainer:tm-t1", 9, "messages_purged", { messages: [], clearedThrough: 8 }))).toEqual({ kind: "purged" });
     expect(chatCacheSignalOf(frame("plugins", 2, "plugin_data_purged", { plugin: "voice" }))).toEqual({ kind: "plugin_purged" });
     expect(chatCacheSignalOf(frame("board", 2, "task", { task: { id: "t1", maintainerId: "tm-t1", deleted: true } }))).toEqual({ kind: "conversation_deleted", conversation: "maintainer:tm-t1" });
     // 借用项目负责人的任务删了，负责人的会话还在

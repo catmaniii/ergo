@@ -6,6 +6,7 @@
   "conversation.stoppedTurn": "你停止了这一轮",
   "conversation.session.who": "{name}（{agentId}）",
   "conversation.session.stopped": "{who}的会话已经停了",
+  "conversation.session.clearRefused": "这次没清空：之前的对话没能彻底删除（{reason}）",
   "conversation.session.navigating": "正在撤回或切换会话，等它做完再试",
   "conversation.session.rollbackNotStopped": "{who}这一轮没停下来，撤回没做（过一会儿再试）",
   "conversation.session.switchNotStopped": "{who}这一轮没停下来，切换分支没做（过一会儿再试）",

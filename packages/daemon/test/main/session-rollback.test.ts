@@ -145,7 +145,7 @@ describe("会话回退（秘书主会话）", { timeout: LONG_TEST_MS }, () => {
     expect((await phone.history(SECRETARY)).messages.map((m) => ("message" in m ? textOf({ message: m.message }) : ""))).toEqual(["第一句", "一", "<branch_summary>"]);
   });
 
-  it("只在这段会话里有回退点：清空当前对话之前的消息回不去，之后的照常能回", async () => {
+  it("只在这段会话里有回退点：清空当前对话之前的消息回不去（479 起已经彻底删除了，没有这条消息），之后的照常能回", async () => {
     const td = await startTestDaemon({ secretary: [say("一"), say("二"), say("三")] });
     const phone = await TestFrontend.connect(td.url);
     await phone.subscribe({ [SECRETARY]: 0 });
@@ -157,8 +157,8 @@ describe("会话回退（秘书主会话）", { timeout: LONG_TEST_MS }, () => {
     await waitTurns(phone, 2);
     const later = await phone.sendText("清空之后说的第二句");
     await waitTurns(phone, 3);
-    expect(await rollback(phone, { messageId: first.messageId }, "k-old")).toMatchObject({ ok: false, error: { code: "not_allowed", message: expect.stringContaining("清空、换模型之后") } });
-    expect((await preview(td.url, { messageId: first.messageId })).status).toBe(400);
+    expect(await rollback(phone, { messageId: first.messageId }, "k-old")).toMatchObject({ ok: false, error: { code: "not_found", message: "这个会话里没有这条消息" } });
+    expect((await preview(td.url, { messageId: first.messageId })).status).toBe(404);
     expect(ok<RollbackSessionResult>(await rollback(phone, { messageId: later.messageId }, "k-new")).branchId).toBe("b1");
   });
 

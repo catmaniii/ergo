@@ -105,6 +105,8 @@ export function commandOrigin(payload: MemoryCommandEventPayload): UserActionOpt
       return { actor: "user", via: "删个人档案时连带" };
     case "data_source":
       return { actor: "user", via: "断开数据源时连带" };
+    case "conversation_clear":
+      return { actor: "user", via: "清空当前对话时连带" };
     default:
       return { actor: "user", via: "经记忆删除卡" };
   }

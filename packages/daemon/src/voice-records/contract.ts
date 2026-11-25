@@ -14,6 +14,7 @@
 // 语音是插件（voice/），这里是内核的数据契约（voice-records/index.ts）：素材来源和改写函数由语音插件在它的数据契约里登记
 // （ADR-0027：不管开没开都登记，停用也不撤），设置里成批删除时没有素材的语音（voicePurgeTargets）由内核直接用——语音插件停用了照样删得掉。
 import {
+  type AgentVoiceEventPayload,
   EVENT_TYPES,
   INTERVIEW_CONTEXT,
   isDeletedEventPayload,
@@ -86,6 +87,27 @@ function messagesOf(store: EventStore, voice: VoiceRecord): StoredEvent[] {
     return (e.payload as MessageEventPayload).message.parts.some((p) => p.type === "voice" && p.voiceId === voice.id);
   });
 }
+
+/**
+ * agent 的语音（清空当前对话时连会话里的一起改，479；移除语音插件时连数据删也用它）：送进 TTS 的原文（"转文字"展开的那段）、
+ * 各段的口语稿换成删除标记，状态、时长、参考音色不变。合成出的音频由清空那边按媒体 id 删（没人引用的），这里去掉对它的引用
+ * 只在清空时（removeAudio）：移除插件时音频文件由插件的"连数据删"删，事件照旧记着
+ */
+export function purgedAgentVoice(payload: AgentVoiceEventPayload, removeAudio = false): AgentVoiceEventPayload {
+  const voice = { ...payload.voice };
+  if (removeAudio) {
+    delete voice.mediaId;
+    delete voice.segments;
+  }
+  if (voice.text !== undefined) voice.text = PURGED_TEXT;
+  if (voice.parts) voice.parts = voice.parts.map((part) => ({ ...part, text: PURGED_TEXT }));
+  return { ...payload, voice };
+}
+
+export const agentVoicePurge: PurgeRewriter = {
+  eventType: EVENT_TYPES.agentVoice,
+  rewrite: (event) => purgedAgentVoice(event.payload as AgentVoiceEventPayload, true),
+};
 
 export const voicePurge: PurgeRewriter = {
   eventType: EVENT_TYPES.voice,

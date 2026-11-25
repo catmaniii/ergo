@@ -1,8 +1,9 @@
 // 主切面：每个 agent 的会话里一个 ⚙。
 // - 单独的提示词：存在数据目录配置区（agent-prompts/，按 agent 分）、读回、面板上拼出实际用的系统提示，从这个 agent 的下一轮起按新的；
 //   占位符照它的通用模板查，写错的存不进去；整份自己写的替换通用模板，能恢复用通用模板；
-// - 清空当前对话：新开一段会话，模型看到的上下文里没有之前的聊天（旧消息还在事件日志里，会话里一条分隔线）；任务的计划、阶段
-//   照常作为上下文给到新的一段；在处理一条时等它说完再清；项目负责人的清空就是重置负责人（新的一段只凭项目档案，设置跟着项目走）；
+// - 清空当前对话：新开一段会话，模型看到的上下文里没有之前的聊天（479 起之前的彻底删除，会话里一条分隔线；删了哪些见
+//   conversation-clear-purge.test.ts）；任务的计划、阶段照常作为上下文给到新的一段；在处理一条时等它说完再清，排着的那一句抄到
+//   分隔线后面交给新的一段；项目负责人的清空就是重置负责人（新的一段只凭项目档案，设置跟着项目走，旧会话照旧留着）；
 // - 上下文用量和"现在压缩"：用量和 token 账本里最近一次调用的对得上，窗口是子进程报的；"现在压缩"经宿主协议的 compact 真的压缩，
 //   压缩那次照常记账（用途"压缩"），时间线上记一笔"这里压缩过一次"。
 import fs from "node:fs";
@@ -12,6 +13,7 @@ import {
   type ConversationId,
   CHANNELS,
   EVENT_TYPES,
+  isDeletedEventPayload,
   maintainerChannel,
   type MessageEventPayload,
   type SegmentEventPayload,
@@ -134,8 +136,8 @@ describe("单独的提示词：存、读回、拼出实际的提示，下一轮�
   });
 });
 
-describe("清空当前对话：新开一段会话，旧的不删", () => {
-  it("秘书：清空后模型看到的上下文里没有之前的聊天，旧消息还在事件日志里，会话里一条分隔线；同一个幂等键只清一次", async () => {
+describe("清空当前对话：新开一段会话，之前的彻底删除", () => {
+  it("秘书：清空后模型看到的上下文里没有之前的聊天，之前的消息换成删除标记，会话里一条分隔线；同一个幂等键只清一次", async () => {
     const { url, daemon } = await startTestDaemon({ secretary: echoes(3) });
     const frontend = await TestFrontend.connect(url);
     await frontend.subscribe({ [SECRETARY]: 0 });
@@ -150,12 +152,13 @@ describe("清空当前对话：新开一段会话，旧的不删", () => {
     expect(after).toContain("[user] 暗号是什么");
     expect(after).not.toContain("蓝鲸");
 
-    const all = daemon.store.read(SECRETARY, 0, EVENT_TYPES.message).map((e) => e.payload as MessageEventPayload);
-    const dividers = all.filter((m) => m.message.parts.some((p) => p.type === "conversation_cleared"));
+    const all = daemon.store.read(SECRETARY, 0, EVENT_TYPES.message).map((e) => (isDeletedEventPayload(e.payload) ? undefined : (e.payload as MessageEventPayload)));
+    const dividers = all.filter((m) => m?.message.parts.some((p) => p.type === "conversation_cleared"));
     expect(dividers).toHaveLength(1);
     expect(dividers[0]!.message.speaker).toBe("system");
-    const order = all.map((m) => (m.message.parts.some((p) => p.type === "conversation_cleared") ? "<清空>" : textOf(m).slice(0, 5)));
-    expect(order.indexOf("<清空>")).toBeGreaterThan(order.indexOf("暗号是蓝鲸"));
+    const order = all.map((m) => (m === undefined ? "<已删除>" : m.message.parts.some((p) => p.type === "conversation_cleared") ? "<清空>" : textOf(m).slice(0, 5)));
+    // 分隔线之前的（你说的、它回的）都换成了删除标记
+    expect(order.slice(0, order.indexOf("<清空>")).every((m) => m === "<已删除>")).toBe(true);
     expect(order.indexOf("暗号是什么")).toBeGreaterThan(order.indexOf("<清空>"));
   });
 
@@ -175,7 +178,7 @@ describe("清空当前对话：新开一段会话，旧的不删", () => {
     expect((await agentSettingsApi.view(url, "secretary")).body.clear.pending).toBe(false);
   });
 
-  it("秘书在说话时点了清空、用户接着又说一句（秘书不收插话，排着）：这一句交给新开的那一段，不交给旧的子进程", async () => {
+  it("秘书在说话时点了清空、用户接着又说一句（秘书不收插话，排着）：这一句抄到分隔线后面交给新开的那一段，不交给旧的子进程", async () => {
     // 每次拉起剧本从头来：旧的子进程接着往下是第二步，新拉起的又是第一步
     const slow = "好的，我慢慢说。".repeat(20);
     const { url, dataDir } = await startTestDaemon({ secretary: [say(slow), say("这是旧的子进程接着回的")], secretaryTokensPerSecond: 30 });
@@ -189,8 +192,9 @@ describe("清空当前对话：新开一段会话，旧的不删", () => {
 
     const order = messagesOf(frontend, SECRETARY).map((m) => (m.message.parts.some((p) => p.type === "conversation_cleared") ? "<清空>" : `${m.message.speaker}:${textOf(m).slice(0, 6)}`));
     expect(order.indexOf("<清空>")).toBeGreaterThan(order.indexOf("agent:好的，我慢慢"));
-    // 第二句的回复在分隔线之后，是新拉起的子进程回的
+    // 第二句的回复在分隔线之后，是新拉起的子进程回的；第二句本身也抄到了分隔线后面（原来那条随之前的一起删）
     expect(order.at(-1)).toBe("agent:好的，我慢慢");
+    expect(order.lastIndexOf("user:暗号是什么")).toBeGreaterThan(order.indexOf("<清空>"));
     expect(order).not.toContain("agent:这是旧的子进");
     // 新开的那一段会话里有第二句，没有清空之前的
     const marker = messagesOf(frontend, SECRETARY).find((m) => m.message.parts.some((p) => p.type === "conversation_cleared"))!;

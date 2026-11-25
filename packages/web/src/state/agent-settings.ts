@@ -44,6 +44,27 @@ export const AGENT_CLEAR_COPY: Readonly<Record<AgentClearKind, { button: string;
   }),
 };
 
+/** 清空的确认框里写的：删什么、由你的话整理出的几条素材（0 条不写）、删不掉的、不能恢复 */
+export interface AgentClearConfirm {
+  readonly body: string;
+  readonly materials: string | undefined;
+  readonly limits: string | undefined;
+  readonly final: string | undefined;
+}
+
+/** 清空的确认框（479 起新开一段会话的清空就是彻底删除，素材条数按实际数）；项目负责人的重置负责人照旧只有一段 */
+export function agentClearConfirm(view: AgentSettingsView): AgentClearConfirm {
+  const copy = AGENT_CLEAR_COPY[view.clear.how];
+  if (view.clear.how !== "new_session") return { body: copy.body, materials: undefined, limits: undefined, final: undefined };
+  const count = view.clear.materials ?? 0;
+  return {
+    body: copy.body,
+    materials: count > 0 ? t("state.agentSettings.clear.newSession.materials", { count }) : undefined,
+    limits: t("state.agentSettings.clear.newSession.limits"),
+    final: t("state.agentSettings.clear.newSession.final"),
+  };
+}
+
 /** 打开某种写法时编辑框里的初始内容：正在用这种写法的就是它；整份自己写从通用模板复制一份；追加从空的开始 */
 export function agentPromptDraft(view: AgentSettingsView, mode: AgentPromptMode): string {
   if (view.prompt.state === mode) return view.prompt.content;

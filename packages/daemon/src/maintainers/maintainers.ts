@@ -214,6 +214,7 @@ export function createMaintainers(options: MaintainersOptions): Maintainers {
       const now = () => host.tasks.get(task.id) ?? task;
       return {
         agentId: maintainerId,
+        conversation,
         kind: "task",
         label: isPlainTask(task)
           ? t("maintainers.label.plain", { id: task.id, title: task.title })

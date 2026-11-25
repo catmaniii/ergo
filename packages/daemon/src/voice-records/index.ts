@@ -21,5 +21,5 @@ export {
   voicesView,
 } from "./views.ts";
 export { agentVoicesIn, agentVoicesOfMessages, agentVoicesView, getAgentVoice, recentToolVoices, toolVoicesAwaitingTurnEnd, toolVoicesOfTurn, unsettledAgentVoices } from "./agent-views.ts";
-export { purgedVoice, VOICE_TRANSCRIPT_CONTEXT, voiceMaterialSource, voicePurge, voicePurgeTargets, voiceRetryNoticeKey } from "./contract.ts";
+export { agentVoicePurge, purgedAgentVoice, purgedVoice, VOICE_TRANSCRIPT_CONTEXT, voiceMaterialSource, voicePurge, voicePurgeTargets, voiceRetryNoticeKey } from "./contract.ts";
 export { SEND_VOICE_TOOL } from "./names.ts";

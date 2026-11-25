@@ -62,6 +62,11 @@ export const AgentClearView = Type.Object({
   pending: Type.Boolean(),
   /** 上一次清空（重置）的时间；没清过没有 */
   lastAt: Type.Optional(Type.String()),
+  /**
+   * 新开一段会话的（479 起清空就是彻底删除）：现在点清空会随着彻底删除的素材条数（这个会话里由你的话整理出的），确认框里写；
+   * 项目负责人的重置负责人没有
+   */
+  materials: Type.Optional(Type.Integer({ minimum: 0 })),
 });
 export type AgentClearView = Static<typeof AgentClearView>;
 

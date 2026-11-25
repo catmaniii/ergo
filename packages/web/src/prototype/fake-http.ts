@@ -297,6 +297,11 @@ export interface FakeNotifyPush {
   pushNotifySettings(view: NotifySettingsView): void;
 }
 
+/** 假连接里清空一个会话的那一半（479：会话里记分隔线、推 messages_purged） */
+export interface FakeConversationClear {
+  clearConversation(conversation: ConversationId): void;
+}
+
 export interface FakePluginSettings {
   pluginList(): PluginsView;
   pluginAction(name: string, action: PluginAction, purgeData: boolean): PluginActionResult;
@@ -349,6 +354,7 @@ export class FakeDaemonHttp implements DaemonHttp {
   private readonly pluginSettings: FakePluginSettings | undefined;
   private readonly safetyPush: FakeSafetyPush | undefined;
   private readonly notifyPush: FakeNotifyPush | undefined;
+  private readonly conversationClear: FakeConversationClear | undefined;
   /** 原型"启动"的时间（语音模型的状态用） */
   private readonly startedAt = new Date().toISOString();
   /** 记忆的设置 */
@@ -402,10 +408,11 @@ export class FakeDaemonHttp implements DaemonHttp {
     on: () => this.pluginOn("voice"),
     import: (name, audio) => this.importReferenceVoice({ name, audio }),
     remove: (voiceId) => void this.removeReferenceVoice(voiceId),
-  });
+    // 清空就是彻底删除（479）：假连接在会话里记分隔线、推 messages_purged
+  }, (conversation) => this.conversationClear?.clearConversation(conversation));
 
   /** fake：原型的假连接（它在工作日历频道、名字频道上推事件，和守护进程一样） */
-  constructor(fake?: FakeWorkdayCalendar & FakeAssistantName & FakeUserName & FakeRollbacks & FakeLanguage & FakePluginSettings & FakeSafetyPush & FakeNotifyPush) {
+  constructor(fake?: FakeWorkdayCalendar & FakeAssistantName & FakeUserName & FakeRollbacks & FakeLanguage & FakePluginSettings & FakeSafetyPush & FakeNotifyPush & FakeConversationClear) {
     this.workdayCalendar = fake;
     this.rollbacks = fake;
     this.assistantName = fake;
@@ -414,6 +421,7 @@ export class FakeDaemonHttp implements DaemonHttp {
     this.pluginSettings = fake;
     this.safetyPush = fake;
     this.notifyPush = fake;
+    this.conversationClear = fake;
   }
 
   upload(file: File, options: { onProgress(progress: UploadProgress): void; signal: AbortSignal }): Promise<UploadedMedia> {

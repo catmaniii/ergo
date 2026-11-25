@@ -4087,6 +4087,50 @@ describe.skipIf(!CHROME)("打开页面不崩（构建产物在真的 Chrome 里�
     expect(found).toEqual(confirms.map(([name]) => ({ name, ...ok })));
   }, 60_000);
 
+  // 479：清空当前对话就是彻底删除——确认框写清删什么、由你的话整理出的几条素材、删不掉的、不能恢复，按钮"清空并彻底删除"；
+  // 清完会话里只剩"之前的对话已经彻底删除 · 时间"一行，之前的不显示、翻不上去（原型里秘书那段编的 23 条素材）
+  test("清空当前对话：确认框写着素材条数和删不掉的，清空并彻底删除之后只剩那一行", async () => {
+    for (const viewport of [
+      { width: 1280, height: 800 },
+      { width: 390, height: 844 },
+    ]) {
+      const { page, errors } = await open(viewport);
+      try {
+        await page.evaluate(`window.location.hash = "#/secretary"`);
+        await page.waitForTimeout(400);
+        expect(await page.locator("body").innerText()).toContain("我爸生日是1962年6月18日");
+        // 电脑宽：会话头上的 ⚙；手机宽：⋯ 菜单里的"这个 agent 的设置"
+        if (viewport.width > 600) await page.click(".agent-gear");
+        else {
+          await page.click(".topbar .th-more");
+          await page.getByRole("menuitem", { name: "这个 agent 的设置" }).click();
+        }
+        await page.waitForSelector(".agent-panel");
+        await page.click('.agent-panel button:has-text("清空当前对话")');
+        const dialog = page.locator(".clear-confirm");
+        await dialog.waitFor();
+        const said = await dialog.innerText();
+        expect(said).toContain("全部内容都会彻底删除");
+        expect(said).toContain("由你的话整理出的 23 条素材一起彻底删除");
+        expect(said).toContain("删不掉的");
+        expect(said).toContain("清空后不能恢复");
+        await page.getByRole("button", { name: "清空并彻底删除" }).click();
+        await page.waitForFunction(`!document.querySelector(".clear-confirm")`, undefined, { timeout: 5_000 });
+        // 关掉 ⚙，会话里只剩那一行
+        await page.keyboard.press("Escape");
+        await page.locator(".cleared-divider.purged").waitFor({ timeout: 5_000 });
+        expect(await page.locator(".cleared-divider.purged").innerText()).toContain("之前的对话已经彻底删除");
+        expect(await page.locator(".cleared-earlier").count()).toBe(0);
+        const text = await page.locator("body").innerText();
+        expect(text).not.toContain("我爸生日是1962年6月18日");
+        expect(text).not.toContain("帮我规划一下十一月去西安的行程");
+      } finally {
+        await page.close();
+      }
+      expect(errors).toEqual([]);
+    }
+  }, 90_000);
+
   // 2026-10-30 重排这一页（用户说结构"是拼上去的"、并且"选了自定义还只看到 DeepSeek 的 key"）：
   // - API key 按服务商逐条列出（一个服务商一行，各有一个输入框和保存），换 key 不用先换服务商——给"另一个服务商"填 key 也在这里；
   // - 连通测试挪到 API key 那一块的底部（按钮是"测一下当前服务商"），测的是设置里选中的那个（自定义时连它那块的草稿一起）；

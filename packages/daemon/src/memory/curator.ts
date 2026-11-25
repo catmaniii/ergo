@@ -38,7 +38,7 @@ import { type AutoCompactSetting, type MessageEnvelope, type MessagesPurgedEvent
 import type { AgentManager } from "../agent-manager/agent-manager.ts";
 import type { HostTool, HostToolCall, HostToolOutput } from "../agent-manager/host-tools.ts";
 import type { AgentHandle } from "../agent-settings/index.ts";
-import { AgentSession } from "../conversation/agent-session.ts";
+import { AgentSession, type AgentSessionOptions } from "../conversation/agent-session.ts";
 import { buildAgentNotice } from "../conversation/messages.ts";
 import { type SessionTools, sessionVoice } from "../conversation/session-tools.ts";
 import type { StreamHub } from "../conversation/stream-hub.ts";
@@ -135,6 +135,8 @@ export interface MemoryCuratorOptions {
   configuredVision: () => Readonly<Record<string, boolean>>;
   /** 彻底删除之后会话文件要改写哪些原话；不给就不改写 */
   sessionRewriteFor?: (purges: readonly MessagesPurgedEventPayload[]) => Omit<SessionRewriteRequest, "sessionDir">;
+  /** 清空当前对话就是彻底删除（479，conversation/clear-purge.ts）；不给就照旧只记分隔线 */
+  clearPurge?: AgentSessionOptions["clearPurge"];
   /** 了解你访谈（记忆插件提供的服务）：不给就没有访谈工具 */
   interviews?: MemoryInterviews;
   /** 访谈里听到的档案信息出核对卡（快速动作 personal_file，总是出卡）；不给就提不了 */
@@ -287,6 +289,7 @@ export function startMemoryCurator(options: MemoryCuratorOptions): MemoryCurator
     configuredVision: options.configuredVision,
     interruptedNote: (quoted) => t(quoted ? "memory.curator.interruptedQuoted" : "memory.curator.interrupted", { quoted }),
     ...(options.sessionRewriteFor === undefined ? {} : { sessionRewriteFor: options.sessionRewriteFor }),
+    ...(options.clearPurge === undefined ? {} : { clearPurge: options.clearPurge }),
     // 自动压缩点（420）：每轮结束时现取，过了就在回复交出去之后压缩
     ...(options.autoCompact === undefined ? {} : { autoCompact: options.autoCompact }),
   });
@@ -397,6 +400,7 @@ export function startMemoryCurator(options: MemoryCuratorOptions): MemoryCurator
   return {
     agentHandle: () => ({
       agentId: MEMORY_CURATOR_AGENT_ID,
+      conversation,
       kind: "curator",
       label: label(),
       template: "memory-curator",
