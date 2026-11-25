@@ -15,7 +15,7 @@
 // 或错误；原型里刚上传的文本文件也能预览（读选的那个文件）。
 // 设置里的删除素材（能看每条的内容；在记忆 · 素材，能按时间段、种类、会话、关键词筛）：假素材照假会话编
 // （fake-materials.ts），删了只在这一页的内存里。
-import type { DaemonHttp, MapPreviewImage } from "../app/daemon-http.ts";
+import type { DaemonHttp, MapPreviewImage, NewAgentRole } from "../app/daemon-http.ts";
 import type { BackgroundAgentList, BackgroundAgentTranscript } from "../state/index.ts";
 import { fakeBackgroundAgents, fakeBackgroundTranscript } from "./fake-background-agents.ts";
 import { fakeFormat, fakeText } from "./fake-content.ts";
@@ -33,7 +33,6 @@ import type {
   AgentAutoCompactBody,
   AgentModelBody,
   AgentRuntimeBody,
-  AgentRoleBody,
   AgentRolesView,
   AgentRoleUpdateBody,
   AgentPromptBody,
@@ -178,7 +177,7 @@ import type {
   DoctorWatchKey,
   DoctorWatchView,
 } from "../state/index.ts";
-import { AUTO_COMPACT_DEFAULT, AUTO_COMPACT_MAX, AUTO_COMPACT_MIN, autoCompactDefaultOf, autoCompactProblem, copyWebSettings, nowIso, CUSTOM_PROVIDER_ID, DEFAULT_MEMORY_SETTINGS, MEMORY_CURATOR_CONVERSATION, DEFAULT_SECRETARY_SKILLS, DEFAULT_WEB_SETTINGS, effectiveModelChoice, effectiveWebQueue, framePreviewOf, IMPORT_NAME_PATTERN, MEDIA_FRAME_MAX_BYTES, MEDIA_TEXT_MAX_BYTES, mediaPreviewOf, MODEL_AGENTS, modelKeyOf, pdfPreviewOf, reopenScope, t, textPreviewOf, webSettingsProblem } from "../state/index.ts";
+import { AUTO_COMPACT_DEFAULT, AUTO_COMPACT_MAX, AUTO_COMPACT_MIN, autoCompactDefaultOf, autoCompactProblem, copyWebSettings, nowIso, CUSTOM_PROVIDER_ID, DEFAULT_MEMORY_SETTINGS, MEMORY_CURATOR_CONVERSATION, DEFAULT_SECRETARY_SKILLS, DEFAULT_WEB_SETTINGS, effectiveModelChoice, effectiveWebQueue, framePreviewOf, IMPORT_NAME_PATTERN, MEDIA_FRAME_MAX_BYTES, MEDIA_TEXT_MAX_BYTES, mediaPreviewOf, MODEL_AGENTS, modelKeyOf, pdfPreviewOf, REFERENCE_VOICE_MAX_MS, REFERENCE_VOICE_TRIM_TARGET_MS, reopenScope, t, textPreviewOf, webSettingsProblem } from "../state/index.ts";
 import { demoParam, FAKE_SAFETY_START, fakeServerWebVersion } from "./fake-connection.ts";
 import { fakeMemoryClaim, fakeMemoryClaims, fakeMemoryQuestions, fakeMemoryStrategies, fakeMemorySummary } from "./fake-memory-graph.ts";
 import { FakeDataSources } from "./fake-data-sources.ts";
@@ -348,19 +347,26 @@ export class FakeDaemonHttp implements DaemonHttp {
   private memorySettingsValue: MemorySettingsView = { ...DEFAULT_MEMORY_SETTINGS };
   /** 原型里开着的访谈（点了记忆管理员对话里的"开始访谈"才有） */
   private fakeInterview: string | undefined;
-  /** 原型的参考音色（只在内存里）：一开始有一条从长录音里自动截出来的（472，方便截图看"从 2 分 10 秒的录音里截了开头 14.6 秒"） */
+  /**
+   * 原型的录音（参考音色，只在内存里）：编的三段，和体检里"有 3 段录音，默认角色用的是「示例音色」那段"、会话里那两段语音对得上——
+   * 示例音色是全局选中的那段（默认角色"二狗"的录音），小张的声音是角色"小张"自己的（fake-agent-settings.ts）；
+   * 还有一段以前导入、现在没有角色在用的，是从长录音里自动截出来的（472，方便截图看"从 2 分 10 秒的录音里截了开头 14.6 秒"）。
+   * 原型里没有录音本身，试听没声；设置里新传的录音用本地的 object URL 试听
+   */
   private voices: ReferenceVoice[] = [
+    { id: "v-sample", name: "示例音色", referenceText: "你好，我是你的个人助理，有什么事尽管交给我。", durationMs: 6400, sha256: "", importedAt: "2026-10-20T10:12:00+08:00" },
+    { id: "v-sample-2", name: "小张的声音", referenceText: "记账本这周的报表做好了，我给你念一下重点。", durationMs: 8200, sha256: "", importedAt: "2026-11-02T21:30:00+08:00" },
     {
       id: "v-proto-trimmed",
       name: "示例音色（长录音）",
       referenceText: "大家好，今天跟大家聊聊周末去爬山的事。天气特别好，山顶的风也不大，我们在上面待了快一个小时。",
       durationMs: 14_600,
       sha256: "",
-      importedAt: fakeDay(-3, 21, 30).toISOString(),
+      importedAt: "2026-11-08T21:30:00+08:00",
       trimmedFromMs: 130_000,
     },
   ];
-  private currentVoice: string | undefined;
+  private currentVoice: string | undefined = "v-sample";
   /** 原型的工具调用完整内容：编的一份，"现在就清理"后可清的清掉 */
   private storage: ToolCallStorageView = {
     bytes: 327_155_712,
@@ -381,12 +387,14 @@ export class FakeDaemonHttp implements DaemonHttp {
     () => this.userNames?.userNameView().name,
     (name) => void this.userNames?.setUserName(name),
   );
-  /** 原型里每个 agent 的 ⚙ */
-  private readonly agentPanels = new FakeAgentSettings(
-    this.prompts,
-    () => this.models,
-    () => this.voiceList(),
-  );
+  /** 原型里每个 agent 的 ⚙（角色表也在这里：默认角色的录音是这里全局选中的那段，给角色传录音导入到这里；语音插件停用了没有录音） */
+  private readonly agentPanels = new FakeAgentSettings(this.prompts, () => this.models, {
+    list: () => this.voiceList(),
+    select: (voiceId) => void (this.currentVoice = voiceId),
+    on: () => this.pluginOn("voice"),
+    import: (name, audio) => this.importReferenceVoice({ name, audio }),
+    remove: (voiceId) => void this.removeReferenceVoice(voiceId),
+  });
 
   /** fake：原型的假连接（它在工作日历频道、名字频道上推事件，和守护进程一样） */
   constructor(fake?: FakeWorkdayCalendar & FakeAssistantName & FakeUserName & FakeRollbacks & FakeLanguage & FakePluginSettings & FakeSafetyPush) {
@@ -921,13 +929,25 @@ export class FakeDaemonHttp implements DaemonHttp {
     return Promise.resolve(this.voiceList());
   }
 
-  importReferenceVoice(input: { name: string; referenceText?: string; audio: Blob }): Promise<ReferenceVoice> {
+  async importReferenceVoice(input: { name: string; referenceText?: string; audio: Blob }): Promise<ReferenceVoice> {
     const id = `v-proto${++this.seq}`;
+    const url = URL.createObjectURL(input.audio);
+    // 时长按浏览器读到的算；长的照守护进程的样子"截"一段（原型里不真截，只写截了多少）
+    const length = await audioLengthMs(url);
+    const trimmed = length > REFERENCE_VOICE_MAX_MS;
     // 原型里没有真的识别进程：没给逐字稿时填一段编的（真跑时由守护进程自动识别）
-    const voice: ReferenceVoice = { id, name: input.name.trim(), referenceText: input.referenceText?.trim() || "这是原型里自动识别出来的逐字稿。", durationMs: 0, sha256: "", importedAt: new Date().toISOString() };
-    this.urls.set(`voice:${id}`, URL.createObjectURL(input.audio));
+    const voice: ReferenceVoice = {
+      id,
+      name: input.name.trim(),
+      referenceText: input.referenceText?.trim() || "这是原型里自动识别出来的逐字稿。",
+      durationMs: trimmed ? REFERENCE_VOICE_TRIM_TARGET_MS : length,
+      sha256: "",
+      importedAt: new Date().toISOString(),
+      ...(trimmed ? { trimmedFromMs: length } : {}),
+    };
+    this.urls.set(`voice:${id}`, url);
     this.voices = [...this.voices, voice];
-    return Promise.resolve(voice);
+    return voice;
   }
 
   selectReferenceVoice(voiceId: string): Promise<ReferenceVoiceList> {
@@ -1241,8 +1261,14 @@ export class FakeDaemonHttp implements DaemonHttp {
     return Promise.resolve(this.agentPanels.rolesView());
   }
 
-  createAgentRole(body: AgentRoleBody): Promise<AgentRolesView> {
-    return attempt(() => this.agentPanels.createRole(body));
+  createAgentRole(body: NewAgentRole): Promise<AgentRolesView> {
+    const { audio, ...rest } = body;
+    if (audio !== undefined) return this.agentPanels.createRoleWithRecording(rest.name, audio);
+    return attempt(() => this.agentPanels.createRole(rest));
+  }
+
+  setAgentRoleVoice(roleId: string, audio: Blob): Promise<AgentRolesView> {
+    return this.agentPanels.setRoleRecording(roleId, audio);
   }
 
   updateAgentRole(roleId: string, body: AgentRoleUpdateBody): Promise<AgentRolesView> {
@@ -1717,6 +1743,24 @@ export class FakeDaemonHttp implements DaemonHttp {
 }
 
 /** 今天往后数 offset 天的 hh:mm（原型的备份用） */
+/** 浏览器读到的录音时长（毫秒）：读不出来（格式不认、读太久）的是 0 */
+function audioLengthMs(url: string): Promise<number> {
+  if (typeof Audio === "undefined") return Promise.resolve(0);
+  return new Promise((resolve) => {
+    const audio = new Audio();
+    const done = (ms: number) => {
+      clearTimeout(timer);
+      audio.removeAttribute("src");
+      resolve(ms);
+    };
+    const timer = setTimeout(() => done(0), 3000);
+    audio.preload = "metadata";
+    audio.onloadedmetadata = () => done(Number.isFinite(audio.duration) ? Math.round(audio.duration * 1000) : 0);
+    audio.onerror = () => done(0);
+    audio.src = url;
+  });
+}
+
 function fakeDay(offset: number, hh: number, mm: number): Date {
   const d = new Date();
   d.setDate(d.getDate() + offset);

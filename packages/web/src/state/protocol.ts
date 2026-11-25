@@ -839,6 +839,7 @@ export type {
   AgentRolesView,
   AgentRoleUpdateBody,
   AgentRoleView,
+  AgentRoleVoiceBody,
 } from "@ergo/protocol";
 // 设置里的"模型"：agent、思考档位、设置和设置页的样子、连通测试的结果；
 // 还有在网页上填 key 的请求体（{ key }）、写完之后什么时候生效（now / restart）；

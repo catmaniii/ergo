@@ -252,15 +252,15 @@ function about(name: string): Omit<PluginInfo, "state" | "needs" | "neededBy" | 
     return {
       name,
       title: say("语音", "Voice"),
-      summary: say("按住说话发语音、识别成文字；二狗用语音回复、发语音，设置里管参考音色", "Hold to talk and send voice messages, transcribed to text; ergo replies and sends messages by voice; manage reference voices in Settings"),
+      summary: say("按住说话发语音、识别成文字；二狗用语音回复、发语音，设置里给角色传录音", "Hold to talk and send voice messages, transcribed to text; ergo replies and sends messages by voice; upload role recordings in Settings"),
       brings: { tools: [say("口语总结", "Spoken summary"), say("发语音", "Send voice message")], cards: [], jobs: [] },
       removal: {
         deletes: [
           say("你发过的语音的录音", "Recordings of the voice messages you sent"),
           say("二狗合成出的语音（音频文件）", "Voice messages ergo synthesized (the audio files)"),
           say("语音记录里的文字：识别出的文字、二狗念的原文（聊天里语音气泡的「转文字」）", 'Text in voice records: what was recognized and what ergo read aloud ("To text" on voice bubbles in chats)'),
-          say("参考音色（设置 · 语音里导入的录音和逐字稿）", "Reference voices (the recordings and transcripts imported in Settings · Voice)"),
-          say("待办里「语音识别不可用」「要合成语音，得先导入参考音色」这两种说明", 'Notes in the inbox like "Speech recognition unavailable" and "Import a reference voice to get voice replies"'),
+          say("角色的录音（设置 · 角色与语音里上传的录音和逐字稿）", "Role recordings (the recordings and transcripts uploaded in Settings · Roles & voice)"),
+          say("待办里「语音识别不可用」「要合成语音，得先给默认角色上传录音」这两种说明", 'Notes in the inbox like "Speech recognition unavailable" and "Upload a recording for the default role to get voice replies"'),
         ],
         keeps: [
           say("会话里转写成文字交给过二狗的那部分（二狗看到的语音转写、它的回话）：归会话，不删", "What reached ergo as text in conversations (the transcripts ergo saw and its replies): it belongs to the conversation and stays"),

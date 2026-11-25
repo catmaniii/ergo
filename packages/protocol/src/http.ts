@@ -792,6 +792,11 @@ export const HTTP_PATHS = {
   /** 给一个 agent 选角色（PUT，请求体 AgentRoleAssignmentBody，null = 跟默认角色，响应 AgentRolesView） */
   agentRoleAssignment: (agentId: string) => api(AGENT_ROLES, ASSIGNMENTS, agentId),
   /**
+   * 给角色换一段录音（POST，请求体 AgentRoleVoiceBody，响应 AgentRolesView；471）：导入、用上、旧的那段没人用就删。
+   * 本机没有 ffmpeg、识别用不了回 503，录音转不了回 400，语音插件没启用回 400
+   */
+  agentRoleVoice: (roleId: string) => api(AGENT_ROLES, roleId, VOICE),
+  /**
    * 每个 agent 自己的名字和音色：**只保留 GET 兼容**，返回从角色算出来的结果（AgentProfilesView）；
    * PUT 已经没有了（回 400，指向 /api/agent-roles/assignments/<agent id>）
    */
@@ -968,6 +973,7 @@ export type HttpRoute =
   | { route: "agent_role"; roleId: string }
   | { route: "agent_default_role" }
   | { route: "agent_role_assignment"; agentId: string }
+  | { route: "agent_role_voice"; roleId: string }
   | { route: "debug_recognize" }
   | { route: "debug_speak" }
   | { route: "page_voice" }
@@ -1136,6 +1142,8 @@ export function parseHttpPath(pathname: string): HttpRoute | undefined {
     if (id === undefined) return { route: "agent_roles" };
     if (item !== undefined) return undefined;
     if (id === ASSIGNMENTS) return tail === undefined ? undefined : { route: "agent_role_assignment", agentId: tail };
+    // 给角色换一段录音（471）
+    if (tail === VOICE && id !== DEFAULT) return { route: "agent_role_voice", roleId: id };
     if (tail !== undefined) return undefined;
     return id === DEFAULT ? { route: "agent_default_role" } : { route: "agent_role", roleId: id };
   }

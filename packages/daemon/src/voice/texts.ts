@@ -172,7 +172,7 @@ export const SEND_VOICE_RESULT = {
   nothingToSay: "口语稿里没有念得出来的字，没有发。",
   unspeakable: "口语稿里有代码块、表格、图片或者链接地址这类念不出来的内容，没有发：去掉它们再发（念不出来的照常用文字发）。",
   tooLong: (estimated: number, pace: SpokenPace) => `太长了，没有发：念出来约 ${Math.ceil(estimated)} 秒，缩到 ${pace.maxSeconds} 秒以内（大约 ${charsOf(pace)} 个字）再发，放不下就分几次发。`,
-  noReference: "还没有参考音色（用户要先在设置 · 语音里导入一段参考录音），这次发不了语音，已经在待我处理里提示用户去导入；照常用文字回复。",
+  noReference: "还没有参考音色（用户要先在设置 · 角色与语音里给默认角色上传一段录音），这次发不了语音，已经在待我处理里提示用户去导入；照常用文字回复。",
   done: (seconds: number) => `已经把这段话合成语音发给用户了（约 ${seconds} 秒）：聊天里是一个语音气泡，长按「转文字」能看到原文。文字里只放念不出来的东西（代码、表格、链接），别的话不用再写一遍。`,
   partial: (seconds: number, reason: string) => `语音只发出去了前面一部分（约 ${seconds} 秒；${reason}）。后面没念到的内容要让用户知道的话，照常用文字发。`,
   failed: (reason: string) => `语音没发出去：${reason}。照常用文字回复用户。`,

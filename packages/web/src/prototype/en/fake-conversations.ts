@@ -207,7 +207,7 @@ export const EN_CONVERSATIONS: Phrases = {
   "已记进档案：女儿 · 生日。已建每年提醒（提前 3 天），档案页可改可关": "Added to profile: Daughter · Birthday. Yearly reminder set (3 days ahead). You can change or turn it off on the profile page.",
   "核对一下：这几件要不要记进档案": "Quick check: should these go in the profile?",
   "new:n:小张": "new:n:Xiao Zhang",
-  "小张": "Xiao Zhang",
+  "小张": "Zhang",
   "表弟": "Cousin",
   "示例科技": "Example Tech",
   "11月3日": "November 3",

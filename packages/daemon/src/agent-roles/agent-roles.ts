@@ -13,6 +13,9 @@
 // - 第一次读到文件不存在时做一次迁移（从旧的 agent-profiles.json + 全局名字 + 全局选中音色），旧文件保留；
 //   迁移写不进去时先在内存里用迁移结果，下次启动再写（不丢名字和音色）；
 // - 改了时通知 onChange（带这次该重新装配的 agent id），组合根据此让它们从下一轮起按新的名字重新装配。
+// - 471：一个角色 = 名字 + 一段参考录音。给角色换一段录音（setRecording）= 导入（内部名字取角色名）+ 这个角色用上 +
+//   旧的那段没有别的角色在用就删；新建角色可以直接带录音（createWithRecording），导入了却没建成就把刚导入的删掉；
+//   删角色时它自己的录音没有别的角色在用也一起删。"在用"：默认角色用全局选中的那段，别的角色用自己指定的那段。
 import fs from "node:fs";
 import { randomUUID } from "node:crypto";
 import {
@@ -42,6 +45,19 @@ export interface RoleVoices {
   list(): { voices: ReferenceVoice[]; currentId?: string };
   /** 某一个参考音色；没有是 undefined（删了、写错了） */
   get(voiceId: string): RoleVoice | undefined;
+  /**
+   * 导入一段参考录音（语音插件的 ReferenceVoices.import）：同样的录音和名字导过就拿到那一个（created 为 false）；
+   * 不合规矩、转不了、识别不了都抛错（种类由网关认）
+   */
+  import(input: { name: string; referenceText?: string; audio: Buffer }): Promise<{ voice: ReferenceVoice; created: boolean }>;
+  /** 删掉一段参考录音 */
+  remove(voiceId: string): unknown;
+}
+
+/** 给角色的一段录音（471）：常见音频，可选的逐字稿（不给自动识别） */
+export interface RoleRecording {
+  audio: Buffer;
+  referenceText?: string;
 }
 
 /** 一份配置文件读出来的样子（只有能用的那部分） */
@@ -80,11 +96,22 @@ export interface AgentRoles {
   voices(): RoleVoices | undefined;
   /** 新建一个角色；名字不合规、音色不存在、插件没启用时写音色都抛 RequestRejected */
   create(body: AgentRoleBody): RoleDocument;
+  /**
+   * 新建一个角色，带一段录音（471）：先查名字，再导入录音，再建角色；建不成就把刚导入的删掉（不留没人用的录音）。
+   * 插件没启用抛 RequestRejected，导入的错照原样抛
+   */
+  createWithRecording(body: AgentRoleBody, recording: RoleRecording): Promise<RoleDocument>;
+  /**
+   * 给角色换一段录音（471）：导入（内部名字取角色名）、这个角色用上（默认角色 = 选成全局的那段）、旧的那段没有别的角色在用就删；
+   * 用不上就把刚导入的删掉。插件没启用、角色不在抛 RequestRejected，导入的错照原样抛
+   */
+  setRecording(roleId: string, recording: RoleRecording): Promise<RoleDocument>;
   /** 改名 / 换音色（默认角色会同时改全局名字 / 全局选中的音色） */
   update(roleId: string, body: AgentRoleUpdateBody): RoleDocument;
   /**
    * 删一个角色：默认角色、还有 agent 指定的都抛 RequestRejected。
-   * isGone 认哪些 agent 已经没了（任务、项目删掉时这里的指定不跟着清）：它们不算在用，那一项随角色一起清（不然报一个改不了的编号，这个角色永远删不掉）
+   * isGone 认哪些 agent 已经没了（任务、项目删掉时这里的指定不跟着清）：它们不算在用，那一项随角色一起清（不然报一个改不了的编号，这个角色永远删不掉）。
+   * 它自己的录音没有别的角色在用就一起删（471；语音插件没启用时留着，以后在"没有角色在用的录音"里看得到）
    */
   remove(roleId: string, isGone?: (agentId: string) => boolean): RoleDocument;
   /** 把某个角色设成默认：全局名字和音色跟着变成那个角色的 */
@@ -272,6 +299,40 @@ export function openAgentRoles(options: AgentRolesOptions): AgentRoles {
     return raw;
   };
 
+  /** 语音插件在运行时的参考音色；没启用抛 RequestRejected（名字和角色照常，只有声音改不了） */
+  const mustVoices = (): RoleVoices => {
+    const voices = voicesNow();
+    if (voices === undefined) throw new RequestRejected("not_allowed", t("agentRoles.voiceUnavailable"));
+    return voices;
+  };
+
+  /**
+   * 这段录音现在有没有角色在用：默认角色用全局选中的那段，别的角色用自己指定的那段。
+   * withDefault 为 false 时不算默认角色那一份：刚导入、还没给到角色手上就要撤回的那段，可能因为是唯一的一段被自动当成全局的
+   */
+  const recordingInUse = (doc: RoleDocument, voiceId: string, withDefault = true): boolean =>
+    (withDefault && defaultVoice()?.id === voiceId) || doc.roles.some((role) => role.id !== doc.defaultRoleId && role.voiceId === voiceId);
+
+  /**
+   * 没有角色在用了就删掉这段录音（471）；删不了只记日志，不拦着已经做成的事。
+   * rollback：刚导入、没给成角色的那段（导入前没有它，谁也不是有意在用它）
+   */
+  const dropIfUnused = (voiceId: string, rollback = false) => {
+    const voices = voicesNow();
+    if (voices === undefined || voices.get(voiceId) === undefined) return;
+    if (recordingInUse(read(), voiceId, !rollback)) return;
+    try {
+      voices.remove(voiceId);
+      log(`录音 ${voiceId} 没有角色在用了，删掉`); // @i18n-ignore log：只进日志
+    } catch (err) {
+      log(`没有角色在用的录音 ${voiceId} 没删掉：${err instanceof Error ? err.message : String(err)}`); // @i18n-ignore log：只进日志
+    }
+  };
+
+  /** 导入一段录音给这个名字的角色用（内部名字取角色名：用户看不到它，同一个角色同样的录音再传一次认得出来） */
+  const importRecording = (name: string, recording: RoleRecording) =>
+    mustVoices().import({ name, audio: recording.audio, ...(recording.referenceText === undefined ? {} : { referenceText: recording.referenceText }) });
+
   /** 现成的、认得的角色；没有抛 RequestRejected */
   const mustRole = (doc: RoleDocument, roleId: string): AgentRoleStored => {
     const role = findRole(doc, roleId);
@@ -334,6 +395,46 @@ export function openAgentRoles(options: AgentRolesOptions): AgentRoles {
     }
   };
 
+  const create = (body: AgentRoleBody): RoleDocument => {
+    const doc = writable();
+    const name = checkedName(body.name);
+    const voiceId = body.voiceId === undefined || body.voiceId === null ? undefined : checkedVoice(body.voiceId);
+    const role: AgentRoleStored = { id: nextRoleId(doc), name, ...(voiceId === undefined ? {} : { voiceId }) };
+    doc.roles.push(role);
+    write(doc);
+    log(`新建了角色 ${role.id}（${role.name}）`); // @i18n-ignore log：只进日志
+    return doc;
+  };
+
+  const update = (roleId: string, body: AgentRoleUpdateBody): RoleDocument => {
+    const doc = writable();
+    const role = mustRole(doc, roleId);
+    const isDefault = role.id === doc.defaultRoleId;
+    busy = true;
+    try {
+      if (body.name !== undefined) {
+        const name = checkedName(body.name);
+        role.name = name;
+        // 默认角色的名字就是全局名字：改它等于改全局（秘书的系统提示、名字占位跟着变）
+        if (isDefault) options.setAssistantName(name);
+      }
+      if (body.voiceId !== undefined) {
+        const voiceId = body.voiceId === null ? undefined : checkedVoice(body.voiceId);
+        if (voiceId === undefined) delete role.voiceId;
+        else role.voiceId = voiceId;
+        // 默认角色的音色就是全局选中的那个：改它等于在语音页里选一个
+        if (isDefault && voiceId !== undefined) options.selectVoice?.(voiceId);
+      }
+    } finally {
+      busy = false;
+    }
+    write(doc);
+    // 这个角色在用的人：名字写进了它们的系统提示，得重新装配（默认角色另外走全局名字的通知）
+    changed(usedBy(doc, roleId));
+    log(`角色 ${roleId} 改了：名字「${role.name}」、音色${role.voiceId === undefined ? "跟默认" : role.voiceId}`); // @i18n-ignore log：只进日志
+    return doc;
+  };
+
   const start = () => {
     if (fs.existsSync(file)) return;
     migrate();
@@ -358,44 +459,37 @@ export function openAgentRoles(options: AgentRolesOptions): AgentRoles {
       return role.isDefault ? undefined : role.name;
     },
     voices: voicesNow,
-    create(body) {
-      const doc = writable();
+    create,
+    async createWithRecording(body, recording) {
+      // 先查能不能建（名字、文件坏没坏）：明知建不成就别去导入
+      writable();
       const name = checkedName(body.name);
-      const voiceId = body.voiceId === undefined || body.voiceId === null ? undefined : checkedVoice(body.voiceId);
-      const role: AgentRoleStored = { id: nextRoleId(doc), name, ...(voiceId === undefined ? {} : { voiceId }) };
-      doc.roles.push(role);
-      write(doc);
-      log(`新建了角色 ${role.id}（${role.name}）`); // @i18n-ignore log：只进日志
-      return doc;
-    },
-    update(roleId, body) {
-      const doc = writable();
-      const role = mustRole(doc, roleId);
-      const isDefault = role.id === doc.defaultRoleId;
-      busy = true;
+      const { voice, created } = await importRecording(name, recording);
       try {
-        if (body.name !== undefined) {
-          const name = checkedName(body.name);
-          role.name = name;
-          // 默认角色的名字就是全局名字：改它等于改全局（秘书的系统提示、名字占位跟着变）
-          if (isDefault) options.setAssistantName(name);
-        }
-        if (body.voiceId !== undefined) {
-          const voiceId = body.voiceId === null ? undefined : checkedVoice(body.voiceId);
-          if (voiceId === undefined) delete role.voiceId;
-          else role.voiceId = voiceId;
-          // 默认角色的音色就是全局选中的那个：改它等于在语音页里选一个
-          if (isDefault && voiceId !== undefined) options.selectVoice?.(voiceId);
-        }
-      } finally {
-        busy = false;
+        return create({ name, voiceId: voice.id });
+      } catch (err) {
+        if (created) dropIfUnused(voice.id, true);
+        throw err;
       }
-      write(doc);
-      // 这个角色在用的人：名字写进了它们的系统提示，得重新装配（默认角色另外走全局名字的通知）
-      changed(usedBy(doc, roleId));
-      log(`角色 ${roleId} 改了：名字「${role.name}」、音色${role.voiceId === undefined ? "跟默认" : role.voiceId}`); // @i18n-ignore log：只进日志
-      return doc;
     },
+    async setRecording(roleId, recording) {
+      const before = writable();
+      const role = mustRole(before, roleId);
+      const isDefault = role.id === before.defaultRoleId;
+      const previous = isDefault ? defaultVoice()?.id : role.voiceId;
+      const { voice, created } = await importRecording(isDefault ? defaultName() : role.name, recording);
+      try {
+        // 导入要一会儿：这中间角色可能被删了、文件可能坏了，update 按现在的文件再查一遍
+        update(roleId, { voiceId: voice.id });
+      } catch (err) {
+        if (created) dropIfUnused(voice.id, true);
+        throw err;
+      }
+      if (previous !== undefined && previous !== voice.id) dropIfUnused(previous);
+      log(`角色 ${roleId} 换了一段录音：${voice.id}${previous === undefined ? "" : `（原来是 ${previous}）`}`); // @i18n-ignore log：只进日志
+      return read();
+    },
+    update,
     remove(roleId, isGone) {
       const doc = writable();
       const role = mustRole(doc, roleId);
@@ -407,6 +501,8 @@ export function openAgentRoles(options: AgentRolesOptions): AgentRoles {
       doc.roles = doc.roles.filter((item) => item.id !== roleId);
       write(doc);
       log(`删掉了角色 ${roleId}（${role.name}）`); // @i18n-ignore log：只进日志
+      // 它自己的录音：没有别的角色在用就一起删（471）
+      if (role.voiceId !== undefined) dropIfUnused(role.voiceId);
       return doc;
     },
     setDefault(roleId) {

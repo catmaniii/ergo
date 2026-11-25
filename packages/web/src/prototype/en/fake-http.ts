@@ -84,4 +84,6 @@ export const EN_HTTP: Phrases = {
   "地图「{}」现在没接上": "Map “{}” isn't connected right now",
   "谷歌的 Maps Static API 没开（或者服务端 Key 的 API 限制里没勾它）：在 Google Cloud 里开、勾上": "Google's Maps Static API isn't enabled (or the server key's API restrictions don't include it): enable and tick it in Google Cloud",
   "这张地图卡片不在了": "This map card is gone",
+  "你好，我是你的个人助理，有什么事尽管交给我。": "Hi, I'm your personal assistant. Hand me anything you need done.",
+  "记账本这周的报表做好了，我给你念一下重点。": "This week's Ledger report is ready. Let me read you the highlights.",
 };

@@ -7,7 +7,8 @@
 // 再在中文下打开设置 · 语言点 English，导航不刷新就换成英文。迁完一块就往 EN_DONE 里加。
 // 再走一遍停用记忆、提醒插件的（原型地址带 ?demo-plugins-off=memory,reminders）。
 // 日历也是插件：停用日历插件（?demo-plugins-off=calendar）后导航、"更多"、工作日规则、待办里都没有去日历的入口，#/calendar 写没启用。
-// 语音也是插件：停用语音插件（?demo-plugins-off=voice）后输入框没有话筒、设置里没有语音，#/more/voice 写没启用，每一页照样打得开。
+// 语音也是插件：停用语音插件（?demo-plugins-off=voice）后输入框没有话筒、设置 · 角色与语音里只剩名字相关的部分，每一页照样打得开。
+// 471：设置 · 角色与语音一页里一个角色 = 名字 + 一段录音（传一段录音就用上，没有单独起名的音色），旧地址 #/more/voice 跳到这一页。
 // 加了停用浏览插件的（"浏览"、侧边栏模式写没启用）。
 // 每套风格量聊天里收成一行的那几种（一样宽、和对话气泡最宽处一样宽、左边对齐、行尾 › 在同一条竖线上、窄窗口下露全点得到），
 // 侧边栏模式收到交来的外观马上换风格；"浏览"页把浏览侧边栏开合交给页面桥（关着悬浮按钮常驻右下角）。
@@ -190,7 +191,9 @@ const EN_DONE: { hash: string; selector: string; except?: string; wideOnly?: boo
   { hash: "#/more/about", selector: ".about-head" },
   { hash: "#/more/about", selector: ".about-facts dt" },
   { hash: "#/more/about", selector: ".about-log .sec-head" },
-  ...["devices", "voice", "watch", "models", "workday-rules", "browsing", "appearance"].map((p) => ({ hash: `#/more/${p}`, selector: ".sec-head" })),
+  ...["devices", "roles", "watch", "models", "workday-rules", "browsing", "appearance"].map((p) => ({ hash: `#/more/${p}`, selector: ".sec-head" })),
+  // 设置 · 角色与语音（471）：角色表的表头、声音那一格（录音多长 / 跟默认角色的声音、试听、换一段、上传录音；逐字稿是内容）
+  { hash: "#/more/roles", selector: ".role-table th, .role-voice-line, .role-voice-actions" },
   // 目录授权：最上面授权的文件夹（"添加文件夹"那一排），说明、每条授权的标签和为什么给、使用记录（个人助理的名字是用户起的，不算）
   { hash: "#/more/folder-grants", selector: ".af-actions" },
   { hash: "#/more/folder-grants", selector: ".sec-head", except: ".assistant-name" },
@@ -2460,15 +2463,20 @@ describe.skipIf(!CHROME)("打开页面不崩（构建产物在真的 Chrome 里�
     }, 60_000);
   }
 
-  // 语音插件停用时输入框没有话筒（一律打字）、设置里没有语音；默认全开时都在
-  test("停用语音插件（?demo-plugins-off=voice）手机宽：每一页都打得开；输入框没有话筒，设置里没有语音，#/more/voice 写没启用；默认全开时都在", async () => {
+  // 语音插件停用时输入框没有话筒（一律打字）、设置 · 角色与语音里只剩名字相关的部分；默认全开时都在
+  test("停用语音插件（?demo-plugins-off=voice）手机宽：每一页都打得开；输入框没有话筒，角色与语音里没有声音那一列和语音那几块；默认全开时都在", async () => {
+    const VOICE_PARTS = ".role-table th.col-voice, .role-voice-cell, .voice-ref-row, .voice-engines, .autoplay-switch";
     const on = await open({ width: 390, height: 844 });
     await on.page.evaluate(`window.location.hash = "#/secretary"`);
     await on.page.waitForTimeout(300);
     expect(await on.page.locator(".voice-toggle").count()).toBe(1);
     await on.page.evaluate(`window.location.hash = "#/more/settings"`);
     await on.page.waitForTimeout(300);
-    expect(await on.page.locator('[data-page="voice"]').count()).toBe(1);
+    // 471：设置列表里只有"角色与语音"，没有单独的"语音"
+    expect([await on.page.locator('[data-page="roles"]').count(), await on.page.locator('[data-page="voice"]').count()]).toEqual([1, 0]);
+    await on.page.evaluate(`window.location.hash = "#/more/roles"`);
+    await on.page.waitForSelector(".voice-engines");
+    expect(await on.page.locator(VOICE_PARTS).count()).toBeGreaterThanOrEqual(5);
     await on.page.close();
     expect(on.errors).toEqual([]);
 
@@ -2485,13 +2493,91 @@ describe.skipIf(!CHROME)("打开页面不崩（构建产物在真的 Chrome 里�
     expect(await page.locator(".composer textarea").count()).toBeGreaterThan(0);
     await page.evaluate(`window.location.hash = "#/more/settings"`);
     await page.waitForTimeout(300);
-    expect(await page.locator('[data-page="voice"]').count()).toBe(0);
+    expect([await page.locator('[data-page="roles"]').count(), await page.locator('[data-page="voice"]').count()]).toEqual([1, 0]);
+    // 旧地址照样跳到角色与语音：名字照常能设，声音那一列、没有角色在用的录音、识别和合成、播放都没有，写着语音插件没启用
     await page.evaluate(`window.location.hash = "#/more/voice"`);
+    await page.waitForSelector(".role-table");
     await page.waitForTimeout(300);
+    expect(await page.evaluate("location.hash")).toBe("#/more/roles");
+    expect(await page.locator(VOICE_PARTS).count()).toBe(0);
+    expect(await page.locator(".role-table input.input").count()).toBeGreaterThan(0);
     expect(await bodyText(page)).toContain("语音插件没启用");
     await page.close();
     expect(errors).toEqual([]);
     expect(empty).toEqual([]);
+  }, 60_000);
+
+  // 471：设置 · 角色与语音一页里一个角色 = 名字 + 一段录音（用户："你就上传一个音频文件，然后直接输一个角色名就够了"）。
+  // 角色表声音那一格：有自己录音的写多长、试听、换一段，没有的写跟默认角色的声音、上传录音；上传 / 换一段弹的框只选录音文件，
+  // 传好这个角色当场用上，旧的那段没有别的角色在用就删；新建角色名字 + 录音一步建好；以前导入、没有角色在用的录音列在下面，能用它建一个角色。
+  // 原型：二狗（默认，自己的录音 6.4 秒）、小明（跟默认角色的声音）、小张（自己的录音 8.2 秒），另有一段没有角色在用的长录音
+  test("设置 · 角色与语音电脑宽：从上到下六块；传录音只选文件、当场用上；新建角色名字加录音一步建好；没有角色在用的录音能拿来建角色", async () => {
+    const { page, errors } = await open({ width: 1280, height: 800 });
+    await page.evaluate(`window.location.hash = "#/more/roles"`);
+    await page.waitForSelector(".role-voice-cell");
+    expect(await page.locator(".scroll.page-pad > section.sec > .sec-head h3").allInnerTexts()).toEqual(["角色表", "新建角色", "每个 agent 用哪个角色", "没有角色在用的录音", "识别和合成", "播放"]);
+    // 没有音色下拉、没有「导入新音色…」、没有"音色库"
+    expect(await page.locator(".role-table select").count()).toBe(0);
+    expect(await bodyText(page)).not.toContain("导入新音色");
+    const lines = () => page.locator(".role-voice-line").allInnerTexts();
+    expect(await lines()).toEqual(["录音 6.4 秒", "跟默认角色的声音", "录音 8.2 秒"]);
+    const unused = () => page.locator(".voice-ref-row b").allInnerTexts();
+    expect(await unused()).toEqual(["示例音色（长录音）"]);
+    /** 一段 3 秒的 WAV（16 kHz 单声道）：浏览器读得出时长 */
+    const wav = (() => {
+      const n = 16000 * 3;
+      const buf = Buffer.alloc(44 + n * 2);
+      buf.write("RIFF", 0, "ascii");
+      buf.writeUInt32LE(36 + n * 2, 4);
+      buf.write("WAVEfmt ", 8, "ascii");
+      buf.writeUInt32LE(16, 16);
+      buf.writeUInt16LE(1, 20);
+      buf.writeUInt16LE(1, 22);
+      buf.writeUInt32LE(16000, 24);
+      buf.writeUInt32LE(32000, 28);
+      buf.writeUInt16LE(2, 32);
+      buf.writeUInt16LE(16, 34);
+      buf.write("data", 36, "ascii");
+      buf.writeUInt32LE(n * 2, 40);
+      return buf;
+    })();
+    const file = { name: "voice.wav", mimeType: "audio/wav", buffer: wav };
+
+    // 小明：上传录音——框里只有选录音文件（没有起名的框），传好小明当场用上自己的录音
+    await page.locator(".role-table .role-row").nth(1).getByRole("button", { name: "上传录音" }).click();
+    await page.waitForSelector(".modal");
+    expect(await page.locator(".modal input").count()).toBe(1);
+    expect(await page.locator('.modal input[type="file"]').count()).toBe(1);
+    await page.locator('.modal input[type="file"]').setInputFiles(file);
+    await page.locator(".modal .auth-actions .btn.primary").click();
+    await page.waitForSelector(".modal", { state: "detached" });
+    await page.waitForFunction(`document.querySelectorAll(".role-voice-line")[1]?.textContent === "录音 3.0 秒"`);
+
+    // 小张：换一段——旧的那段没有别的角色在用，删掉（没有角色在用的录音那一块不多出它）
+    await page.locator(".role-table .role-row").nth(2).getByRole("button", { name: "换一段" }).click();
+    await page.locator('.modal input[type="file"]').setInputFiles(file);
+    await page.locator(".modal .auth-actions .btn.primary").click();
+    await page.waitForSelector(".modal", { state: "detached" });
+    await page.waitForFunction(`document.querySelectorAll(".role-voice-line")[2]?.textContent === "录音 3.0 秒"`);
+    expect(await unused()).toEqual(["示例音色（长录音）"]);
+
+    // 新建角色：名字 + 录音一步建好，用的是自己的录音
+    await page.getByRole("button", { name: "新建角色" }).click();
+    await page.locator(".agent-role-line input.input").fill("阿珍");
+    await page.locator('.agent-role-line input[type="file"]').setInputFiles(file);
+    await page.locator(".role-create-actions").getByRole("button", { name: "新建角色" }).click();
+    await page.waitForFunction(`document.querySelectorAll(".role-table tbody tr").length === 4`);
+    expect(await lines()).toEqual(["录音 6.4 秒", "录音 3.0 秒", "录音 3.0 秒", "录音 3.0 秒"]);
+
+    // 没有角色在用的那段：用它建一个角色（填名字就建），建好那一块就没了
+    await page.getByRole("button", { name: "用它建一个角色" }).click();
+    await page.locator(".voice-make-role input").fill("老周");
+    await page.locator(".voice-make-role .btn.primary").click();
+    await page.waitForFunction(`document.querySelectorAll(".role-table tbody tr").length === 5`);
+    expect(await lines()).toEqual(["录音 6.4 秒", "录音 3.0 秒", "录音 3.0 秒", "录音 3.0 秒", "从 2 分 10 秒的录音里截了开头 14.6 秒"]);
+    expect(await unused()).toEqual([]);
+    await page.close();
+    expect(errors).toEqual([]);
   }, 60_000);
 
   test.each([

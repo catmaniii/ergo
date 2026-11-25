@@ -322,7 +322,7 @@
   animation: v2-rise var(--fx-1) var(--ease) both;
 }
 
-/* 设置 · 语音：参考音色 */
+/* 设置 · 角色与语音里没有角色在用的录音（471：以前导入的录音兜底那一块，原来是设置 · 语音的参考音色） */
 .voice-ref-row {
   align-items: flex-start;
   margin-bottom: 8px;
@@ -349,9 +349,9 @@
 }
 
 /*
- * 角色：⚙ 面板里的那块（ui/agent-roles.tsx），和设置 · 角色与声音这一页（pages/more/RolesPage.tsx）。
- * 这一页是两张规整的表（2026-10-23 用户："做成规整的表格，现在都没对齐，太随意了"）：角色表（角色名 ｜ 音色 ｜ 谁在用 ｜ 操作）、
- * agent 表（agent ｜ 角色 ｜ 名字 ｜ 音色 ｜ 当前状态）。表格本身用全站那套 .tbl（pages.css），这里只管三件事：
+ * 角色：⚙ 面板里的那块（ui/agent-roles.tsx），和设置 · 角色与语音这一页（pages/more/RolesPage.tsx）。
+ * 这一页是两张规整的表（2026-10-23 用户："做成规整的表格，现在都没对齐，太随意了"）：角色表（默认 ｜ 角色名 ｜ 声音 ｜ 谁在用 ｜ 操作）、
+ * agent 表（agent ｜ 角色 ｜ 当前状态）。表格本身用全站那套 .tbl（pages.css），这里只管三件事：
  * 窄了横向滚（.tbl-scroll）、单元格里的输入框和下拉占满自己那一列、操作那一列不折行。
  */
 .agent-identity {
@@ -366,7 +366,7 @@
   margin-top: 10px;
 }
 .role-table {
-  min-width: 600px;
+  min-width: 660px;
 }
 .agent-role-table {
   min-width: 520px;
@@ -377,7 +377,7 @@
 .agent-role-table th {
   vertical-align: middle;
 }
-/* 名字输入框、音色下拉、角色下拉都占满自己那一列（列宽由表头和内容一起定） */
+/* 名字输入框、角色下拉都占满自己那一列（列宽由表头和内容一起定） */
 .role-table .input,
 .agent-role-table .input {
   width: 100%;
@@ -394,10 +394,14 @@
   margin: 0;
 }
 .role-table .col-role {
-  width: 34%;
+  width: 26%;
 }
 .role-table .col-voice {
-  width: 26%;
+  width: 36%;
+}
+/* 语音插件停用时没有声音那一列（471）：名字那一列吃掉多出来的宽度，第一列照旧窄窄的只放单选钮 */
+.role-table.no-voice .col-role {
+  width: auto;
 }
 .role-table .col-used {
   width: 18%;
@@ -426,7 +430,72 @@
   width: 22%;
 }
 
-/* 设置 · 语音：识别、合成两个模型的状态。小签在前，说明（用的模型、设备、加载耗时；原因）跟在后面，窄了就折行 */
+/*
+ * 角色表"声音"那一格（471：一个角色 = 名字 + 一段录音，语音插件画的）：一行写多长（截过的写从多长的录音里截了多少），
+ * 逐字稿小字一行（长了省略，悬停看全文），下面一排小按钮（试听、换一段 / 上传录音）
+ */
+.role-voice-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.role-voice-line {
+  font-size: var(--fs-s);
+}
+.role-voice-text {
+  max-width: 280px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.role-voice-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 4px;
+}
+/* 新建角色框里的录音文件：文件框照内容宽，下面一行小字说不传就跟默认角色的声音 */
+.role-recording-pick input[type="file"] {
+  max-width: 100%;
+  font-size: var(--fs-s);
+}
+/* 没有角色在用的录音里"用它建一个角色"：名字框 + 建 + 取消一排，窄了换行 */
+.voice-make-role {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+}
+.voice-make-role .input {
+  flex: 1 1 140px;
+  max-width: 220px;
+}
+.voice-make-role .field-error {
+  flex-basis: 100%;
+}
+
+/* 新建角色（471：名字和录音在同一个框里一次设好）：名字、录音两格并排，标签在上（照 .field），窄了换行；按钮照内容宽，不铺满一行 */
+.agent-role-line {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 16px;
+}
+.agent-role-line .inline-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 10px;
+  flex: 1 1 180px;
+  max-width: 320px;
+  font-size: var(--fs-m);
+  color: var(--muted);
+}
+.role-create-actions .btn {
+  flex: 0 0 auto;
+}
+/* 设置 · 角色与语音的"识别和合成"：两个模型的状态。小签在前，说明（用的模型、设备、加载耗时；原因）跟在后面，窄了就折行 */
 .voice-model-status {
   display: flex;
   align-items: baseline;

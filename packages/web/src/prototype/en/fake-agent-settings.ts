@@ -14,6 +14,7 @@ export const EN_AGENT_SETTINGS: Phrases = {
   "它用的运行时不能交给官方 App": "Its runtime can't be handed to the official app",
   "它不是从已有的会话接管来的": "It wasn't taken over from an existing session",
   "没有这个参考音色：{}": "No such reference voice: {}",
+  "语音插件没启用": "The Voice plugin isn't enabled",
   "没有这个角色：{}": "No such role: {}",
   "默认角色不能删：先把别的角色设成默认角色": "The default role can't be deleted. Make another role the default first",
   "这个角色还有 agent 在用：{}": "Agents are still using this role: {}",

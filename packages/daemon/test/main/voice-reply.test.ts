@@ -26,7 +26,7 @@ import type { FauxUsage } from "../../src/runtime/index.ts";
 import { ManualClock } from "../helpers/clock.ts";
 import { startTestDaemon } from "../helpers/daemon.ts";
 import { TestFrontend } from "../helpers/frontend.ts";
-import { media, request, sha256Hex } from "../helpers/http.ts";
+import { agentRolesApi, media, request, sha256Hex } from "../helpers/http.ts";
 import { png } from "../helpers/images.ts";
 import { waitUntil } from "../helpers/process.ts";
 import { seedProject } from "../helpers/projects.ts";
@@ -148,6 +148,53 @@ describe("设置里的参考音色", () => {
     expect((await referenceVoicesApi.remove(url, second.id)).status).toBe(404);
     expect((await referenceVoicesApi.select(url, "v-没有")).status).toBe(404);
     expect((await request(url, HTTP_PATHS.referenceVoiceAudio(second.id))).status).toBe(404);
+  });
+
+  // 471：一个角色 = 名字 + 一段录音。给角色换录音、带录音新建角色经接口一步做完，录音存成参考音色（内部名字取角色名）
+  it("给角色换一段录音、带录音新建角色：导入、用上，旧的那段没人用就删；录音转不了回 400、不留东西", async () => {
+    const { url, dataDir } = await startTestDaemon({ reuse: dataDirWithoutReferenceVoices() });
+    const listed = (await agentRolesApi.list(url)).body;
+    const defaultId = listed.defaultRoleId;
+    expect(listed.roles.find((role) => role.id === defaultId)).toMatchObject({ voiceSource: "none" });
+
+    // 默认角色传一段：就是全局选中的那段
+    const first = await agentRolesApi.setVoice(url, defaultId, { audio: makeWav(3), referenceText: "大家好，这是默认角色的录音。" });
+    expect(first.status).toBe(200);
+    const firstVoice = first.body.voices!.find((voice) => voice.id === first.body.defaultVoiceId)!;
+    expect(firstVoice).toMatchObject({ durationMs: 3000, referenceText: "大家好，这是默认角色的录音。" });
+    expect(first.body.roles.find((role) => role.id === defaultId)).toMatchObject({ voiceSource: "own", voiceId: firstVoice.id });
+    expect((await referenceVoicesApi.list(url)).body.currentId).toBe(firstVoice.id);
+
+    // 带录音新建一个角色：一步建好，它用自己的那段；不带录音的跟默认角色的声音
+    const created = await agentRolesApi.create(url, { name: "小明", audioBase64: makeWav(4).toString("base64"), referenceText: "我是小明。" });
+    expect(created.status).toBe(200);
+    const xiaoming = created.body.roles.find((role) => role.name === "小明")!;
+    expect(xiaoming).toMatchObject({ voiceSource: "own" });
+    expect(created.body.voices!.find((voice) => voice.id === xiaoming.voiceId)).toMatchObject({ name: "小明", durationMs: 4000 });
+    const plain = (await agentRolesApi.create(url, { name: "小周" })).body.roles.find((role) => role.name === "小周")!;
+    expect(plain).toMatchObject({ voiceSource: "default", voiceId: firstVoice.id });
+
+    // 默认角色换一段：旧的那段没有别的角色在用，删掉（目录也没了）
+    const second = await agentRolesApi.setVoice(url, defaultId, { audio: makeWav(5), referenceText: "换一段新的。" });
+    expect(second.status).toBe(200);
+    expect(second.body.defaultVoiceId).not.toBe(firstVoice.id);
+    expect(second.body.voices!.map((voice) => voice.id)).not.toContain(firstVoice.id);
+    expect(voiceDirs(dataDir)).not.toContain(firstVoice.id);
+
+    // 录音转不了：400，角色不动、不多出录音
+    const before = voiceDirs(dataDir).toSorted();
+    const bad = await agentRolesApi.setVoice(url, xiaoming.id, { audio: Buffer.from("不是录音"), referenceText: "你好" });
+    expect(bad.status).toBe(400);
+    const badCreate = await agentRolesApi.create(url, { name: "阿珍", audioBase64: Buffer.from("不是录音").toString("base64"), referenceText: "你好" });
+    expect(badCreate.status).toBe(400);
+    const after = (await agentRolesApi.list(url)).body;
+    expect(after.roles.find((role) => role.id === xiaoming.id)!.voiceId).toBe(xiaoming.voiceId);
+    expect(after.roles.some((role) => role.name === "阿珍")).toBe(false);
+    expect(voiceDirs(dataDir).toSorted()).toEqual(before);
+
+    // 删角色：它自己的录音没有别的角色在用，一起删
+    expect((await agentRolesApi.remove(url, xiaoming.id)).status).toBe(200);
+    expect(voiceDirs(dataDir)).not.toContain(xiaoming.voiceId);
   });
 
   it("数据目录里早先放好的参考音色（同样的格式）照常列出；没选过时用最早导入的那个", async () => {
@@ -623,7 +670,7 @@ describe("退回只发文字", () => {
     const notices = () => daemon.inbox.list().filter((i) => i.kind === "notice" && i.notice === "voice_reference_missing");
     await waitUntil(() => notices().length > 0);
     expect(notices()).toHaveLength(1);
-    expect(notices()[0]).toMatchObject({ title: expect.stringContaining("参考音色"), actions: ["去导入参考音色", "知道了"], archived: false });
+    expect(notices()[0]).toMatchObject({ title: expect.stringContaining("上传录音"), actions: ["去导入参考音色", "知道了"], archived: false });
     expect(tts.requests).toEqual([]);
     expect(agentVoiceVersions(frontend)).toEqual([]);
     // 会话里没有额外的说明（只有文字回复）

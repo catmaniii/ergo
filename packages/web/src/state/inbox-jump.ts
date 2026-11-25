@@ -11,7 +11,7 @@ import { CHANNELS, type InboxItem, localDate, MAINTAINER_CHANNEL_PREFIX, type No
 import type { UiState } from "./ui-state.ts";
 
 /** 系统的事项去设置里的哪一页（app/route-hash.ts 的 MorePage 里的几页） */
-export type InboxJumpSettingsPage = "watch" | "voice" | "workday-rules" | "components" | "devices" | "folder-grants";
+export type InboxJumpSettingsPage = "watch" | "roles" | "workday-rules" | "components" | "devices" | "folder-grants";
 
 export type InboxJump =
   /** 任务的整页（负责它的 agent 的会话）；at：会话里定位到这张卡、这次调用 */
@@ -32,8 +32,9 @@ export type InboxJump =
 /** 系统的通知按种类去的页面 */
 const SETTINGS_OF: Partial<Record<NoticeType, InboxJumpSettingsPage>> = {
   watch_categories_broken: "watch",
-  voice_reference_missing: "voice",
-  voice_recognizer_unavailable: "voice",
+  // 471：设置 · 语音并进了角色与语音（音色库、识别和合成都在那一页）
+  voice_reference_missing: "roles",
+  voice_recognizer_unavailable: "roles",
   holiday_data_missing: "workday-rules",
   holiday_import_problem: "workday-rules",
   component_update_available: "components",

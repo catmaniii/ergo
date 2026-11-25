@@ -4,6 +4,8 @@
 // 有 order 的按它排。条目里给人看的字写成取值函数（get title() { return t("…"); }），跟着语言变。
 // 只有类型，不在运行时引用 React（宿主 host.ts 在 Node 里也能跑）。
 // （语音插件）加了三种：输入框的语音模式（composerVoice）、整个页面挂一份的后台部件（background）、核心的设置页里由插件画的那几页（settingsPages）。
+// 471：设置里「角色与声音」「语音」两页并成一页「角色与语音」（核心的页面），语音插件不再画自己的设置页（settingsPages 只剩 Claude Code、Codex），
+// 改成往这一页里放语音那几块（roleVoice）。返工后一个角色 = 名字 + 一段录音：插件给"声音"那一格、新建角色的录音文件、下面几块。
 // 加了数据源（dataSources）：设置 · 数据源里一个数据源下面由插件画的那一块（填 API Key、地址，测试连接）。
 // 加了地图服务的底图（mapBasemaps，445）：地图页能画的一种底图。455 起地图插件自己不带哪一家，OpenStreetMap、高德、谷歌地图
 // 各是一个插件，各登记一种。
@@ -12,7 +14,7 @@ import type { MorePage, Navigate, Route } from "../app/route.ts";
 import type { RecordedVoice } from "../app/voice-session.ts";
 import type { MapEngineFactory, MapNavTarget, SceneEngine, TileEngineOptions } from "../model/map.ts";
 import type { BoardEntry } from "../model/types.ts";
-import type { CalendarCell, CalendarDayDetail, ChatItem, ChatItemKind, DataSourceItemView, DataSourcesView, DataSourceView, DetailContent, DetailKind, MapRegion } from "../state/index.ts";
+import type { AgentRolesView, AgentRoleView, CalendarCell, CalendarDayDetail, ChatItem, ChatItemKind, DataSourceItemView, DataSourcesView, DataSourceView, DetailContent, DetailKind, MapRegion } from "../state/index.ts";
 import type { CardProps } from "../ui/cards/CardShell.tsx";
 import type { ChatItemActions } from "../ui/conversation/ChatItemView.tsx";
 import type { IconName } from "../ui/icons.tsx";
@@ -157,12 +159,47 @@ export interface BackgroundSlot {
 }
 
 /**
- * 核心的设置页里由插件画的那一页（设置 · 语音）：地址（#/more/<页>）、名字、在设置列表里的位置留在核心（MorePage 的一种），
+ * 核心的设置页里由插件画的那一页（设置 · Claude Code、设置 · Codex）：地址（#/more/<页>）、名字、在设置列表里的位置留在核心（MorePage 的一种），
  * 页面内容由插件画；插件停用时设置列表里没有这一项，地址写"X插件没启用"（插件在 owns 里写明拥有它）
  */
 export interface SettingsPageSlot {
   readonly id: MorePage;
   readonly Page: ComponentType<{ navigate: Navigate }>;
+}
+
+/** 角色表"声音"那一格要的（471）：核心取回的角色表、这一行的角色 */
+export interface RoleVoiceCellProps {
+  view: AgentRolesView;
+  role: AgentRoleView;
+}
+
+/** 新建角色框里录音那一格要的（471）：选好的录音文件（核心建角色时一起交上去）；可选，不选就跟默认角色的声音 */
+export interface RoleVoicePickProps {
+  file: File | undefined;
+  onFile(file: File | undefined): void;
+  disabled: boolean;
+}
+
+/** 角色那几块下面插件画的几块要的：核心取回的角色表（还没取到是 undefined） */
+export interface RoleVoiceSectionsProps {
+  view: AgentRolesView | undefined;
+}
+
+/**
+ * 设置 · 角色与语音（471，核心的页面 pages/more/RolesPage.tsx）里语音的那几块。一个角色 = 名字 + 一段录音：
+ * 名字（角色表、新建角色、每个 agent 用哪个角色）是内核的，录音归语音插件，它在用时登记这一条——
+ * - Cell：角色表"声音"那一格（有自己的录音写多长、试听、换一段；跟默认角色的写一句、上传录音；上传框在格子里弹）；
+ * - Pick：新建角色框里的录音文件（只选文件，交给核心，核心建角色时一起交上去，守护进程一步做完）；
+ * - Sections：角色那几块下面的：以前导入、现在没有角色在用的录音（有才出现）、识别和合成、播放。
+ * 录音的增删经核心的状态层（store 的 setAgentRoleVoice、createAgentRole，回的整份角色表并进状态层），页面跟着变。
+ * 有它，角色表才有"声音"那一列、新建角色才能传录音。插件停用时这一条撤掉：页面只剩名字相关的部分
+ * （守护进程在角色表里给的那句 voiceUnavailable 照旧写在页面上）
+ */
+export interface RoleVoiceSlot {
+  readonly id: string;
+  readonly Cell: ComponentType<RoleVoiceCellProps>;
+  readonly Pick: ComponentType<RoleVoicePickProps>;
+  readonly Sections: ComponentType<RoleVoiceSectionsProps>;
 }
 
 /**
@@ -243,6 +280,7 @@ export interface SlotMap {
   tabs: TabSlot;
   settingsSections: SettingsSectionSlot;
   settingsPages: SettingsPageSlot;
+  roleVoice: RoleVoiceSlot;
   composerVoice: ComposerVoiceSlot;
   background: BackgroundSlot;
   chatItems: ChatItemSlot;
@@ -262,6 +300,7 @@ export const SLOT_KEYS: { readonly [K in SlotName]: (entry: SlotMap[K]) => strin
   tabs: (e) => e.id,
   settingsSections: (e) => e.id,
   settingsPages: (e) => e.id,
+  roleVoice: (e) => e.id,
   composerVoice: (e) => e.id,
   background: (e) => e.id,
   chatItems: (e) => e.kind,

@@ -119,8 +119,8 @@ describe("启动后预热", () => {
     const tts = await startFakeSpeechService();
     // ADR-0036：内置的默认音色装过又被删了（标记在），所以这个数据目录里一条参考音色都没有
     const td = await startTestDaemon({ reuse: dataDirWithoutReferenceVoices(), speechUrl: tts.url });
-    const waiting = await modelsWhen(td.url, (v) => v.recognizer.status === "ready" && v.speech.status === "waiting" && v.speech.reason !== undefined && v.speech.reason.includes("参考音色"));
-    expect(waiting.speech.reason).toBe("还没有参考音色：导入一个之后再预热");
+    const waiting = await modelsWhen(td.url, (v) => v.recognizer.status === "ready" && v.speech.status === "waiting" && v.speech.reason !== undefined && v.speech.reason.includes("还没有录音"));
+    expect(waiting.speech.reason).toBe("还没有录音：给默认角色上传一段之后再预热");
     expect(tts.warmups).toEqual([]);
     await importReferenceVoice(td.url);
     await modelsWhen(td.url, (v) => v.speech.status === "ready");

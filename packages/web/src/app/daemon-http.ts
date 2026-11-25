@@ -16,7 +16,7 @@
 // 每个 agent 的会话里的 ⚙：面板、单独的提示词、清空当前对话、现在压缩；项目、任务的负责人单独配模型。
 // 和 Connection 一样只在 App.tsx 里注入一次（StoreProvider 的 http）：页面由守护进程提供时是 HttpDaemonClient，
 // 演示页是原型的假实现（prototype/fake-http.ts）。
-import { type BackgroundAgentList, type BackgroundAgentTranscript, type AutostartBody, type AutostartView, type AgentAutoCompactBody, type AgentModelBody, type AgentPromptBody, type AgentRuntimeBody, type RuntimeFolderBody, type RuntimeSessionsView, type WorkFolderCheckResult, type TakeoverAction, type TakeOverBody, type TakeOverResult, type AgentRoleAssignmentBody, type AgentRoleBody, type AgentRolesView, type AgentRoleUpdateBody, type AgentSettingsView, type AppUpdateView, type AssistantNameResult, type BranchView, type CalendarMonthView, type MapBasemapEventBody, type MapBasemapEventReply, type MapConfigView, type MapDayView, type MapDrawing, type MapFindBody, type MapFindResult, MAP_FIND_TEXT_MAX, type MapLatestView, type MapPreviewQuery, type MapPreviewView, MAP_VIEW_HEADER, parseMapPreviewView, type ConversationId, type DebugRecognizeBody, type DebugRecognizeResult, type DebugSpeakBody, type DebugSpeakResult, type DeleteMaterialsBody, type DeleteMaterialsResult, type FileTextResult, type FolderBrowseView, type FolderGrantAddBody, type FolderGrantsClearBody, type FolderGrantsView, type FolderGrantUsesView,type FramePreview, type HistoryPage, HTTP_PATHS, type HttpErrorBody, type ImportReferenceVoiceBody, type ImportSkillBody, type ImportSkillResult, type GithubSkillInstallBody, type GithubSkillPreview, type InterviewStartResult, type InterviewStatusView, type LanguageResult, type LocaleDictionaryView, type LocaleListView, type LocalFoldersBody, type LocalFoldersChangeBody, type LocalFoldersView, type MaterialDetailView, type MaterialListFilter, type MaterialListPage, type MaterialScope, type MaterialScopeSummary, type MediaTextResult, type MediaTextView, type MemoryClaimDetailView, type MemoryClaimListPage, type MemoryClaimQuery, type MemoryDeleteMode, type MemoryQuestionsView, type MemoryStrategiesView, type MemorySettingsBody, type MemorySettingsView, type MemorySummaryView, type SafetySettingsBody, type SafetySettingsView, type LocalPairingBody, type LocalPairingResult, type LocalPairingView, type ModelSettingsBody, type ModelSettingsView, type ModelTestBody, type ModelTestResult, type ModelCustomModelsBody, type ModelCustomModelsResult, type PageVoiceBody, type PageVoiceResult, type PluginAction, type PluginActionResult, type PluginsView, type ProjectStandardView, type ReferenceVoice, type ReferenceVoiceList, type RollbackPreview, type RollbackTarget, type SaveWebPageBody, type SaveWebPageResult, type SecretarySkillsBody, type SecretarySkillsView, type SlashCommandList, type SystemPromptBody, type SystemPromptDetail, type SystemPromptList, t, type TaskStageView, type ToolCallCleanupResult, type ToolCallDetail, type ToolCallStorageView, type BackupConfigBody, type BackupFolderCheck, type BackupOpenResult, type BackupPlace, type BackupSnapshotsView, type BackupStatusView, type ToolkitCatalog, type UploadedMedia, type UsageSummary, type ProviderBalanceView, type UserNameResult, type UserNameView, type AddPersonBody, type PersonalFileChangeBody, type PersonalFileDeleteBody, type PersonalFileDeleteResult, type PersonalFileLearnedView, type PersonalFilesView, type PersonalFileView, type VoiceModelsView, type WebSettingsBody, type WebSettingsView, type WebVersionView, type WorkdayChange, type WorkdayChangeResult, type RuntimesView, type DataSourceActionBody, type DataSourceActionResult, type DataSourceLiveBody, type DataSourceLiveResult, type DataSourceStoredBody, type DataSourceStoredPage, type DataSourcesView, type ImportFolderActionBody, type ImportFolderActionResult, type DataSourcePushBody, type DataSourcePushResult, type ModelKeyBody, type ModelKeyView, type ModelKeyWriteResult, type ComponentAction, type ComponentImportResult, type ComponentsView, type DoctorDeepView, type DoctorView, type DoctorWatchKey, type DoctorWatchView, type ManagedServiceAction, type ManagedServiceActionResult, type ManagedServiceLogsView, type ManagedServicesView } from "../state/index.ts";
+import { type BackgroundAgentList, type BackgroundAgentTranscript, type AutostartBody, type AutostartView, type AgentAutoCompactBody, type AgentModelBody, type AgentPromptBody, type AgentRuntimeBody, type RuntimeFolderBody, type RuntimeSessionsView, type WorkFolderCheckResult, type TakeoverAction, type TakeOverBody, type TakeOverResult, type AgentRoleAssignmentBody, type AgentRoleBody, type AgentRolesView, type AgentRoleVoiceBody, type AgentRoleUpdateBody, type AgentSettingsView, type AppUpdateView, type AssistantNameResult, type BranchView, type CalendarMonthView, type MapBasemapEventBody, type MapBasemapEventReply, type MapConfigView, type MapDayView, type MapDrawing, type MapFindBody, type MapFindResult, MAP_FIND_TEXT_MAX, type MapLatestView, type MapPreviewQuery, type MapPreviewView, MAP_VIEW_HEADER, parseMapPreviewView, type ConversationId, type DebugRecognizeBody, type DebugRecognizeResult, type DebugSpeakBody, type DebugSpeakResult, type DeleteMaterialsBody, type DeleteMaterialsResult, type FileTextResult, type FolderBrowseView, type FolderGrantAddBody, type FolderGrantsClearBody, type FolderGrantsView, type FolderGrantUsesView,type FramePreview, type HistoryPage, HTTP_PATHS, type HttpErrorBody, type ImportReferenceVoiceBody, type ImportSkillBody, type ImportSkillResult, type GithubSkillInstallBody, type GithubSkillPreview, type InterviewStartResult, type InterviewStatusView, type LanguageResult, type LocaleDictionaryView, type LocaleListView, type LocalFoldersBody, type LocalFoldersChangeBody, type LocalFoldersView, type MaterialDetailView, type MaterialListFilter, type MaterialListPage, type MaterialScope, type MaterialScopeSummary, type MediaTextResult, type MediaTextView, type MemoryClaimDetailView, type MemoryClaimListPage, type MemoryClaimQuery, type MemoryDeleteMode, type MemoryQuestionsView, type MemoryStrategiesView, type MemorySettingsBody, type MemorySettingsView, type MemorySummaryView, type SafetySettingsBody, type SafetySettingsView, type LocalPairingBody, type LocalPairingResult, type LocalPairingView, type ModelSettingsBody, type ModelSettingsView, type ModelTestBody, type ModelTestResult, type ModelCustomModelsBody, type ModelCustomModelsResult, type PageVoiceBody, type PageVoiceResult, type PluginAction, type PluginActionResult, type PluginsView, type ProjectStandardView, type ReferenceVoice, type ReferenceVoiceList, type RollbackPreview, type RollbackTarget, type SaveWebPageBody, type SaveWebPageResult, type SecretarySkillsBody, type SecretarySkillsView, type SlashCommandList, type SystemPromptBody, type SystemPromptDetail, type SystemPromptList, t, type TaskStageView, type ToolCallCleanupResult, type ToolCallDetail, type ToolCallStorageView, type BackupConfigBody, type BackupFolderCheck, type BackupOpenResult, type BackupPlace, type BackupSnapshotsView, type BackupStatusView, type ToolkitCatalog, type UploadedMedia, type UsageSummary, type ProviderBalanceView, type UserNameResult, type UserNameView, type AddPersonBody, type PersonalFileChangeBody, type PersonalFileDeleteBody, type PersonalFileDeleteResult, type PersonalFileLearnedView, type PersonalFilesView, type PersonalFileView, type VoiceModelsView, type WebSettingsBody, type WebSettingsView, type WebVersionView, type WorkdayChange, type WorkdayChangeResult, type RuntimesView, type DataSourceActionBody, type DataSourceActionResult, type DataSourceLiveBody, type DataSourceLiveResult, type DataSourceStoredBody, type DataSourceStoredPage, type DataSourcesView, type ImportFolderActionBody, type ImportFolderActionResult, type DataSourcePushBody, type DataSourcePushResult, type ModelKeyBody, type ModelKeyView, type ModelKeyWriteResult, type ComponentAction, type ComponentImportResult, type ComponentsView, type DoctorDeepView, type DoctorView, type DoctorWatchKey, type DoctorWatchView, type ManagedServiceAction, type ManagedServiceActionResult, type ManagedServiceLogsView, type ManagedServicesView } from "../state/index.ts";
 import { fetchFileText } from "./file-source.ts";
 import { httpErrorMessage, notJsonMessage } from "./http-error.ts";
 import { type UploadProgress, uploadFile } from "./uploader.ts";
@@ -27,6 +27,13 @@ export interface MapPreviewImage {
   /** 这张图看的是哪一片（453，回应头 X-Map-View）：页面照它在图上画点和线；旧守护进程没给是 undefined */
   readonly view?: MapPreviewView | undefined;
   release(): void;
+}
+
+/** 新建角色要的（471）：名字；声音三选一——一段录音文件（audio）、一段已经导入的录音（voiceId）、都不给（跟默认角色的声音） */
+export interface NewAgentRole {
+  name: string;
+  voiceId?: string | null;
+  audio?: Blob;
 }
 
 export interface DaemonHttp {
@@ -356,8 +363,13 @@ export interface DaemonHttp {
    * 增删改、设默认、给 agent 换角色之后回的都是整份（AgentRolesView）
    */
   agentRoles(): Promise<AgentRolesView>;
-  /** 新建一个角色：名字不合规、音色不存在、语音插件没启用时写音色抛错（message 是原因） */
-  createAgentRole(body: AgentRoleBody): Promise<AgentRolesView>;
+  /**
+   * 新建一个角色：名字不合规、音色不存在、语音插件没启用时写音色抛错（message 是原因）。
+   * 带一段录音（audio，471）时一起交上去，守护进程导入成这个角色自己的录音，导入不成角色也不建
+   */
+  createAgentRole(body: NewAgentRole): Promise<AgentRolesView>;
+  /** 给角色换一段录音（471）：导入、用上、旧的那段没有别的角色在用就删；录音转不了、识别不了抛错（message 是原因） */
+  setAgentRoleVoice(roleId: string, audio: Blob): Promise<AgentRolesView>;
   /** 改名 / 换音色（只写要改的；默认角色会同时改全局名字 / 全局选中的音色） */
   updateAgentRole(roleId: string, body: AgentRoleUpdateBody): Promise<AgentRolesView>;
   /** 删一个角色：默认角色、还有 agent 在用的抛错（message 写明是谁） */
@@ -984,8 +996,15 @@ export class HttpDaemonClient implements DaemonHttp {
     return this.json<AgentRolesView>(await fetch(`${this.baseUrl}${HTTP_PATHS.agentRoles}`, { cache: "no-store" }));
   }
 
-  async createAgentRole(body: AgentRoleBody): Promise<AgentRolesView> {
+  async createAgentRole(input: NewAgentRole): Promise<AgentRolesView> {
+    const { audio, ...rest } = input;
+    const body: AgentRoleBody = { ...rest, ...(audio === undefined ? {} : { audioBase64: await base64Of(audio) }) };
     return this.json<AgentRolesView>(await fetch(`${this.baseUrl}${HTTP_PATHS.agentRoles}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }));
+  }
+
+  async setAgentRoleVoice(roleId: string, audio: Blob): Promise<AgentRolesView> {
+    const body: AgentRoleVoiceBody = { audioBase64: await base64Of(audio) };
+    return this.post<AgentRolesView>(HTTP_PATHS.agentRoleVoice(roleId), body);
   }
 
   async updateAgentRole(roleId: string, body: AgentRoleUpdateBody): Promise<AgentRolesView> {

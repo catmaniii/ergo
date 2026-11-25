@@ -1,11 +1,18 @@
-// 设置 · 角色与声音（是"每个 agent 的名字和音色"各配各的，现在并成角色）：
-// 设很多个角色（名字 + 音色绑一起），每个 agent 选一个，选中就同时启用它的名字和音色；
-// 这里维护角色表（新建、改名、换音色、试听、删除、谁是默认、谁在用）和每个 agent 用哪个角色。
-// 默认角色的名字就是设置顶上那个全局名字、音色就是语音页里选中的参考音色：这一页改默认角色等于改那两样，不会两边打架。
-// 删一个还有 agent 在用的角色会被拒（400，说清是谁在用）；删除按钮要点两下。
+// 设置 · 角色与语音（471：原来的「角色与声音」「语音」两页并成这一页，用户："设置角色名称和音色是同时的，现在是分开的，有点割裂"）。
+// 一个角色 = 名字 + 一段录音（返工时用户又说："你就上传一个音频文件，然后直接输一个角色名就够了，没必要中间再转一次"）：
+// 不再有单独起名的"音色"、音色下拉、音色库。设很多个角色，每个 agent 选一个，选中就同时启用它的名字和声音。从上到下：
+// 1. 角色表：默认（单选）｜角色名｜声音｜谁在用｜操作。声音那一格是语音插件画的（多长、试听、换一段 / 上传录音）；
+// 2. 新建角色：名字 + 录音文件（可选，不传就跟默认角色的声音），"新建角色"一步完成（守护进程导入录音、建角色，一起成一起不成）；
+// 3. 每个 agent 用哪个角色；
+// 4–6. 没有角色在用的录音（有才出现）、识别和合成、播放：语音插件画的。
+// 插件边界（ADR-0027）：角色（名字）是内核的，录音归语音插件。插件在用时登记一条 roleVoice（声音那一格、新建角色的录音文件、下面几块），
+// 有它才有声音那一列；插件停用时这一页照样能设角色的名字，声音那一列和下面几块都不出现，守护进程给的 voiceUnavailable 照旧写在下面。
+// 默认角色的名字就是设置顶上那个全局名字、录音就是全局选中的那段：这一页改默认角色等于改那两样，不会两边打架。
+// 删一个还有 agent 在用的角色会被拒（400，说清是谁在用）；删除按钮要点两下；删掉的角色自己的录音没有别的角色在用就一起删（守护进程做）。
+// 旧地址 #/more/voice（书签、体检、待办、文档里的链接）认作这一页（app/route-hash.ts 的 RENAMED_MORE_PAGES）。
 import { useCallback, useEffect, useState } from "react";
-import { toggleVoice, useVoicePlaying } from "../../app/page-voice.ts";
 import { useStore } from "../../app/store.tsx";
+import { type RoleVoiceSlot, usePlugins } from "../../plugins/api.ts";
 import {
   agentActivity,
   activityNote,
@@ -13,7 +20,6 @@ import {
   type AgentRolesView,
   canCreateRoleName,
   canSaveRoleName,
-  defaultVoiceOptionLabel,
   followDefaultRoleLabel,
   roleNameProblem,
   roleUsageCount,
@@ -27,11 +33,13 @@ import { useToast } from "../../ui/toast.tsx";
 const errorText = (err: unknown) => (err instanceof Error ? err.message : String(err));
 
 /**
- * 设置 · 角色与声音：默认角色、角色表（连同谁在用）、每个 agent 用哪个角色。
+ * 设置 · 角色与语音：角色表、新建角色、每个 agent 用哪个角色（内核），下面是语音插件的几块。
  * 打开时经状态层取一次（App 里也取过一回）；每次改完接口回的是整份，直接换掉。
  */
 export function RolesPage() {
   const { ui, loadAgentRoles } = useStore();
+  // 语音插件在用时登记的那一条（声音那一格、新建角色的录音文件、下面几块）；停用了是 undefined
+  const voice = usePlugins().list("roleVoice")[0];
   const view = ui.agentRoles;
   const [failed, setFailed] = useState<string>();
   const load = useCallback(() => {
@@ -44,46 +52,47 @@ export function RolesPage() {
 
   return (
     <>
-      <RoleTableSection view={view} />
-      <CreateRoleSection view={view} />
+      <RoleTableSection view={view} voice={voice} />
+      <CreateRoleSection voice={voice} />
       <AgentAssignmentSection view={view} />
       {failed && <div className="sys-note">{failed}</div>}
       {!view && !failed && <div className="muted">{t("pages.roles.loading")}</div>}
       {view?.voiceUnavailable && <div className="hint">{view.voiceUnavailable}</div>}
+      {voice && <voice.Sections view={view} />}
     </>
   );
 }
 
 /**
  * 角色表：一张规整的表（2026-10-23 用户："做成规整的表格，现在都没对齐，太随意了"）。
- * 列：默认（单选钮，点哪个哪个就是默认角色）｜角色（名字输入框）｜音色（下拉）｜谁在用（个数，悬停看是哪些）｜操作。
+ * 列：默认（单选钮，点哪个哪个就是默认角色）｜角色（名字输入框）｜声音（语音插件画；插件停用时没有这一列）｜谁在用（个数，悬停看是哪些）｜操作。
  * 默认角色**不写文字标签**（用户："默认角色不要用文字来标注，用文字标注让默认角色的名称栏和其它角色的名称栏对不齐了"）——
- * 单独一列放单选钮，每行的名字框、音色框都在同一竖线上。
+ * 单独一列放单选钮，每行的名字框都在同一竖线上。导出给测试（test/pages/roles-page.test.ts：给一份角色表直接画）
  */
-function RoleTableSection({ view }: { view: AgentRolesView | undefined }) {
+export function RoleTableSection({ view, voice }: { view: AgentRolesView | undefined; voice: RoleVoiceSlot | undefined }) {
   return (
     <Section title={t("pages.roles.tableTitle")}>
-      <div className="muted agent-note">{t("pages.roles.tableHint")}</div>
+      <div className="muted agent-note">{voice ? t("pages.roles.tableHint") : t("pages.roles.tableHintNoVoice")}</div>
       <div className="tbl-scroll">
-        <table className="tbl role-table">
+        <table className={`tbl role-table${voice ? "" : " no-voice"}`}>
           <thead>
             <tr>
               <th className="col-default">{t("pages.roles.colDefault")}</th>
               <th className="col-role">{t("pages.roles.colRole")}</th>
-              <th className="col-voice">{t("pages.roles.voiceLabel")}</th>
+              {voice && <th className="col-voice">{t("pages.roles.voiceLabel")}</th>}
               <th className="col-used">{t("pages.roles.colUsedBy")}</th>
               <th className="col-actions">{t("pages.roles.colActions")}</th>
             </tr>
           </thead>
-          <tbody>{view?.roles.map((role) => <RoleRow key={role.id} view={view} role={role} />)}</tbody>
+          <tbody>{view?.roles.map((role) => <RoleRow key={role.id} view={view} role={role} voice={voice} />)}</tbody>
         </table>
       </div>
     </Section>
   );
 }
 
-function RoleRow({ view, role }: { view: AgentRolesView; role: AgentRoleView }) {
-  const { ui, updateAgentRole, deleteAgentRole, setDefaultAgentRole, http } = useStore();
+function RoleRow({ view, role, voice }: { view: AgentRolesView; role: AgentRoleView; voice: RoleVoiceSlot | undefined }) {
+  const { ui, updateAgentRole, deleteAgentRole, setDefaultAgentRole } = useStore();
   const toast = useToast();
   const [draft, setDraft] = useState<string | undefined>(undefined);
   const [busy, setBusy] = useState(false);
@@ -91,8 +100,6 @@ function RoleRow({ view, role }: { view: AgentRolesView; role: AgentRoleView }) 
   const [failed, setFailed] = useState<string>();
   const name = draft ?? role.name;
   const problem = roleNameProblem(name);
-  const playing = useVoicePlaying(`agent-role-voice:${role.id}`);
-  const voices = view.voices ?? [];
 
   const act = (run: () => Promise<AgentRolesView>, done: string) => {
     setBusy(true);
@@ -108,15 +115,6 @@ function RoleRow({ view, role }: { view: AgentRolesView; role: AgentRoleView }) 
   };
 
   const saveName = () => act(() => updateAgentRole(role.id, { name: name.trim() }), t("pages.roles.nameSaved", { name: name.trim() }));
-
-  const saveVoice = (value: string) => {
-    // 默认角色的音色就是全局选中的那个：选它等于在语音页里选一个
-    const picked = voices.find((voice) => voice.id === value);
-    act(
-      () => updateAgentRole(role.id, { voiceId: value === "" ? null : value }),
-      picked ? t("pages.roles.voiceSaved", { name: role.name, voice: picked.name }) : t("pages.roles.voiceRestored", { name: role.name }),
-    );
-  };
 
   return (
     <tr className="role-row">
@@ -155,21 +153,12 @@ function RoleRow({ view, role }: { view: AgentRolesView; role: AgentRoleView }) 
           </div>
         )}
       </td>
-      <td>
-        {voices.length === 0 ? (
-          <span className="muted agent-note">{view.voiceUnavailable ?? t("pages.roles.voiceNone")}</span>
-        ) : (
-          <select className="input" value={role.voiceId ?? ""} disabled={busy} aria-label={`${role.name} · ${t("pages.roles.voiceLabel")}`} onChange={(e) => saveVoice(e.currentTarget.value)}>
-            {/* 默认角色的音色就是全局选中的那个：没有"跟默认"这一项 */}
-            {!role.isDefault && <option value="">{defaultVoiceOptionLabel(view)}</option>}
-            {voices.map((voice) => (
-              <option key={voice.id} value={voice.id}>
-                {voice.name}
-              </option>
-            ))}
-          </select>
-        )}
-      </td>
+      {/* 声音那一格是语音插件画的（多长、试听、换一段 / 上传录音），插件停用时没有这一列 */}
+      {voice && (
+        <td className="role-voice-td">
+          <voice.Cell view={view} role={role} />
+        </td>
+      )}
       {/* 谁在用只写个数，是哪些 agent 悬停看（roleUsageText） */}
       <td className="muted" title={roleUsageText(ui, role)}>
         {roleUsageCount(role)}
@@ -180,20 +169,6 @@ function RoleRow({ view, role }: { view: AgentRolesView; role: AgentRoleView }) 
           {canSaveRoleName(role.name, name) && (
             <button type="button" className="btn primary small" disabled={busy} onClick={() => void saveName()}>
               {t("pages.roles.saveName")}
-            </button>
-          )}
-          {role.voiceId !== undefined && (
-            <button
-              type="button"
-              className="btn ghost small"
-              disabled={busy}
-              onClick={() => {
-                // 原型里没有这段录音（地址是 undefined）：点了没声，不报错
-                const url = http.referenceVoiceAudioUrl(role.voiceId!);
-                if (url !== undefined) toggleVoice(`agent-role-voice:${role.id}`, url);
-              }}
-            >
-              {playing ? t("pages.roles.stop") : t("pages.roles.listen")}
             </button>
           )}
           {!role.isDefault &&
@@ -212,26 +187,32 @@ function RoleRow({ view, role }: { view: AgentRolesView; role: AgentRoleView }) 
   );
 }
 
-/** 新建角色：起个名字、选个音色（不选就跟当前默认音色） */
-function CreateRoleSection({ view }: { view: AgentRolesView | undefined }) {
+/**
+ * 新建角色：名字 + 录音文件（可选，语音插件画的那一格），"新建角色"一步完成——带录音时守护进程先导入再建，导入不成角色也不建；
+ * 不传录音就跟默认角色的声音。语音插件停用时只填名字
+ */
+function CreateRoleSection({ voice }: { voice: RoleVoiceSlot | undefined }) {
   const { createAgentRole } = useStore();
   const toast = useToast();
   const [open, setOpen] = useState(false);
   const [name, setName] = useState("");
-  const [voiceId, setVoiceId] = useState("");
+  const [file, setFile] = useState<File>();
+  // 建好一个之后换一个新的录音框（文件框清不掉选过的文件，只能换一个）
+  const [round, setRound] = useState(0);
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState<string>();
   const problem = roleNameProblem(name);
-  const voices = view?.voices ?? [];
+  const audio = voice === undefined ? undefined : file;
 
   const create = () => {
     setBusy(true);
     setFailed(undefined);
-    createAgentRole({ name: name.trim(), voiceId: voiceId === "" ? null : voiceId }).then(
+    createAgentRole({ name: name.trim(), ...(audio === undefined ? {} : { audio }) }).then(
       () => {
-        toast(t("pages.roles.created", { name: name.trim() }));
+        toast(audio === undefined ? t("pages.roles.created", { name: name.trim() }) : t("pages.roles.createdWithRecording", { name: name.trim() }));
         setName("");
-        setVoiceId("");
+        setFile(undefined);
+        setRound((n) => n + 1);
         setOpen(false);
       },
       (err: unknown) => setFailed(t("pages.roles.failed", { reason: errorText(err) })),
@@ -249,7 +230,7 @@ function CreateRoleSection({ view }: { view: AgentRolesView | undefined }) {
         )
       }
     >
-      <div className="muted agent-note">{t("pages.roles.createHint")}</div>
+      <div className="muted agent-note">{voice ? t("pages.roles.createHint") : t("pages.roles.createHintNoVoice")}</div>
       {open && (
         <>
           <div className="agent-role-line">
@@ -268,30 +249,16 @@ function CreateRoleSection({ view }: { view: AgentRolesView | undefined }) {
                 }}
               />
             </label>
-            <label className="inline-field">
-              <span>{t("pages.roles.voiceLabel")}</span>
-              {voices.length === 0 ? (
-                <span className="muted agent-note">{view?.voiceUnavailable ?? t("pages.roles.voiceNone")}</span>
-              ) : (
-                <select className="input" value={voiceId} disabled={busy} aria-label={t("pages.roles.voiceLabel")} onChange={(e) => setVoiceId(e.currentTarget.value)}>
-                  <option value="">{defaultVoiceOptionLabel(view)}</option>
-                  {voices.map((voice) => (
-                    <option key={voice.id} value={voice.id}>
-                      {voice.name}
-                    </option>
-                  ))}
-                </select>
-              )}
-            </label>
+            {voice && <voice.Pick key={round} file={file} onFile={setFile} disabled={busy} />}
           </div>
           {problem && (
             <pre className="field-error" role="alert">
               {problem}
             </pre>
           )}
-          <div className="auth-actions">
+          <div className="auth-actions role-create-actions">
             <button type="button" className="btn primary small" disabled={busy || !canCreateRoleName(name)} onClick={() => void create()}>
-              {t("pages.roles.create")}
+              {busy && audio !== undefined ? t("pages.roles.creatingWithRecording") : t("pages.roles.create")}
             </button>
             <button
               type="button"

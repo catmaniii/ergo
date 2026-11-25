@@ -284,7 +284,7 @@ Each plugin has a block: name, status, one line of description, and below it wha
 | Reminders | The secretary can't create reminders, and reminders no longer show on the board and calendar |
 | Memory | The Memory page goes away and no new materials are collected. Existing ones can still be viewed and deleted in Settings · Delete materials, and personal files move back to **More** |
 | Calendar | The Calendar page goes away. Workday rules in Settings remain |
-| Voice | Push-to-talk and Settings · Voice go away, and replies are text only |
+| Voice | Push-to-talk and the voice parts of Settings · Roles & voice go away (role names stay), and replies are text only |
 | Built-in browser | **Browse**, the sidebar and the floating button in the app go away |
 | Claude Code | Settings · Claude Code goes away, owners using it no longer start, and tasks in progress become **Waiting for me** |
 | Codex | Settings · Codex goes away, owners using it no longer start, and tasks in progress become **Waiting for me** |

@@ -68,7 +68,8 @@ const NOTICE_LABEL: Readonly<Record<NoticeType, string>> = tTable({
  */
 const SETTINGS_LINKS: Partial<Record<NoticeType, { action: string; page: MorePage }>> = {
   watch_categories_broken: { action: WATCH_CATEGORIES_REPAIR_ACTION, page: "watch" },
-  voice_reference_missing: { action: VOICE_REFERENCE_IMPORT_ACTION, page: "voice" },
+  // 471：去设置 · 角色与语音（音色库在那一页）
+  voice_reference_missing: { action: VOICE_REFERENCE_IMPORT_ACTION, page: "roles" },
   // 向量模型还没下载——"去装组件"去设置 · 组件
   embedding_model_missing: { action: COMPONENTS_INSTALL_ACTION, page: "components" },
   // 组件有新版本——"去更新组件"去设置 · 组件，点了"更新"才换

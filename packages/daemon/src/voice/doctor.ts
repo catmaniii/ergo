@@ -31,6 +31,9 @@ import { loopTimeoutSignal } from "../util/loop-time.ts";
 import type { RegisteredService } from "../lsm/registered.ts";
 import type { VoiceSetup } from "../plugins/kernel.ts";
 
+/** "去看看"去的地方：设置 · 角色与语音（471 起识别和合成的状态、音色库都在这一页；旧地址 #/more/voice 网页照样认作它） */
+const VOICE_SETTINGS_ROUTE = "#/more/roles";
+
 /** 当场探一次本机端口最多等多久（毫秒） */
 export const VOICE_PROBE_TIMEOUT_MS = 1_500;
 
@@ -294,7 +297,7 @@ export function voiceDoctorChecks(facts: VoiceDoctorFacts): DoctorCheck[] {
       // 用不了的修法：自己拉起的看配置里的 Python；服务那两种看服务管家（audio.cpp 的看组件页）
       const brokenFix = (): { fix: DoctorMessage; action?: DoctorAction } =>
         mode === "spawn"
-          ? { fix: { key: "voice.recognizer.hint" }, action: { kind: "open", route: "#/more/voice" } }
+          ? { fix: { key: "voice.recognizer.hint" }, action: { kind: "open", route: VOICE_SETTINGS_ROUTE } }
           : mode === "lsm"
             ? { fix: { key: "voice.recognizer.lsmHint" }, ...servicesAction(url) }
             : { fix: { key: "voice.recognizer.audiocppHint" }, action: { kind: "open", route: "#/more/components" } };
@@ -335,7 +338,7 @@ export function voiceDoctorChecks(facts: VoiceDoctorFacts): DoctorCheck[] {
           fact: { key: "voice.doctor.recognizer.stale", params: { source, reason: state.reason ?? "" } },
           fix: { key: "voice.doctor.recognizer.fixRetry" },
           since: state.since,
-          action: { kind: "open", route: "#/more/voice" },
+          action: { kind: "open", route: VOICE_SETTINGS_ROUTE },
         };
       }
       return fine(stateText(state));
@@ -349,7 +352,7 @@ export function voiceDoctorChecks(facts: VoiceDoctorFacts): DoctorCheck[] {
     run() {
       if (!replyOn()) return notApplicable("voice.doctor.references.off");
       const { count, current } = facts.references();
-      if (count === 0) return { level: "warn", fact: { key: "voice.doctor.references.none" }, fix: { key: "voice.doctor.references.fix" }, action: { kind: "open", route: "#/more/voice" } };
+      if (count === 0) return { level: "warn", fact: { key: "voice.doctor.references.none" }, fix: { key: "voice.doctor.references.fix" }, action: { kind: "open", route: VOICE_SETTINGS_ROUTE } };
       return { level: "ok", fact: { key: "voice.doctor.references.some", params: { n: count, name: current ?? "" } } };
     },
   };

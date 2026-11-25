@@ -412,7 +412,7 @@ npm workspaces 管这几个包。`frontend/` 不是 workspace（鸿蒙工程的 
 
 组件页装的是默认路子（见[语音](../user-guide/voice.md)）。想自己配时：
 
-- **语音识别用 faster-whisper**：装一份 Python（3.9 及以上），在里面 `python -m pip install faster-whisper`；有 NVIDIA 显卡、装好 CUDA 时用显卡跑 large-v3，没有就退到 CPU 跑 small。在 `ergo.json` 里写 Python 的路径：`{ "voice": { "recognizer": { "python": "D:\\apps\\python311\\python.exe" } } }`，重启 `ergo-daemon`。第一次识别先加载模型，状态在设置 · 语音里。
+- **语音识别用 faster-whisper**：装一份 Python（3.9 及以上），在里面 `python -m pip install faster-whisper`；有 NVIDIA 显卡、装好 CUDA 时用显卡跑 large-v3，没有就退到 CPU 跑 small。在 `ergo.json` 里写 Python 的路径：`{ "voice": { "recognizer": { "python": "D:\\apps\\python311\\python.exe" } } }`，重启 `ergo-daemon`。第一次识别先加载模型，状态在设置 · 角色与语音的"识别和合成"里。
 - **把识别交给服务管家托管的单独服务**：`deploy\lsm\ergo-asr.example.yaml`，配置里 `voice.recognizer.mode` 写 `"lsm"`，适合想让它和二狗分开重启的。
 - **在自己配的 audio.cpp 上加识别**：加一个 id 为 `asr` 的模型（family `fun_asr_nano`，task `asr`），再把 `voice.recognizer.mode` 写成 `"audiocpp"`。
 - **语音合成**：自己下 audio.cpp 和模型、写 `server.json`、在服务管家登记一个端口 8090 的服务（比如 id 叫 `audiocpp`），在 `ergo.json` 的 `voice.speech.model` 里填这个服务上的模型 id。想用别的模型、别的端口（`voice.speech.url`）都走这条路。
@@ -540,6 +540,7 @@ Gmail 可以连几个账号（`google/gmail-accounts.ts`）。密钥区 `secrets
 |---|---|---|
 | `pages` 页面和路由 | 导航里按 `order` 插进核心的几项；收进"更多"时是右边那一栏 | 导航里没有；地址还在的写"X插件没启用" |
 | `settingsSections` / `settingsPages` | 设置列表里的分节、插件画的设置页 | 不出现 |
+| `roleVoice` | 设置 · 角色与语音里语音那几块（一个角色 = 名字 + 一段录音）：角色表"声音"那一格（录音多长、试听、换一段 / 上传录音）、新建角色框里的录音文件，角色表下面的没有角色在用的录音、识别和合成、播放（471） | 角色表没有声音那一列，新建角色只填名字，页面只剩名字 |
 | `chatItems` / `details` | 对话里的条目、详情面板的内容 | 换成一行占位 |
 | `cards` | 卡片（聊天、待办、任务详情同一张） | 一行占位 |
 | `boardEntries` | 看板条目和菜单项 | 同一组里连着的合成一行占位 |

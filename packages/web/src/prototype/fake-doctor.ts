@@ -126,7 +126,7 @@ function extras(name: string): DoctorItemView[] {
           action: { kind: "start", service: "audiocpp" },
         }),
         said("recognizer", "ok", "语音识别", "服务管家托管的识别服务（127.0.0.1:8091）：模型加载好了（large-v3）"),
-        said("references", "ok", "参考音色", "有 2 条，语音回复用「示例音色」"),
+        said("references", "ok", "录音", "有 3 段录音，默认角色用的是「示例音色」那段"),
         said("ffmpeg", "ok", "ffmpeg", "找到了：C:\\Tools\\ffmpeg\\bin\\ffmpeg.exe"),
         // 没查出来：事实和修法是体检自己的那两句
         said("gpu", "unknown", "N 卡", t("doctor.unknown.timeout", { seconds: 1.5 }), { fix: t("doctor.fix.retry") }),

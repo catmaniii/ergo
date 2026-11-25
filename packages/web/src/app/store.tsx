@@ -2,7 +2,6 @@
 import { createContext, type ReactNode, useCallback, useContext, useEffect, useMemo, useReducer, useRef } from "react";
 import { noteRecognizerInput } from "./voice-format.ts";
 import {
-  type AgentRoleBody,
   type AgentRolesView,
   type AgentRoleUpdateBody,
   type CardAction,
@@ -61,7 +60,7 @@ import {
 import { nowIso } from "../util/time.ts";
 import type { ChatCache, ChatCacheStats } from "./chat-cache.ts";
 import type { Connection, ConnectionStats } from "./connection.ts";
-import type { DaemonHttp } from "./daemon-http.ts";
+import type { DaemonHttp, NewAgentRole } from "./daemon-http.ts";
 import { useLocale } from "./locale.ts";
 import type { PageSnapshots } from "./open-snapshot.ts";
 
@@ -171,8 +170,10 @@ interface Store {
    * 取失败时抛错（界面上按"跟默认"显示）
    */
   loadAgentRoles(): Promise<void>;
-  /** 新建一个角色（设置 · 角色与声音）：接口回的整份并进状态层 */
-  createAgentRole(body: AgentRoleBody): Promise<AgentRolesView>;
+  /** 新建一个角色（设置 · 角色与语音；可以带一段录音，471）：接口回的整份并进状态层 */
+  createAgentRole(body: NewAgentRole): Promise<AgentRolesView>;
+  /** 给角色换一段录音（471）：接口回的整份并进状态层 */
+  setAgentRoleVoice(roleId: string, audio: Blob): Promise<AgentRolesView>;
   /** 改名 / 换音色（默认角色会同时改全局名字 / 全局选中的音色） */
   updateAgentRole(roleId: string, body: AgentRoleUpdateBody): Promise<AgentRolesView>;
   /** 删一个角色：默认角色、还有 agent 在用的会被拒（400 带原因） */
@@ -521,7 +522,8 @@ export function StoreProvider({ connection, http, snapshots, chatCache, children
     });
   }, []);
 
-  const createAgentRole = useCallback((body: AgentRoleBody) => withRoles(() => http.createAgentRole(body)), [http, withRoles]);
+  const createAgentRole = useCallback((body: NewAgentRole) => withRoles(() => http.createAgentRole(body)), [http, withRoles]);
+  const setAgentRoleVoice = useCallback((roleId: string, audio: Blob) => withRoles(() => http.setAgentRoleVoice(roleId, audio)), [http, withRoles]);
   const updateAgentRole = useCallback((roleId: string, body: AgentRoleUpdateBody) => withRoles(() => http.updateAgentRole(roleId, body)), [http, withRoles]);
   const deleteAgentRole = useCallback((roleId: string) => withRoles(() => http.deleteAgentRole(roleId)), [http, withRoles]);
   const setDefaultAgentRole = useCallback((roleId: string) => withRoles(() => http.setDefaultAgentRole(roleId)), [http, withRoles]);
@@ -593,6 +595,7 @@ export function StoreProvider({ connection, http, snapshots, chatCache, children
       loadVoiceModels,
       loadAgentRoles,
       createAgentRole,
+      setAgentRoleVoice,
       updateAgentRole,
       deleteAgentRole,
       setDefaultAgentRole,
@@ -607,7 +610,7 @@ export function StoreProvider({ connection, http, snapshots, chatCache, children
       chatCacheStats,
       reconnect,
     }),
-    [ui, sendMessage, cardAction, inboxAction, deviceBatchAction, startTask, createReminder, taskAction, taskBatchAction, reminderAction, updateWatchCategories, newProject, convertTaskToProject, projectAction, projectServicesAction, resetMaintainer, watchChannels, retryVoice, stopReply, rollbackSession, switchBranch, requestEffectUndo, loadBranch, removeQueued, reorderQueued, setToolkit, scheduledJobAction, rescheduleJob, runJobNow, setVoiceAnnounce, setProjectVoiceAnnounce, seeRead, markRead, showAlert, seeSecretaryTurn, seeAlert, seeFailure, seeAgentVoiceArrival, notePageUpdate, loadOlder, loadCalendarMonth, loadVoiceModels, loadAgentRoles, createAgentRole, updateAgentRole, deleteAgentRole, setDefaultAgentRole, assignAgentRole, loadUserName, saveUserName, quoteCard, unquoteCard, http, daemonInfo, connectionStats, chatCacheStats, reconnect],
+    [ui, sendMessage, cardAction, inboxAction, deviceBatchAction, startTask, createReminder, taskAction, taskBatchAction, reminderAction, updateWatchCategories, newProject, convertTaskToProject, projectAction, projectServicesAction, resetMaintainer, watchChannels, retryVoice, stopReply, rollbackSession, switchBranch, requestEffectUndo, loadBranch, removeQueued, reorderQueued, setToolkit, scheduledJobAction, rescheduleJob, runJobNow, setVoiceAnnounce, setProjectVoiceAnnounce, seeRead, markRead, showAlert, seeSecretaryTurn, seeAlert, seeFailure, seeAgentVoiceArrival, notePageUpdate, loadOlder, loadCalendarMonth, loadVoiceModels, loadAgentRoles, createAgentRole, setAgentRoleVoice, updateAgentRole, deleteAgentRole, setDefaultAgentRole, assignAgentRole, loadUserName, saveUserName, quoteCard, unquoteCard, http, daemonInfo, connectionStats, chatCacheStats, reconnect],
   );
   return <StoreContext.Provider value={store}>{children}</StoreContext.Provider>;
 }

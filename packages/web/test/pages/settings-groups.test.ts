@@ -51,13 +51,13 @@ const before = activeLocale();
 afterEach(() => setActiveLocale(before));
 
 describe("四组：每组的页和顺序", () => {
-  test("身份（我的名字、角色与声音、语言、外观与风格、语音）、能力（模型、skill 和 MCP、插件、浏览与填框）、规则（关注类别、系统提示、工作日规则）、数据与设备（删除素材、工具调用完整内容、已配对设备、体检、关于二狗）", () => {
+  test("身份（我的名字、角色与语音、语言、外观与风格）、能力（模型、skill 和 MCP、插件、浏览与填框）、规则（关注类别、系统提示、工作日规则）、数据与设备（删除素材、工具调用完整内容、已配对设备、体检、关于二狗）", () => {
     const host = assembled();
     // 记忆页里有成批删除，"删除素材"只在它不在时列
     host.disable("memory");
     expect(settingsGroups(host, false)).toEqual([
-      // "角色与声音"就排在名字后面（名字=默认角色名，音色=默认角色音色）；名字下面一行去个人档案的链接
-      { id: "identity", rows: ["user-name", "personal-files-link", "roles", "language", "appearance", "voice", "enter-key"] },
+      // "角色与语音"就排在名字后面（名字=默认角色名，音色=默认角色音色；471 起原来的"语音"并进了它）；名字下面一行去个人档案的链接
+      { id: "identity", rows: ["user-name", "personal-files-link", "roles", "language", "appearance", "enter-key"] },
       // 设置 · Claude Code（Claude Code 插件画的页）排在插件后面；设置 · 组件紧挨着插件
       { id: "ability", rows: ["models", "skills", "plugins", "components", "claude-code", "codex", "browsing"] },
       { id: "rules", rows: ["watch", "prompts", "workday-rules"] },
@@ -76,14 +76,14 @@ describe("四组：每组的页和顺序", () => {
     for (const page of pages) expect([page, navItemOf({ tab: "more", page } as Route)]).toEqual([page, "settings"]);
   });
 
-  test("平铺那一项不少（还有\"角色与声音\"），外加\"关于二狗\"：没有哪一页因为分组被漏掉", () => {
+  test("平铺那一项不少（还有\"角色与语音\"），外加\"关于二狗\"：没有哪一页因为分组被漏掉", () => {
     const host = assembled();
     host.disable("memory");
     const pages = settingsGroups(host, false)
       .flatMap((g) => g.rows)
       .filter((r) => r !== "user-name" && r !== "tool-call-storage" && r !== "personal-files-link" && r !== "enter-key");
     expect(pages.toSorted()).toEqual(
-      ["roles", "language", "appearance", "models", "watch", "workday-rules", "skills", "prompts", "voice", "browsing", "devices", "plugins", "components", "claude-code", "codex", "data-sources", "folder-grants", "materials-delete", "backup", "doctor", "services", "about"].toSorted(),
+      ["roles", "language", "appearance", "models", "watch", "workday-rules", "skills", "prompts", "browsing", "devices", "plugins", "components", "claude-code", "codex", "data-sources", "folder-grants", "materials-delete", "backup", "doctor", "services", "about"].toSorted(),
     );
   });
 
@@ -131,20 +131,26 @@ describe("插件停用 / 记忆页覆盖的过滤照旧，只是组里列不列"
     expect(navItemOf(parseHash("#/more/authorized-folders"))).toBe("settings");
   });
 
-  test("语音插件停用：\"语音\"从身份组里不列，其余三组一项不少；settingsShown 照旧只少它", () => {
+  test("471：\"语音\"并进了\"角色与语音\"——语音插件开着、停用，设置列表都一样（角色与语音一直在，页里只剩名字相关的部分）", () => {
     const on = assembled();
     const off = assembled();
     off.disable("voice");
-    expect(settingsGroups(on, false)[0]!.rows).toEqual(["user-name", "personal-files-link", "roles", "language", "appearance", "voice", "enter-key"]);
-    expect(settingsGroups(off, false)[0]!.rows).toEqual(["user-name", "personal-files-link", "roles", "language", "appearance", "enter-key"]);
-    expect(settingsGroups(off, false).slice(1)).toEqual(settingsGroups(on, false).slice(1));
-    expect(settingsShown(off)).toEqual(settingsShown(on).filter((s) => s !== "voice"));
+    expect(settingsGroups(on, false)[0]!.rows).toEqual(["user-name", "personal-files-link", "roles", "language", "appearance", "enter-key"]);
+    expect(settingsGroups(off, false)).toEqual(settingsGroups(on, false));
+    expect(settingsShown(off)).toEqual(settingsShown(on));
+  });
+
+  test("旧地址 #/more/voice（书签、体检、待办、文档里的链接）认作角色与语音、地址栏换成新的，导航亮设置", () => {
+    expect(parseHash("#/more/voice")).toEqual({ tab: "more", page: "roles" });
+    expect(legacyHashRedirect("#/more/voice")).toBe("#/more/roles");
+    expect(navItemOf(parseHash("#/more/voice"))).toBe("settings");
+    expect(legacyHashRedirect("#/more/roles")).toBeUndefined();
   });
 
   test("settingsShown 还是按显示顺序的那一串页（不含名字、工具调用完整内容）：四组摊平", () => {
     const host = assembled();
     host.disable("memory");
-    expect(settingsShown(host)).toEqual(["roles", "language", "appearance", "voice", "models", "skills", "plugins", "components", "claude-code", "codex", "browsing", "watch", "prompts", "workday-rules", "data-sources", "folder-grants", "materials-delete", "backup", "devices", "doctor", "services", "about"]);
+    expect(settingsShown(host)).toEqual(["roles", "language", "appearance", "models", "skills", "plugins", "components", "claude-code", "codex", "browsing", "watch", "prompts", "workday-rules", "data-sources", "folder-grants", "materials-delete", "backup", "devices", "doctor", "services", "about"]);
   });
 });
 

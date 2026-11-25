@@ -192,7 +192,7 @@ describe("按块显示", () => {
     expect(html).not.toContain("<button");
     expect(clicked).toBe(0);
     // 二狗自己的地址照旧是按钮
-    const inside = renderToStaticMarkup(createElement(DoctorItemRow, { item: { ...speech, action: { kind: "open", route: "#/more/voice" } }, onAction: noop }));
+    const inside = renderToStaticMarkup(createElement(DoctorItemRow, { item: { ...speech, action: { kind: "open", route: "#/more/roles" } }, onAction: noop }));
     expect(inside).toContain('<button type="button" class="btn ghost small" data-action="open"');
   });
 });

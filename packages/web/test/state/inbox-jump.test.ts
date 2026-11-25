@@ -78,8 +78,9 @@ describe("事项种类 → 去处", () => {
     ["错过的提醒", notice("missed_reminder", { createdAt: "2026-10-08T12:00:00" }), { kind: "calendar", date: localDate(new Date("2026-10-08T12:00:00")) }],
     // ── 系统的：对应的页面
     ["关注类别设置有问题", notice("watch_categories_broken"), { kind: "settings", page: "watch" }],
-    ["还没有参考音色", notice("voice_reference_missing"), { kind: "settings", page: "voice" }],
-    ["语音识别不可用", notice("voice_recognizer_unavailable"), { kind: "settings", page: "voice" }],
+    // 471：设置 · 语音并进了角色与语音
+    ["还没有参考音色", notice("voice_reference_missing"), { kind: "settings", page: "roles" }],
+    ["语音识别不可用", notice("voice_recognizer_unavailable"), { kind: "settings", page: "roles" }],
     ["节假日数据缺失", notice("holiday_data_missing"), { kind: "settings", page: "workday-rules" }],
     ["节假日数据导入有问题", notice("holiday_import_problem"), { kind: "settings", page: "workday-rules" }],
     ["归档清单（卡片）", cardItem("c-arch"), { kind: "board" }, withCards(["c-arch", "archive_list"])],

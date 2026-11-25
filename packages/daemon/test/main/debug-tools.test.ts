@@ -129,7 +129,7 @@ describe("语音组：送识别、合成念一句（不经会话）", () => {
     await frontend.subscribe({ [CHANNELS.secretary]: 0 });
 
     const none = await requestJson<DebugSpeakResult>(url, HTTP_PATHS.debugSpeak, { method: "POST", body: { text: "你好，我是二狗。" } });
-    expect(none).toMatchObject({ status: 200, body: { ok: false, reason: expect.stringContaining("参考音色") } });
+    expect(none).toMatchObject({ status: 200, body: { ok: false, reason: expect.stringContaining("还没有录音") } });
 
     await importReferenceVoice(url);
     const spoken = await requestJson<DebugSpeakResult>(url, HTTP_PATHS.debugSpeak, { method: "POST", body: { text: "你好，我是二狗。" } });

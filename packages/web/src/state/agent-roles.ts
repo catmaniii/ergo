@@ -1,8 +1,10 @@
 // 角色的状态层：纯函数，界面（ui/agent-roles.tsx、pages/more/RolesPage.tsx）只管画。
 // - 从接口取回的那一份（UiState.agentRoles = GET /api/agent-roles）里认这个 agent 现在用哪个角色、名字和音色是什么；
-// - 写成话：⚙ 面板和角色页都写"现在：小明 · 音色：示例音色"；
+// - 写成话：⚙ 面板写"现在：小明 · 声音：角色自己的录音"；
 // - 改角色的名字时边打边查：和守护进程用同一个函数（协议包的 checkAssistantName），不合规的当场说、存不进去；
-// - "谁在用"是角色 id → agent 的 label（秘书那个 label 是名字占位，界面上换成名字）。
+// - "谁在用"是角色 id → agent 的 label（秘书那个 label 是名字占位，界面上换成名字）；
+// - 471：一个角色 = 名字 + 一段录音。角色自己的那段录音（声音那一格）、以前导入现在没有角色在用的录音（兜底那一块）；
+//   ⚙ 面板那行小字写声音从哪来（角色自己的录音 / 跟默认角色的声音 / 还没有录音），不写录音的名字（用户不再给录音起名）。
 import {
   type AgentIdentityView,
   AGENT_PROFILE_NAME_SOURCE_LABEL,
@@ -11,6 +13,7 @@ import {
   type AgentRolesView,
   checkAssistantName,
   fillAssistantName,
+  type ReferenceVoice,
   t,
 } from "./protocol.ts";
 import { assistantNameOf } from "./assistant-name.ts";
@@ -31,15 +34,19 @@ export function agentNameNote(identity: AgentIdentityView): string {
   return t("state.agentRoles.now", { name: identity.name, source: AGENT_PROFILE_NAME_SOURCE_LABEL[identity.nameSource] });
 }
 
-/** "音色：示例音色（角色指定的）"、"音色：还没有参考音色" */
+/** "声音：角色自己的录音"、"声音：跟默认角色的声音"、"声音：还没有录音" */
 export function agentVoiceNote(identity: AgentIdentityView): string {
   if (identity.voiceName === undefined) return t("state.agentRoles.voiceNone");
-  return t("state.agentRoles.voiceNow", { name: identity.voiceName, source: AGENT_PROFILE_VOICE_SOURCE_LABEL[identity.voiceSource] });
+  return t("state.agentRoles.voiceNow", { source: AGENT_PROFILE_VOICE_SOURCE_LABEL[identity.voiceSource] });
 }
 
-/** ⚙ 面板下面那行小字："现在：小明 · 音色：示例音色（跟默认音色）" */
-export function agentIdentityLine(identity: AgentIdentityView): string {
-  return t("state.agentRoles.identityLine", { name: identity.name, voice: identity.voiceName ?? t("state.agentRoles.noVoice") });
+/**
+ * ⚙ 面板下面那行小字："现在：小明 · 声音：角色自己的录音"；语音插件没启用时声音那里写原因（voiceUnavailable，
+ * 守护进程给的那句），不写"还没有录音"
+ */
+export function agentIdentityLine(identity: AgentIdentityView, voiceUnavailable?: string): string {
+  const voice = voiceUnavailable ?? AGENT_PROFILE_VOICE_SOURCE_LABEL[identity.voiceName === undefined ? "none" : identity.voiceSource];
+  return t("state.agentRoles.identityLine", { name: identity.name, voice });
 }
 
 /** 角色下拉里"跟默认"那一项写什么：默认角色的名字 */
@@ -95,8 +102,18 @@ export function roleUsageCount(role: AgentRoleView): string {
   return role.usedBy.length === 0 ? t("state.agentRoles.usedByNobody") : t("state.agentRoles.usedByCount", { count: role.usedBy.length });
 }
 
-/** 音色下拉里"跟默认音色"那一项写什么：默认的那个参考音色的名字，一个都没有时写"还没有参考音色" */
-export function defaultVoiceOptionLabel(view: AgentRolesView | undefined): string {
-  const voice = view?.voices?.find((item) => item.id === view.defaultVoiceId);
-  return voice === undefined ? t("state.agentRoles.followDefaultVoiceNone") : t("state.agentRoles.followDefaultVoice", { name: voice.name });
+/** 这个角色自己的那段录音（471：角色表"声音"那一格）：默认角色的就是全局选中的那段；跟默认角色的声音、没有录音时 undefined */
+export function roleRecording(view: AgentRolesView | undefined, role: AgentRoleView): ReferenceVoice | undefined {
+  if (role.voiceSource !== "own" || role.voiceId === undefined) return undefined;
+  return view?.voices?.find((voice) => voice.id === role.voiceId);
+}
+
+/**
+ * 以前导入、现在没有角色在用的录音（471：角色表下面兜底的那一块，不让老数据不声不响地没了）：
+ * 不是哪个角色自己的那段（默认角色的那段是全局选中的）。按导入的先后；语音插件没启用、角色表还没取到时一条都没有
+ */
+export function unusedRecordings(view: AgentRolesView | undefined): ReferenceVoice[] {
+  if (view?.voices === undefined) return [];
+  const used = new Set(view.roles.flatMap((role) => (role.voiceSource === "own" && role.voiceId !== undefined ? [role.voiceId] : [])));
+  return view.voices.filter((voice) => !used.has(voice.id));
 }

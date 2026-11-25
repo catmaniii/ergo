@@ -416,14 +416,14 @@ describe("发不出去：工具交回原因，不出空气泡", () => {
     await frontend.sendText("再念一次");
     await turnEnds(frontend, 2);
     const results = sendVoiceCalls(frontend).map((p) => [p.outcome, p.resultSummary]);
-    const reason = "还没有参考音色（用户要先在设置 · 语音里导入一段参考录音），这次发不了语音，已经在待我处理里提示用户去导入；照常用文字回复。";
+    const reason = "还没有参考音色（用户要先在设置 · 角色与语音里给默认角色上传一段录音），这次发不了语音，已经在待我处理里提示用户去导入；照常用文字回复。";
     expect(results).toEqual([
       ["error", reason],
       ["error", reason],
     ]);
     const missing = daemon.inbox.list().filter((i) => i.kind === "notice" && i.notice === "voice_reference_missing");
     expect(missing).toHaveLength(1);
-    expect(missing[0]).toMatchObject({ title: "要合成语音，得先导入参考音色", actions: ["去导入参考音色", "知道了"], archived: false });
+    expect(missing[0]).toMatchObject({ title: "要合成语音，得先给默认角色上传录音", actions: ["去导入参考音色", "知道了"], archived: false });
     expect(agentVoiceVersions(frontend)).toEqual([]);
     expect(tts.requests).toEqual([]);
     await importReferenceVoice(url);
@@ -481,12 +481,12 @@ describe("谁能用", () => {
     const toolCall = await finishedSendVoice(frontend);
     expect(toolCall).toMatchObject({
       outcome: "error",
-      resultSummary: "还没有参考音色（用户要先在设置 · 语音里导入一段参考录音），这次发不了语音，已经在待我处理里提示用户去导入；照常用文字回复。",
+      resultSummary: "还没有参考音色（用户要先在设置 · 角色与语音里给默认角色上传一段录音），这次发不了语音，已经在待我处理里提示用户去导入；照常用文字回复。",
     });
     await turnEnds(frontend, 1);
     const missing = daemon.inbox.list().filter((i) => i.kind === "notice" && i.notice === "voice_reference_missing");
     expect(missing).toHaveLength(1);
-    expect(missing[0]).toMatchObject({ title: "要合成语音，得先导入参考音色" });
+    expect(missing[0]).toMatchObject({ title: "要合成语音，得先给默认角色上传录音" });
     expect(agentVoiceVersions(frontend)).toEqual([]);
     expect(tts.requests).toEqual([]);
   });
