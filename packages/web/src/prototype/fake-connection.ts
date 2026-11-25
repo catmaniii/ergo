@@ -63,6 +63,7 @@ import {
   type PluginAction,
   type PluginActionResult,
   type SafetySettingsView,
+  type NotifySettingsView,
   type PluginsView,
   archiveCancelsFirst,
   availableTaskActions,
@@ -238,9 +239,14 @@ function fakeWorkdir(runtime: string | undefined, folder: WorkFolderChoice | und
 /** 原型开头的两个开关：都关着（新装的样子） */
 export const FAKE_SAFETY_START: SafetySettingsView = { conversationApprovals: false, budgetControl: false };
 
+/** 原型开头的"通知里不显示内容"：关着（默认）；没配置这一份的名字 */
+export const FAKE_NOTIFY_SETTINGS_START: NotifySettingsView = { hideContent: false };
+
 export class FakeConnection implements Connection {
   /** 两个开关现在的样子：假 HTTP 改了交过来，和守护进程一样推给网页 */
   private safety = FAKE_SAFETY_START;
+  /** 通知里不显示内容（478）：假 HTTP 改了交过来，和守护进程一样推给网页 */
+  private notifySettings = FAKE_NOTIFY_SETTINGS_START;
   private readonly log: EventFrame[] = [];
   private readonly seqs: Record<string, number> = {};
   private readonly cards = new Map<string, Card>();
@@ -423,6 +429,17 @@ export class FakeConnection implements Connection {
     this.deliver?.({ kind: "frame", frame: this.safetyFrame() });
   }
 
+  /** 假 HTTP 改了"通知里不显示内容"：活动状态频道上推新的样子 */
+  pushNotifySettings(view: NotifySettingsView): void {
+    this.notifySettings = view;
+    this.deliver?.({ kind: "frame", frame: this.notifySettingsFrame() });
+  }
+
+  /** 活动状态频道上的临时事件 notify_settings */
+  private notifySettingsFrame(): EventFrame {
+    return { channel: CHANNELS.activity, seq: this.seqs[CHANNELS.activity] ?? 0, type: EVENT_TYPES.notifySettings, payload: this.notifySettings };
+  }
+
   /** 关注类别频道上的临时事件 safety_settings */
   private safetyFrame(): EventFrame {
     return { channel: CHANNELS.watchCategories, seq: this.seqs[CHANNELS.watchCategories] ?? 0, type: EVENT_TYPES.safetySettings, payload: this.safety };
@@ -565,6 +582,8 @@ export class FakeConnection implements Connection {
     deliver({ kind: "frame", frame: this.pluginStatusFrame() });
     // 两个开关（守护进程订阅关注类别频道时补推的那个临时事件）
     deliver({ kind: "frame", frame: this.safetyFrame() });
+    // 通知里不显示内容（守护进程订阅活动状态频道时补推的那个临时事件）
+    deliver({ kind: "frame", frame: this.notifySettingsFrame() });
     this.demoAlerts(deliver);
     this.demoSecretaryTurn();
     this.demoUpdate(deliver);

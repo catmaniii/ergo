@@ -107,6 +107,8 @@
   "app.pairingApi.failed": "Pairing request failed (HTTP {status})",
   "app.systemNotify.unsupported": "This browser doesn't support notifications",
   "app.systemNotify.denied": "Browser notifications aren't allowed ({permission})",
+  "app.systemNotify.hiddenTitle": "ergo",
+  "app.systemNotify.hiddenBody": "You have a new message. Open to take a look.",
   "app.uploader.cancelled": "Upload cancelled",
   "app.uploader.serverError": "Server error (HTTP {status})",
   "app.voiceBrowser.insecure": "The microphone can't be used from this address. Open ergo over HTTPS (on a phone) or at http://127.0.0.1 on this computer",

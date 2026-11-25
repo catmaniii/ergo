@@ -24,9 +24,10 @@
  * 插件停用了导航里没有"浏览"，#/browse 和侧边栏模式写"内置浏览器插件没启用"。开场接上 App 推过来的（悬浮按钮、浏览侧边栏、原生浏览器，
  * 以前在这里和 main.tsx）由插件第一次装上时做：建插件宿主时把页面的连接和 HTTP 交给它。
  */
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { AccessProvider } from "./app/access.tsx";
 import { pageAppReport, pageNativeApp } from "./app/page-native.ts";
+import { updatePageNotifySettings } from "./app/page-notify.ts";
 import { SIDE_MODE } from "./app/side-mode.ts";
 import { fetchAccess, httpPairingApi } from "./app/pairing-api.ts";
 import type { PairingApi } from "./app/pairing-flow.ts";
@@ -253,6 +254,19 @@ function UserNameSync() {
   return null;
 }
 
+/**
+ * 通知里不显示内容（478）：守护进程推来的（活动状态频道上的临时事件，订阅时补推、改了再推）交给发系统通知的出口。
+ * 用 layout effect：同一次更新里顶上的通知（AlertsView 的 effect）发出去之前就换好
+ */
+function NotifySettingsSync() {
+  const { ui } = useStore();
+  const view = ui.notifySettings;
+  useLayoutEffect(() => {
+    if (view) updatePageNotifySettings(view);
+  }, [view]);
+  return null;
+}
+
 /** 这台设备的 localStorage（记上次的词典） */
 const deviceStorage = () => window.localStorage;
 
@@ -270,6 +284,7 @@ export default function App() {
         <LocaleSync />
         <AgentRolesSync />
         <UserNameSync />
+        <NotifySettingsSync />
         <PluginHostProvider host={pluginHost}>
           <PluginStatusSync />
           <PluginBackground />

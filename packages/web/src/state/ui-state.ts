@@ -113,6 +113,7 @@ import {
   type WorkdaySettings,
   type WorkdaySettingsEventPayload,
   type SafetySettingsView,
+  type NotifySettingsView,
   type WatchCategorySettingsEventPayload,
   type VoiceEventPayload,
   type VoiceRecord,
@@ -205,6 +206,8 @@ export interface UiState {
   readonly watchCategories: WatchCategorySettingsEventPayload | undefined;
   /** 两个开关现在的样子（关注类别频道上的临时事件）；还没收到时没有 */
   readonly safety: SafetySettingsView | undefined;
+  /** 通知里不显示内容开没开、这一份的名字（活动状态频道上的临时事件，478）；还没收到时没有 */
+  readonly notifySettings: NotifySettingsView | undefined;
   /** 项目（键是项目 id）：项目列表频道上 project 事件里的最新状态；删掉的不在这里 */
   readonly projects: Readonly<Record<string, Project>>;
   /** 任务、定时作业名下的 token 用量合计（键是 ledgerOwnerKey：task:t-1、job:j-1）：看板频道上最新的 token_totals */
@@ -534,6 +537,7 @@ export const initialUiState: UiState = {
   devices: {},
   watchCategories: undefined,
   safety: undefined,
+  notifySettings: undefined,
   projects: {},
   tokenTotals: {},
   workOrders: {},
@@ -1016,6 +1020,8 @@ function reduceEphemeral(state: UiState, frame: EventFrame): UiState {
   if (frame.type === EVENT_TYPES.pluginStatus) return { ...state, pluginStatus: frame.payload as PluginStatusEventPayload };
   // 两个开关：整份换掉
   if (frame.type === EVENT_TYPES.safetySettings) return { ...state, safety: frame.payload as SafetySettingsView };
+  // 通知里不显示内容：整份换掉
+  if (frame.type === EVENT_TYPES.notifySettings) return { ...state, notifySettings: frame.payload as NotifySettingsView };
   // 背后的 agent 有变化：这个负责人的版本加一
   if (frame.type === EVENT_TYPES.backgroundAgents) {
     const { maintainerId } = frame.payload as BackgroundAgentsEventPayload;

@@ -549,6 +549,7 @@ The first time you connect to ergo, the app first asks whether to send notificat
 - The app sends notifications itself, with no phone maker's or Google's push service involved. After the system kills the app, you won't get any until you open it again.
 - To miss as few as possible, set ergo's battery policy to **Unrestricted** in system settings.
 - Notifications aren't sent while the app is in the foreground; the page already shows them at the top.
+- To keep content off the lock screen and notification bar, turn on Settings · Data & devices · [Hide content in notifications](settings.en.md#hide-content-in-notifications): notifications then only say **You have a new message. Open to take a look.** Add an app lock to the ergo app in the phone's system settings, and opening it asks you to unlock first. While it's on, the **System notifications** row says "… go to the notification bar, without their content".
 
 ## Troubleshooting
 

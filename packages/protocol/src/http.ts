@@ -374,6 +374,7 @@ const SYSTEM_PROMPTS = "system-prompts";
 const MODEL_SETTINGS = "model-settings";
 const CUSTOM_MODELS = "custom-models";
 const SAFETY_SETTINGS = "safety-settings";
+const NOTIFY_SETTINGS = "notify-settings";
 const AUTOSTART = "autostart";
 const SERVICE_EVENTS = "service-events";
 const PROJECT_OPS_MCP = "project-ops-mcp";
@@ -653,6 +654,11 @@ export const HTTP_PATHS = {
    */
   safetySettings: api(SAFETY_SETTINGS),
   /**
+   * 通知里不显示内容（478）：GET 取（NotifySettingsView），PUT 开或关（NotifySettingsBody → NotifySettingsView）；
+   * 写进配置文件，改了马上生效，另经活动状态频道推 notify_settings 给开着的页面
+   */
+  notifySettings: api(NOTIFY_SETTINGS),
+  /**
    * 服务管家的开机自启（形状在 autostart.ts）：GET 现在开没开（AutostartView），PUT 开或关（AutostartBody → AutostartView）。
    * 走的是 ergo svc install-autostart / uninstall-autostart 那一套；不归这份安装管的任务不动，回 400 和原因
    */
@@ -927,6 +933,7 @@ export type HttpRoute =
   | { route: "model_settings_key" }
   | { route: "model_settings_custom_models" }
   | { route: "safety_settings" }
+  | { route: "notify_settings" }
   | { route: "autostart" }
   | { route: "service_events" }
   | { route: "project_ops_mcp" }
@@ -1099,6 +1106,7 @@ export function parseHttpPath(pathname: string): HttpRoute | undefined {
   if (head === COMPONENTS && tail === undefined) return id === undefined ? { route: "components" } : { route: "component", id };
   if (head === COMPONENT_IMPORT && id === undefined) return { route: "component_import" };
   if (head === SAFETY_SETTINGS && id === undefined) return { route: "safety_settings" };
+  if (head === NOTIFY_SETTINGS && id === undefined) return { route: "notify_settings" };
   if (head === AUTOSTART && id === undefined) return { route: "autostart" };
   if (head === SERVICE_EVENTS && id === undefined) return { route: "service_events" };
   if (head === PROJECT_OPS_MCP && id === undefined) return { route: "project_ops_mcp" };

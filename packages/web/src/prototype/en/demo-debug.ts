@@ -3,6 +3,9 @@ import type { Phrases } from "./phrases.ts";
 
 export const EN_DEMO_DEBUG: Phrases = {
   "提醒：给妈妈打电话": "Reminder: call Mom",
+  "今天 19:00": "Today 19:00",
+  "09:30 发的，点开回到 Debug 工具集": "Sent at 09:30; tap to go back to the Debug tools",
+  "09:31 发的，点开回到 Debug 工具集": "Sent at 09:31; tap to go back to the Debug tools",
   "二狗：周报草稿写好了": "ergo: the weekly report draft is ready",
   "浏览器通知没允许（default）": "Browser notifications not allowed (default)",
   "【测试】Debug 工具集发的本机通知": "[Test] Local notification from the Debug tools",

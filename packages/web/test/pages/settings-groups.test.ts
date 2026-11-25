@@ -63,12 +63,12 @@ describe("四组：每组的页和顺序", () => {
       { id: "rules", rows: ["watch", "prompts", "workday-rules"] },
       // 数据源排在数据与设备组的第一项；目录授权排在它后面（授权的文件夹并在目录授权那一页的最上面）
       // "备份"紧挨着工具调用的完整内容（是一页）
-      { id: "data", rows: ["data-sources", "folder-grants", "materials-delete", "tool-call-storage", "backup", "devices", "doctor", "services", "about"] },
+      { id: "data", rows: ["data-sources", "folder-grants", "materials-delete", "tool-call-storage", "notify-privacy", "backup", "devices", "doctor", "services", "about"] },
     ]);
   });
 
   test("设置列表里的每一页，直接打开时导航都亮设置（宽屏左边才是设置列表，不是空的）", () => {
-    const notPages = new Set<string>(["user-name", "personal-files-link", "tool-call-storage", "enter-key"]);
+    const notPages = new Set<string>(["user-name", "personal-files-link", "tool-call-storage", "notify-privacy", "enter-key"]);
     const pages = settingsGroups(assembled(), false)
       .flatMap((g) => g.rows)
       .filter((r) => !notPages.has(r));
@@ -81,7 +81,7 @@ describe("四组：每组的页和顺序", () => {
     host.disable("memory");
     const pages = settingsGroups(host, false)
       .flatMap((g) => g.rows)
-      .filter((r) => r !== "user-name" && r !== "tool-call-storage" && r !== "personal-files-link" && r !== "enter-key");
+      .filter((r) => r !== "user-name" && r !== "tool-call-storage" && r !== "notify-privacy" && r !== "personal-files-link" && r !== "enter-key");
     expect(pages.toSorted()).toEqual(
       ["roles", "language", "appearance", "models", "watch", "workday-rules", "skills", "prompts", "browsing", "devices", "plugins", "components", "claude-code", "codex", "data-sources", "folder-grants", "materials-delete", "backup", "doctor", "services", "about"].toSorted(),
     );
@@ -99,7 +99,7 @@ describe("四组：每组的页和顺序", () => {
     host.disable("memory");
     const pages = settingsGroups(host, false)
       .flatMap((g) => g.rows)
-      .filter((r) => r !== "user-name" && r !== "tool-call-storage" && r !== "personal-files-link" && r !== "enter-key");
+      .filter((r) => r !== "user-name" && r !== "tool-call-storage" && r !== "notify-privacy" && r !== "personal-files-link" && r !== "enter-key");
     for (const page of pages) {
       expect(toHash({ tab: "more", page })).toBe(`#/more/${page}`);
       expect(parseHash(`#/more/${page}`)).toEqual({ tab: "more", page });
@@ -110,9 +110,9 @@ describe("四组：每组的页和顺序", () => {
 describe("插件停用 / 记忆页覆盖的过滤照旧，只是组里列不列", () => {
   test("记忆插件在用时\"删除素材\"不列；停用后回到\"数据与设备\"里数据源的后面，组和顺序不变", () => {
     const host = assembled();
-    expect(dataRows(host)).toEqual(["data-sources", "folder-grants", "tool-call-storage", "backup", "devices", "doctor", "services", "about"]);
+    expect(dataRows(host)).toEqual(["data-sources", "folder-grants", "tool-call-storage", "notify-privacy", "backup", "devices", "doctor", "services", "about"]);
     host.disable("memory");
-    expect(dataRows(host)).toEqual(["data-sources", "folder-grants", "materials-delete", "tool-call-storage", "backup", "devices", "doctor", "services", "about"]);
+    expect(dataRows(host)).toEqual(["data-sources", "folder-grants", "materials-delete", "tool-call-storage", "notify-privacy", "backup", "devices", "doctor", "services", "about"]);
     expect(settingsGroups(host, false).map((g) => g.id)).toEqual(["identity", "ability", "rules", "data"]);
   });
 

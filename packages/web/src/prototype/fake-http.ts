@@ -165,6 +165,8 @@ import type {
   AutostartView,
   SafetySettingsBody,
   SafetySettingsView,
+  NotifySettingsBody,
+  NotifySettingsView,
   LocalPairingBody,
   LocalPairingResult,
   LocalPairingView,
@@ -178,7 +180,7 @@ import type {
   DoctorWatchView,
 } from "../state/index.ts";
 import { AUTO_COMPACT_DEFAULT, AUTO_COMPACT_MAX, AUTO_COMPACT_MIN, autoCompactDefaultOf, autoCompactProblem, copyWebSettings, nowIso, CUSTOM_PROVIDER_ID, DEFAULT_MEMORY_SETTINGS, MEMORY_CURATOR_CONVERSATION, DEFAULT_SECRETARY_SKILLS, DEFAULT_WEB_SETTINGS, effectiveModelChoice, effectiveWebQueue, framePreviewOf, IMPORT_NAME_PATTERN, MEDIA_FRAME_MAX_BYTES, MEDIA_TEXT_MAX_BYTES, mediaPreviewOf, MODEL_AGENTS, modelKeyOf, pdfPreviewOf, REFERENCE_VOICE_MAX_MS, REFERENCE_VOICE_TRIM_TARGET_MS, reopenScope, t, textPreviewOf, webSettingsProblem } from "../state/index.ts";
-import { demoParam, FAKE_SAFETY_START, fakeServerWebVersion } from "./fake-connection.ts";
+import { demoParam, FAKE_NOTIFY_SETTINGS_START, FAKE_SAFETY_START, fakeServerWebVersion } from "./fake-connection.ts";
 import { fakeMemoryClaim, fakeMemoryClaims, fakeMemoryQuestions, fakeMemoryStrategies, fakeMemorySummary } from "./fake-memory-graph.ts";
 import { FakeDataSources } from "./fake-data-sources.ts";
 import { FakeDoctorDeep, fakeDoctorView, FakeDoctorWatch } from "./fake-doctor.ts";
@@ -290,6 +292,11 @@ export interface FakeSafetyPush {
   pushSafety(view: SafetySettingsView): void;
 }
 
+/** 改了"通知里不显示内容"交给假连接，它和守护进程一样在活动状态频道上推给网页（478） */
+export interface FakeNotifyPush {
+  pushNotifySettings(view: NotifySettingsView): void;
+}
+
 export interface FakePluginSettings {
   pluginList(): PluginsView;
   pluginAction(name: string, action: PluginAction, purgeData: boolean): PluginActionResult;
@@ -341,6 +348,7 @@ export class FakeDaemonHttp implements DaemonHttp {
   private readonly language: FakeLanguage | undefined;
   private readonly pluginSettings: FakePluginSettings | undefined;
   private readonly safetyPush: FakeSafetyPush | undefined;
+  private readonly notifyPush: FakeNotifyPush | undefined;
   /** 原型"启动"的时间（语音模型的状态用） */
   private readonly startedAt = new Date().toISOString();
   /** 记忆的设置 */
@@ -397,7 +405,7 @@ export class FakeDaemonHttp implements DaemonHttp {
   });
 
   /** fake：原型的假连接（它在工作日历频道、名字频道上推事件，和守护进程一样） */
-  constructor(fake?: FakeWorkdayCalendar & FakeAssistantName & FakeUserName & FakeRollbacks & FakeLanguage & FakePluginSettings & FakeSafetyPush) {
+  constructor(fake?: FakeWorkdayCalendar & FakeAssistantName & FakeUserName & FakeRollbacks & FakeLanguage & FakePluginSettings & FakeSafetyPush & FakeNotifyPush) {
     this.workdayCalendar = fake;
     this.rollbacks = fake;
     this.assistantName = fake;
@@ -405,6 +413,7 @@ export class FakeDaemonHttp implements DaemonHttp {
     this.language = fake;
     this.pluginSettings = fake;
     this.safetyPush = fake;
+    this.notifyPush = fake;
   }
 
   upload(file: File, options: { onProgress(progress: UploadProgress): void; signal: AbortSignal }): Promise<UploadedMedia> {
@@ -586,6 +595,19 @@ export class FakeDaemonHttp implements DaemonHttp {
     this.safetyValue = { conversationApprovals: body.conversationApprovals ?? this.safetyValue.conversationApprovals, budgetControl: body.budgetControl ?? this.safetyValue.budgetControl };
     this.safetyPush?.pushSafety(this.safetyValue);
     return this.safetySettings();
+  }
+
+  /** 通知里不显示内容（478）：原型里只记在内存里，开头关着（默认）；原型没配置这一份的名字，标题用语言文件里的 */
+  private notifyValue: NotifySettingsView = FAKE_NOTIFY_SETTINGS_START;
+
+  notifySettings(): Promise<NotifySettingsView> {
+    return Promise.resolve({ ...this.notifyValue });
+  }
+
+  saveNotifySettings(body: NotifySettingsBody): Promise<NotifySettingsView> {
+    this.notifyValue = { ...this.notifyValue, hideContent: body.hideContent };
+    this.notifyPush?.pushNotifySettings(this.notifyValue);
+    return this.notifySettings();
   }
 
   /** 本机来的也要配对（469）：原型里只记在内存里，开头关着（默认）；原型不发凭证，打开直接算开了 */

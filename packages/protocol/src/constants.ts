@@ -306,12 +306,17 @@ export const EVENT_TYPES = {
    * 改了再推一条；网页的计划卡、授权标记、阶段的"问"按它写，关着时不说"还会问你"
    */
   safetySettings: "safety_settings",
+  /**
+   * 活动状态频道（临时）：通知里不显示内容开没开、这一份的名字（NotifySettingsView，478，设置里改）——订阅活动状态频道时补推一条，
+   * 改了再推一条；网页发系统通知时按它换掉标题、正文
+   */
+  notifySettings: "notify_settings",
 } as const;
 
 /** 事件类型的名字（EVENT_TYPES 里的值） */
 export type EventType = (typeof EVENT_TYPES)[keyof typeof EVENT_TYPES];
 
-export const EPHEMERAL_EVENT_TYPES: readonly string[] = [EVENT_TYPES.stream, EVENT_TYPES.notify, EVENT_TYPES.activityProgress, EVENT_TYPES.voiceModels, EVENT_TYPES.webVersion, EVENT_TYPES.projectServices, EVENT_TYPES.browserRequest, EVENT_TYPES.locale, EVENT_TYPES.pluginStatus, EVENT_TYPES.externalCalendar, EVENT_TYPES.backgroundAgents, EVENT_TYPES.safetySettings];
+export const EPHEMERAL_EVENT_TYPES: readonly string[] = [EVENT_TYPES.stream, EVENT_TYPES.notify, EVENT_TYPES.activityProgress, EVENT_TYPES.voiceModels, EVENT_TYPES.webVersion, EVENT_TYPES.projectServices, EVENT_TYPES.browserRequest, EVENT_TYPES.locale, EVENT_TYPES.pluginStatus, EVENT_TYPES.externalCalendar, EVENT_TYPES.backgroundAgents, EVENT_TYPES.safetySettings, EVENT_TYPES.notifySettings];
 
 export function isEphemeralEventType(type: string): boolean {
   return EPHEMERAL_EVENT_TYPES.includes(type);

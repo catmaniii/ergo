@@ -104,6 +104,8 @@
   "app.pairingApi.failed": "配对接口出错（HTTP {status}）",
   "app.systemNotify.unsupported": "这个浏览器不支持通知",
   "app.systemNotify.denied": "浏览器通知没允许（{permission}）",
+  "app.systemNotify.hiddenTitle": "二狗",
+  "app.systemNotify.hiddenBody": "有一条新消息，打开看看",
   "app.uploader.cancelled": "上传已取消",
   "app.uploader.serverError": "服务端出错（HTTP {status}）",
   "app.voiceBrowser.insecure": "这个地址不能用麦克风：要从 HTTPS 地址（手机）或本机的 http://127.0.0.1 打开",

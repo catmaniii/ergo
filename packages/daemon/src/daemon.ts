@@ -64,6 +64,7 @@ import { DEFAULT_MEMORY_PROVIDER, loadConfig, prepareDataDir, readTokenPrices, t
 import { dataDirLayout, type DataDirLayout } from "./config/data-dir.ts";
 import { modelConfigKey } from "./config/model-key.ts";
 import { createSafetySettings, type SafetySettingsService, withLiveBudgetControl } from "./config/safety-settings.ts";
+import { createNotifySettings } from "./config/notify-settings.ts";
 import { createSetupState, type SetupStateService } from "./config/setup-state.ts";
 import { defaultSvcDataDir } from "./cli/context.ts";
 import { ownServiceId } from "./cli/instances.ts";
@@ -775,6 +776,8 @@ export async function startDaemon(options: StartDaemonOptions): Promise<Daemon> 
   // 安全和预算的两个开关：设置里改了写回配置文件、马上生效——下面交给守卫、任务执行、项目的工单判定、系统提示的都是现取的
   const safety = createSafetySettings({ configFile: layout.configFile, initial: { conversationApprovals: config.guard.conversationApprovals, budgetControl: config.tasks.thresholds.budgetControl }, log });
   const taskThresholds = withLiveBudgetControl(config.tasks.thresholds, safety);
+  // 通知里不显示内容（478）：设置里改了写回配置文件、马上推给开着的页面（网页发系统通知时换标题、正文；标题用这一份的名字 webUi.title）
+  const notifySettings = createNotifySettings({ configFile: layout.configFile, initial: config.notifications, title: config.webUi.title, log });
   // 插件（ADR-0027）：按清单排好依赖顺序；配置 plugins.disabled 里停用的、缺依赖的不装（原因写进日志，健康信息里也有）。
   // 要装的插件声明的视图和内核的一起登记；不装的插件的视图记成停着的（表留着、不再更新，以后装上时整表补一遍）。
   // 建它没有副作用（只排顺序、写日志）；排在系统提示前面：插件在系统提示里的条件、占位符、片段要先收齐
@@ -1648,6 +1651,9 @@ export async function startDaemon(options: StartDaemonOptions): Promise<Daemon> 
     // 两个开关：关注类别频道上的临时事件，订阅时补推（网关的 snapshot）、改了再推；网页的计划卡、授权标记按它写
     const safetyFrame = (): EventFrame => ({ channel: CHANNELS.watchCategories, seq: store.lastSeq(CHANNELS.watchCategories), type: EVENT_TYPES.safetySettings, payload: safety.view() });
     teardown.push(safety.onChange(() => notifications.publish(safetyFrame())));
+    // 通知里不显示内容（478）：活动状态频道上的临时事件（一打开就订阅），订阅时补推（网关的 snapshot）、改了再推；网页发系统通知按它换字
+    const notifySettingsFrame = (): EventFrame => ({ channel: CHANNELS.activity, seq: store.lastSeq(CHANNELS.activity), type: EVENT_TYPES.notifySettings, payload: notifySettings.view() });
+    teardown.push(notifySettings.onChange(() => notifications.publish(notifySettingsFrame())));
     materials.start();
     teardown.push(() => materials.stop());
     // 设置 · 数据源：一处列出插件登记的数据源（连接状态、上次同步和条数、立即同步、断开、两种用法的开关、敏感类别）；
@@ -3017,7 +3023,8 @@ export async function startDaemon(options: StartDaemonOptions): Promise<Daemon> 
       streams,
       notifications,
       // 订阅项目列表频道时补推项目的服务现在的样子（临时事件不补发）；订阅语言频道时补推实际在用的语言和词典的版本；
-      // 订阅插件频道时补推插件的状况；订阅工作日历频道时补推外部日历现在的版本；订阅关注类别频道时补推两个开关
+      // 订阅插件频道时补推插件的状况；订阅工作日历频道时补推外部日历现在的版本；订阅关注类别频道时补推两个开关；
+      // 订阅活动状态频道时补推通知里显不显示内容（478）
       snapshot: (channel) =>
         channel === CHANNELS.projects
           ? [projectSystem.servicesFrame()]
@@ -3029,7 +3036,9 @@ export async function startDaemon(options: StartDaemonOptions): Promise<Daemon> 
                 ? [externalCalendarFrame()]
                 : channel === CHANNELS.watchCategories
                   ? [safetyFrame()]
-                  : [],
+                  : channel === CHANNELS.activity
+                    ? [notifySettingsFrame()]
+                    : [],
       requests: {
         cardAction: (params, idempotencyKey) => cards.act({ ...params, idempotencyKey }),
         inboxAction: (params, idempotencyKey) => inbox.act({ ...params, idempotencyKey }),
@@ -3187,6 +3196,8 @@ export async function startDaemon(options: StartDaemonOptions): Promise<Daemon> 
         webSettings,
         // 安全和预算的两个开关：设置 · 关注类别、设置向导用
         safetySettings: safety,
+        // 通知里不显示内容（478）：设置 · 数据与设备
+        notifySettings,
         // 首次设置向导：哪几步做完了（GET /api/setup），标"以后再说"/"看过了"（POST /api/setup）
         setup,
         autostart,

@@ -125,7 +125,9 @@ export const NOTIFY_VIA_LABEL: Readonly<Record<NotifyVia, string>> = tTable({ ap
 export interface NotifyRecord {
   readonly at: string;
   readonly id: string;
+  /** 实际发出去的标题、正文（截短之后；通知里不显示内容开着时是换成的那两句，478）；正文空的不记 */
   readonly title: string;
+  readonly body?: string;
   /** 走哪条路；浏览器不支持通知时没有 */
   readonly via?: NotifyVia;
   readonly outcome: NotifyOutcome;

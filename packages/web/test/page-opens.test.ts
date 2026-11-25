@@ -211,6 +211,8 @@ const EN_DONE: { hash: string; selector: string; except?: string; wideOnly?: boo
   { hash: "#/more/appearance", selector: ".appearance-choice" },
   { hash: "#/more/browsing", selector: ".seg" },
   { hash: "#/more/settings", selector: ".tool-call-storage small" },
+  // 通知里不显示内容（478）：设置列表里那一行开关
+  { hash: "#/more/settings", selector: ".notify-privacy-setting" },
   { hash: "#/more/backup", selector: ".backup-lines" },
   // 协议包的说法——模型设置里各 agent 的名字（秘书那一行是名字标签）、怎么开会话的说明、思考档位，关注类别的各种处置
   { hash: "#/more/models", selector: ".model-agent-head > b", except: ".assistant-name" },
@@ -3017,6 +3019,78 @@ describe.skipIf(!CHROME)("打开页面不崩（构建产物在真的 Chrome 里�
       expect(errors).toEqual([]);
     } finally {
       await page.close();
+    }
+  }, 60_000);
+
+  // 通知里不显示内容（478）：设置 · 数据与设备里拨开之后，从出口发出去的每一条（App 的通知栏、浏览器通知）标题、正文都换成固定的两句、
+  // 地址不变；Debug 工具集的通知记录写实际发出去的那两句；在 App 里时"在手机 App 里运行"那一块的系统通知补半句；关掉照旧带内容。
+  // App 是假的原生桥（记下交给它的），浏览器是假的 Notification（记下弹的）
+  test("通知里不显示内容：设置里拨开，App、浏览器发出去的都是固定的两句、地址不变，记录里写这两句；关掉照旧", async () => {
+    const appBridge = [
+      `window.__shown = [];`,
+      `window.ergoNative = { appVersion: () => "99.0.0", log() {},`,
+      `  notifyState: () => JSON.stringify({ enabled: true, asked: true, foreground: false }),`,
+      `  notifyPrepare: () => Promise.resolve(JSON.stringify({ enabled: true, asked: true })),`,
+      `  notifyShow: (id, title, body, route) => { window.__shown.push({ id, title, body, route }); return Promise.resolve(JSON.stringify({ result: "published", number: 7 })); },`,
+      `  notifyTakeOpen: () => "" };`,
+    ].join("\n");
+    const browserNotify = [
+      `window.__shown = [];`,
+      `window.Notification = class { static permission = "granted"; static requestPermission() { return Promise.resolve("granted"); }`,
+      `  constructor(title, options) { window.__shown.push({ id: options.tag, title, body: options.body }); } addEventListener() {} close() {} };`,
+    ].join("\n");
+    for (const [via, init] of [
+      ["app", appBridge],
+      ["browser", browserNotify],
+    ] as const) {
+      const context = await browser!.newContext({ viewport: { width: 1280, height: 800 } });
+      await context.addInitScript(init);
+      const page = await context.newPage();
+      const errors: string[] = [];
+      page.on("pageerror", (e) => errors.push(String(e)));
+      const go = (hash: string) => page.evaluate(`window.location.hash = ${JSON.stringify(hash)}`);
+      /** Debug 工具集"只在本机发一条"发出去的（原型的假提醒也会发，不算） */
+      const sent = () => page.evaluate(`window.__shown.filter((n) => n.id.startsWith("debug-local-"))`) as Promise<{ id: string; title: string; body: string; route?: string }[]>;
+      /** "在手机 App 里运行"下面那一行系统通知写的（不在 App 里没有这一行） */
+      const appRow = () => page.locator('[data-native="notify"] small').allInnerTexts();
+      const sendOne = async () => {
+        await go("#/more/debug");
+        await page.getByRole("radio", { name: "0 秒", exact: true }).click();
+        await page.getByRole("button", { name: "发一条", exact: true }).click();
+      };
+      try {
+        await page.goto(pageUrl + "?demo-debug");
+        await page.locator("nav").first().waitFor();
+        await go("#/more/settings");
+        const toggle = page.locator('[data-setting="notify-hide-content"] input');
+        await toggle.waitFor();
+        expect(await toggle.isChecked()).toBe(false);
+        expect(await appRow()).toEqual(via === "app" ? ["已打开：App 在后台时，到点的提醒这些发到通知栏"] : []);
+        await toggle.check();
+        await expect.poll(() => toggle.isChecked(), { timeout: 5000 }).toBe(true);
+        await expect.poll(appRow, { timeout: 5000 }).toEqual(via === "app" ? ["已打开：App 在后台时，到点的提醒这些发到通知栏，不显示内容"] : []);
+
+        await sendOne();
+        await expect.poll(() => sent().then((s) => s.length), { timeout: 5000 }).toBe(1);
+        const [hidden] = await sent();
+        expect(hidden).toMatchObject({ title: "二狗", body: "有一条新消息，打开看看" });
+        // App 那边拿到的地址照旧（浏览器通知没有地址，点了由页面自己去）
+        expect(hidden!.route).toBe(via === "app" ? "#/more/debug" : undefined);
+        // 记录里最新的一条（排在最上面）写的是实际发出去的那两句
+        const record = page.locator(".debug-list li").first();
+        await expect.poll(() => record.innerText(), { timeout: 5000 }).toContain("有一条新消息，打开看看");
+        expect(await record.innerText()).not.toContain("【测试】");
+
+        await go("#/more/settings");
+        await toggle.uncheck();
+        await expect.poll(() => toggle.isChecked(), { timeout: 5000 }).toBe(false);
+        await sendOne();
+        await expect.poll(() => sent().then((s) => s.length), { timeout: 5000 }).toBe(2);
+        expect((await sent())[1]).toMatchObject({ title: "【测试】Debug 工具集发的本机通知" });
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
     }
   }, 60_000);
 

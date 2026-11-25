@@ -47,6 +47,7 @@
 // 备份从设置列表里就地展开的一小块变成单独一页（#/more/backup，pages/more/BackupPage.tsx）：文件夹位置能配、详细选项和按钮都在里面。
 // 数据源分两层——设置下面的那一页是卡片总览（DataSourcesPage），点卡片是单独全屏的详情（#/more/data-sources/<id>，pages/more/DataSourceDetail.tsx）：
 // 不管设置现在是导航项还是收在"更多"里，详情都占满内容区（宽屏不留设置的左栏）。共用的导入文件夹也是一张卡（ImportFolderPage）。
+// 478：数据与设备组里"工具调用的完整内容"下面一行开关"通知里不显示内容"（pages/more/NotifyPrivacySetting.tsx，不是一页，就地拨）。
 import { Fragment, useEffect } from "react";
 import { useDebugUnlock } from "../app/page-debug.ts";
 import { pageSettingsFold, useSettingsFolded } from "../app/page-settings-fold.ts";
@@ -71,6 +72,7 @@ import { LanguagePage } from "./more/LanguagePage.tsx";
 import { MaterialsBulkDelete } from "./more/MaterialsBulkDelete.tsx";
 import { ModelsPage } from "./more/ModelsPage.tsx";
 import { NativeAppInfo } from "./more/NativeAppInfo.tsx";
+import { NotifyPrivacySetting } from "./more/NotifyPrivacySetting.tsx";
 import { PluginsPage } from "./more/PluginsPage.tsx";
 import { ComponentsPage } from "./more/ComponentsPage.tsx";
 import { DataSourceDetailPage, ImportFolderPage } from "./more/DataSourceDetail.tsx";
@@ -151,11 +153,11 @@ const pageTitle = (p: Sub) => (p === "language" ? LANGUAGE_SETTING_TITLE : PAGE_
 const pageSub = (p: Sub) => (p === "language" ? activeLocale().meta.nativeName : PAGE_SUBS[p]);
 
 /**
- * 设置列表里的一行：一页，或者不是页的那几块（我的名字、工具调用的完整内容）；"个人档案"是"更多"下面的页，
+ * 设置列表里的一行：一页，或者不是页的那几块（我的名字、工具调用的完整内容、通知里不显示内容的开关）；"个人档案"是"更多"下面的页，
  * 在身份组"我的名字"下面放一个去那里的链接
  */
-type SettingsRow = Sub | "user-name" | "tool-call-storage" | "personal-files-link" | "enter-key";
-const isPage = (row: SettingsRow): row is Sub => row !== "user-name" && row !== "tool-call-storage" && row !== "personal-files-link" && row !== "enter-key";
+type SettingsRow = Sub | "user-name" | "tool-call-storage" | "notify-privacy" | "personal-files-link" | "enter-key";
+const isPage = (row: SettingsRow): row is Sub => row !== "user-name" && row !== "tool-call-storage" && row !== "notify-privacy" && row !== "personal-files-link" && row !== "enter-key";
 
 /**
  * 设置的四组和组里的项，按显示顺序。组只是列表上的组织，每页的地址照旧 #/more/<页>。
@@ -171,9 +173,10 @@ const SETTINGS_GROUPS: readonly { id: SettingsGroupId; rows: readonly SettingsRo
   { id: "rules", rows: ["watch", "prompts", "workday-rules"] },
   // 数据源排在这一组最前面（外面接进来的数据，和删除素材挨着）
   // "备份"紧挨着工具调用的完整内容（是普通一行，点了进去）
+  // 478：两者之间一行开关"通知里不显示内容"（和工具调用的完整内容一样是"这些内容露不露、留不留"的那一类）
   // 319b：体检（八项一查）排在"关于二狗"前面：都是"这套东西现在怎么样"的那一类；428：服务（服务管家里和二狗有关的）紧挨着体检
   // 目录授权排在数据源后面：最上面是授权的文件夹（所有 agent 只读，448 号票并进来的），下面每个 agent 一份；内核的页面，浏览插件停用时也在
-  { id: "data", rows: ["data-sources", "folder-grants", "materials-delete", "tool-call-storage", "backup", "devices", "doctor", "services", "about"] },
+  { id: "data", rows: ["data-sources", "folder-grants", "materials-delete", "tool-call-storage", "notify-privacy", "backup", "devices", "doctor", "services", "about"] },
 ];
 
 /**
@@ -513,6 +516,7 @@ function SettingsList({ current, go, navigate }: { current?: Sub | undefined; go
   const row = (s: SettingsRow) => {
     if (s === "user-name") return <UserNameSetting key={s} />;
     if (s === "tool-call-storage") return <ToolCallStorageSetting key={s} />;
+    if (s === "notify-privacy") return <NotifyPrivacySetting key={s} />;
     if (s === "enter-key") return <EnterKeySetting key={s} />;
     if (s === "personal-files-link")
       return (

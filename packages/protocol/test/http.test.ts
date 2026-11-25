@@ -67,6 +67,8 @@ describe("HTTP 接口的路径", () => {
     // 设置里的工具调用完整内容：占了多大、现在就清理
     expect(parseHttpPath(pathOf(HTTP_PATHS.toolCallStorage))).toEqual({ route: "tool_call_storage" });
     expect(parseHttpPath(pathOf(HTTP_PATHS.toolCallStorageCleanup))).toEqual({ route: "tool_call_storage_cleanup" });
+    // 设置里的"通知里不显示内容"（478）
+    expect(parseHttpPath(pathOf(HTTP_PATHS.notifySettings))).toEqual({ route: "notify_settings" });
     // 设置里的"备份"：现在的状况、立即备份
     expect(parseHttpPath(pathOf(HTTP_PATHS.backup))).toEqual({ route: "backup" });
     expect(parseHttpPath(pathOf(HTTP_PATHS.backupRun))).toEqual({ route: "backup_run" });
