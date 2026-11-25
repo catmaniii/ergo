@@ -3,15 +3,18 @@
 // 没必要中间再转一次"）：不再有单独起名的"音色"、音色下拉、音色库。这里画的：
 // - 角色表"声音"那一格（RoleVoiceCell）：有自己的录音写多长（截过的写"从 2 分 10 秒的录音里截了开头 14.6 秒"，472）、逐字稿小字一行
 //   （太长省略，悬停看全文）、试听、换一段；没有自己的录音写"跟默认角色的声音"、上传录音；默认角色没有录音写"还没有录音（agent 只发文字）"。
-//   换一段、上传录音弹一个只选录音文件的框（RecordingUpload，说明照 472 的导入说明），成了这个角色当场用上（守护进程一步做完：导入、用上、
-//   旧的那段没有别的角色在用就删）；
+//   换一段、上传录音弹一个选录音文件的框（RecordingUpload，说明照 472 的导入说明），成了这个角色当场用上（守护进程一步做完：导入、用上；
+//   旧的那段留着，475）。框里选文件下面还有"或者用以前的录音"（475，有没有角色在用的录音才出现）：每段试听、「用这段」——
+//   就是改这个角色用哪段录音（store 的 updateAgentRole，默认角色 = 换成全局选中的那段），不用再传一遍；用户："那只是二狗跟那个新的文件关联上了，
+//   小满那个声音文件还在，我下次还可以把它导入进来，关键别的角色呀"；
 // - 新建角色框里的录音文件（RoleRecordingPick）：只选文件，核心建角色时一起交上去，不传就跟默认角色的声音；
-// - 下面几块（VoiceSections）：以前导入、现在没有角色在用的录音（有才出现：试听、删除、用它建一个角色——给老数据兜底，不让它们不声不响地没了）；
+// - 下面几块（VoiceSections）：以前导入、换下来、删掉的角色留下的，现在没有角色在用的录音（有才出现：试听、删除、用它建一个角色——
+//   不让它们不声不响地没了；给已有的角色用走上面那个框）；
 //   识别和合成（两个模型的状态、组件没装时的"要先装…· 去装 ›"）；播放（"自动播放 agent 的语音"开关）。
 // 识别引擎显示成一个选项（单选），清单由守护进程给，现在只有在用的那一项（faster-whisper 或 Fun-ASR Nano）、选中，选不了别的。
 // 两个模型的状态：打开页面时经 HTTP 取一次（/api/voice-models，并进状态层），之后的变化经活动状态频道推来（UiState.voiceModels）。
 // 录音就是核心取回的角色表里那一份（AgentRolesView.voices：页面由守护进程提供时是数据目录里的，演示页是原型的假数据）；
-// 改了录音回的是整份角色表（store 的 setAgentRoleVoice、createAgentRole），删老录音之后核心重取一次。
+// 改了录音回的是整份角色表（store 的 setAgentRoleVoice、updateAgentRole、createAgentRole），删老录音之后核心重取一次。
 import { useEffect, useState } from "react";
 import { useStore } from "../../app/store.tsx";
 import { toggleVoice, useVoicePlaying } from "../../app/page-voice.ts";
@@ -88,27 +91,27 @@ export function RoleVoiceCell({ view, role }: RoleVoiceCellProps) {
           {recording ? t("pages.voice.replace") : t("pages.voice.upload")}
         </button>
       </div>
-      {uploading && <RecordingUpload role={role} replacing={recording !== undefined} onClose={() => setUploading(false)} />}
+      {uploading && <RecordingUpload view={view} role={role} replacing={recording !== undefined} onClose={() => setUploading(false)} />}
     </div>
   );
 }
 
-/** 给角色上传 / 换一段录音的框：只选录音文件（不用起名），成了这个角色当场用上 */
-function RecordingUpload({ role, replacing, onClose }: { role: AgentRoleView; replacing: boolean; onClose(): void }) {
-  const { setAgentRoleVoice } = useStore();
+/**
+ * 给角色上传 / 换一段录音的框：选录音文件（不用起名），成了这个角色当场用上；
+ * 下面"或者用以前的录音"（有没有角色在用的录音才出现）：点「用这段」这个角色当场用上那段。两样都是原来那段留着（475）
+ */
+function RecordingUpload({ view, role, replacing, onClose }: { view: AgentRolesView; role: AgentRoleView; replacing: boolean; onClose(): void }) {
+  const { setAgentRoleVoice, updateAgentRole } = useStore();
   const toast = useToast();
   const [file, setFile] = useState<File>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
-  const submit = () => {
-    if (!file) return;
+  const run = (save: () => Promise<AgentRolesView>, done: (next: AgentRolesView) => string) => {
     setBusy(true);
     setError(undefined);
-    setAgentRoleVoice(role.id, file).then(
-      (next: AgentRolesView) => {
-        const updated = next.roles.find((item) => item.id === role.id);
-        const recording = updated === undefined ? undefined : roleRecording(next, updated);
-        toast(recording === undefined ? t("pages.voice.recordingSaved", { name: role.name }) : roleRecordingSavedNote(role.name, recording));
+    save().then(
+      (next) => {
+        toast(done(next));
         onClose();
       },
       (err: unknown) => {
@@ -117,6 +120,19 @@ function RecordingUpload({ role, replacing, onClose }: { role: AgentRoleView; re
       },
     );
   };
+  const submit = () => {
+    if (!file) return;
+    run(
+      () => setAgentRoleVoice(role.id, file),
+      (next) => {
+        const updated = next.roles.find((item) => item.id === role.id);
+        const recording = updated === undefined ? undefined : roleRecording(next, updated);
+        return recording === undefined ? t("pages.voice.recordingSaved", { name: role.name }) : roleRecordingSavedNote(role.name, recording);
+      },
+    );
+  };
+  // 用一段以前的录音：只改这个角色用哪段（默认角色 = 换成全局选中的那段），不用再传一遍
+  const reuse = (voice: ReferenceVoice) => run(() => updateAgentRole(role.id, { voiceId: voice.id }), () => t("pages.voice.reused", { name: role.name }));
   return (
     <Sheet title={replacing ? t("pages.voice.replaceTitle", { name: role.name }) : t("pages.voice.uploadTitle", { name: role.name })} onClose={onClose} center>
       <label className="field">
@@ -124,6 +140,7 @@ function RecordingUpload({ role, replacing, onClose }: { role: AgentRoleView; re
         <input type="file" accept={AUDIO_ACCEPT} disabled={busy} onChange={(e) => setFile(e.target.files?.[0])} />
       </label>
       <div className="hint">{referenceVoiceImportHint()}</div>
+      <EarlierRecordings view={view} role={role} replacing={replacing} busy={busy} onUse={reuse} />
       {error && <div className="sys-note">{error}</div>}
       <div className="auth-actions">
         <button type="button" className="btn ghost" disabled={busy} onClick={onClose}>
@@ -134,6 +151,47 @@ function RecordingUpload({ role, replacing, onClose }: { role: AgentRoleView; re
         </button>
       </div>
     </Sheet>
+  );
+}
+
+/**
+ * 换一段 / 上传录音框里的"或者用以前的录音"（475）：现在没有角色在用的录音（就是页面下方「没有角色在用的录音」那几段），没有就不出现。
+ * 每段一行：怎么称呼（和下面那一块一样写）、多长、逐字稿一小行（长了省略，悬停看全文）、试听、用这段
+ */
+function EarlierRecordings({ view, role, replacing, busy, onUse }: { view: AgentRolesView; role: AgentRoleView; replacing: boolean; busy: boolean; onUse(voice: ReferenceVoice): void }) {
+  const list = unusedRecordings(view);
+  if (list.length === 0) return null;
+  return (
+    <div className="voice-reuse">
+      <div className="voice-sub-head">{t("pages.voice.reuseTitle")}</div>
+      <div className="muted">{replacing ? t("pages.voice.reuseHintReplace", { name: role.name }) : t("pages.voice.reuseHint", { name: role.name })}</div>
+      {list.map((voice) => (
+        <EarlierRecordingRow key={voice.id} voice={voice} busy={busy} onUse={() => onUse(voice)} />
+      ))}
+    </div>
+  );
+}
+
+function EarlierRecordingRow({ voice, busy, onUse }: { voice: ReferenceVoice; busy: boolean; onUse(): void }) {
+  const { playing, play } = useListen(`reference-voice:${voice.id}`, voice.id);
+  return (
+    <div className="voice-reuse-row">
+      <div className="voice-reuse-info">
+        <b>{voice.name}</b>
+        <div className="muted">{recordingSummary(voice)}</div>
+        <div className="muted voice-reuse-text" title={voice.referenceText}>
+          {t("pages.voice.transcriptLine", { text: voice.referenceText })}
+        </div>
+      </div>
+      <div className="voice-ref-actions">
+        <button type="button" className="btn ghost small" onClick={play}>
+          {playing ? t("pages.voice.stop") : t("pages.voice.listen")}
+        </button>
+        <button type="button" className="btn primary small" disabled={busy} onClick={onUse}>
+          {t("pages.voice.useThis")}
+        </button>
+      </div>
+    </div>
   );
 }
 
