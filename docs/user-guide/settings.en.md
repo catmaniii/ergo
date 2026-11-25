@@ -59,7 +59,7 @@ See [Memory](memory.en.md) for more.
 
 **On the page, from top to bottom:**
 
-- **Roles:** The radio button in the first column marks the default role. The **Voice** cell shows how long the role's recording is (for a long recording, how much was trimmed from it), with **Listen** and **Replace**. A role without its own recording says **Uses the default role's voice**; click **Upload recording** to give it one. Uploading or replacing only asks for the recording file, and the role uses it right away. Rename or delete a role in its row too.
+- **Roles:** The radio button in the first column marks the default role. The **Voice** cell shows how long the role's recording is (for a long recording, how much was trimmed from it), with **Listen** and **Replace**. A role without its own recording says **Uses the default role's voice**; click **Upload recording** to give it one. Uploading or replacing only asks for the recording file, and the role uses it right away; the same box also lets you pick a recording no role uses (**Use this one**). Rename or delete a role in its row too.
 - **New role:** Fill in a name, add a recording (optional; without one the role uses the default role's voice) and click **New role**. One step.
 - **Which role each agent uses.**
 - **Recordings no role uses:** Recordings imported earlier that no role uses now. This only shows up when there are some. Listen, delete, or click **Make a role from it** and type a name.

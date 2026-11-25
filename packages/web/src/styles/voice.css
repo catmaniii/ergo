@@ -455,6 +455,48 @@
   gap: 6px;
   margin-top: 4px;
 }
+/*
+ * 换一段 / 上传录音框里的"或者用以前的录音"（475）：和上面选文件那部分隔一条细线；每段一行，录音的字在左、试听 / 用这段在右，
+ * 框窄了（手机宽）按钮换到下一行靠右。底色用 fill，和框本身（surface）分得开
+ */
+.voice-reuse {
+  margin-top: 16px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.voice-reuse .voice-sub-head {
+  margin-top: 0;
+}
+.voice-reuse-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px 10px;
+  padding: 8px 10px;
+  border-radius: var(--radius-l);
+  background: var(--fill);
+  font-size: var(--fs-m);
+}
+.voice-reuse-info {
+  flex: 1 1 220px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.voice-reuse-info .muted {
+  font-size: var(--fs-s);
+}
+.voice-reuse-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 /* 新建角色框里的录音文件：文件框照内容宽，下面一行小字说不传就跟默认角色的声音 */
 .role-recording-pick input[type="file"] {
   max-width: 100%;

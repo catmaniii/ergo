@@ -197,6 +197,8 @@ When the switch is off, the owner's updates come as text, and the secretary asks
 
 ![Replacing a role's recording: just pick the file](images/voice/09-import.png)
 
+**Using an earlier recording:** the box that **Upload recording** and **Replace** open also has **Or use an earlier recording** below the file picker. It lists the recordings no role uses right now (the same ones as under **Recordings no role uses** below; it only shows up when there are some), each with its length and transcript, and you can **Play** them. Click **Use this one** and the role uses it right away, with no need to upload it again; the role's current recording is kept too.
+
 **How to record well:** one person speaking, with no background music or noise. WAV, MP3, M4A, AAC, OPUS, OGG, FLAC and WebM all work, up to 100 MB per file (enough for a recording of about ten minutes), and at least 1 second. The transcript is recognized automatically; you don't need to write it.
 
 **Long recordings are fine:** anything over 30 seconds is trimmed automatically: leading silence is removed and about 15 seconds are kept, cut at a pause in the speech (if there's no pause between 10 and 20 seconds, it's cut at 15 seconds). Only the trimmed part is stored, not the original recording, and the transcript is recognized from that part. To use a different part, trim it yourself before uploading.
@@ -205,7 +207,7 @@ When the switch is off, the owner's updates come as text, and the secretary asks
 
 - **Listen:** click **Listen** in the **Voice** cell to play the recording itself.
 - **Changing ergo's own voice:** **Replace** the default role's recording. Roles without their own recording (they say **Uses the default role's voice**) change with it.
-- **Old recordings:** replacing a recording or deleting a role keeps the old recording. If no other role uses it, it shows up under **Recordings no role uses** below, ready to use again.
+- **Old recordings:** replacing a recording or deleting a role keeps the old recording. If no other role uses it, it shows up under **Recordings no role uses** below, ready to use again: make a role from it, or click **Use this one** in another role's **Replace** or **Upload recording** box.
 
 **Recordings no role uses:** recordings imported earlier that aren't any role's now (for example, ones imported on the old **Voice** page) are listed below the role sections, only when there are some. Listen, delete (click **Delete**, then **Confirm delete**), or click **Make a role from it**, type a name and click **Create**.
 
@@ -214,7 +216,7 @@ When the switch is off, the owner's updates come as text, and the secretary asks
 **Good to know:**
 
 - Uploading needs ffmpeg on this computer, and speech recognition must be working. If either is missing, it says so.
-- Once you replace the default role's recording, **Xiaoman** stays under **Recordings no role uses**; delete it there if you don't want it. Once deleted, it doesn't come back by itself. While the default role has no recording, voice replies fall back to text, and Inbox reminds you to upload one.
+- Once you replace the default role's recording, **Xiaoman** stays under **Recordings no role uses**. To switch back, click **Use this one** next to it in the default role's **Replace** box. If you don't want it, delete it under **Recordings no role uses**. Once deleted, it doesn't come back by itself. While the default role has no recording, voice replies fall back to text, and Inbox reminds you to upload one.
 - The voices that come with audio.cpp aren't listed here. To use one of those, upload its recording to a role.
 - When the data folder's path has Chinese characters (a Chinese Windows user name), the speech synthesis installed from the Components page still reads the recording. A hand-configured audio.cpp service can't, and it says **your own audio.cpp service can't read**: switch to the one from the Components page, or move the data folder to an all-English path.
 

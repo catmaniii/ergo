@@ -2580,6 +2580,57 @@ describe.skipIf(!CHROME)("打开页面不崩（构建产物在真的 Chrome 里�
     expect(errors).toEqual([]);
   }, 60_000);
 
+  // 475：换一段 / 上传录音的框里选文件下面有"或者用以前的录音"：列着现在没有角色在用的录音（多长、逐字稿、试听、用这段），
+  // 点「用这段」这个角色当场用上（不用再传），原来那段留着、进没有角色在用的录音（用户："关键别的角色呀"）。
+  // 原型：一开始只有那段从长录音截出来的没有角色在用；二狗用上它，原来的「示例音色」进列表；小明再用上「示例音色」，一段都不剩，那一块和框里那一块都不出现
+  test.each([
+    ["手机", { width: 390, height: 844 }],
+    ["电脑", { width: 1280, height: 800 }],
+  ])("%s宽：设置 · 角色与语音的换一段、上传录音框里能用以前的录音，点「用这段」当场用上，原来那段留着", async (_what, viewport) => {
+    const { page, errors } = await open(viewport);
+    await page.evaluate(`window.location.hash = "#/more/roles"`);
+    await page.waitForSelector(".role-voice-cell");
+    const lines = () => page.locator(".role-voice-line").allInnerTexts();
+    const unused = () => page.locator(".voice-ref-row b").allInnerTexts();
+    const offered = () => page.locator(".modal .voice-reuse-row b").allInnerTexts();
+    expect(await lines()).toEqual(["录音 6.4 秒", "跟默认角色的声音", "录音 8.2 秒"]);
+
+    // 二狗：换一段——框里选文件下面有"或者用以前的录音"，列着那段长录音
+    await page.locator(".role-table .role-row").nth(0).getByRole("button", { name: "换一段" }).click();
+    await page.waitForSelector(".modal .voice-reuse");
+    expect(await page.locator(".modal .voice-reuse .voice-sub-head").innerText()).toBe("或者用以前的录音");
+    expect(await offered()).toEqual(["示例音色（长录音）"]);
+    const row = page.locator(".modal .voice-reuse-row").first();
+    expect(await row.innerText()).toContain("从 2 分 10 秒的录音里截了开头 14.6 秒");
+    expect(await row.innerText()).toContain("逐字稿：大家好");
+    expect(await row.getByRole("button").allInnerTexts()).toEqual(["试听", "用这段"]);
+    // 不给录音起名：框里只有选文件那一个输入框；手机宽也不把框横着撑破
+    expect(await page.locator(".modal input").count()).toBe(1);
+    expect(await page.locator(".modal").evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+    await row.getByRole("button", { name: "用这段" }).click();
+    await page.waitForSelector(".modal", { state: "detached" });
+    // 二狗那一格换成那段，跟默认角色声音的小明照旧写跟默认；原来那段「示例音色」进了没有角色在用的录音
+    await page.waitForFunction(`document.querySelectorAll(".role-voice-line")[0]?.textContent === "从 2 分 10 秒的录音里截了开头 14.6 秒"`);
+    expect(await lines()).toEqual(["从 2 分 10 秒的录音里截了开头 14.6 秒", "跟默认角色的声音", "录音 8.2 秒"]);
+    expect(await unused()).toEqual(["示例音色"]);
+
+    // 小明：上传录音——框里列的就是刚换下来的「示例音色」，用上它
+    await page.locator(".role-table .role-row").nth(1).getByRole("button", { name: "上传录音" }).click();
+    await page.waitForSelector(".modal .voice-reuse");
+    expect(await offered()).toEqual(["示例音色"]);
+    await page.locator(".modal .voice-reuse-row", { hasText: "示例音色" }).getByRole("button", { name: "用这段" }).click();
+    await page.waitForSelector(".modal", { state: "detached" });
+    await page.waitForFunction(`document.querySelectorAll(".role-voice-line")[1]?.textContent === "录音 6.4 秒"`);
+    expect(await lines()).toEqual(["从 2 分 10 秒的录音里截了开头 14.6 秒", "录音 6.4 秒", "录音 8.2 秒"]);
+    // 一段都不剩：没有角色在用的录音那一块不出现，再点换一段框里也没有"或者用以前的录音"
+    expect(await unused()).toEqual([]);
+    await page.locator(".role-table .role-row").nth(2).getByRole("button", { name: "换一段" }).click();
+    await page.waitForSelector(".modal");
+    expect(await page.locator(".modal .voice-reuse").count()).toBe(0);
+    await page.close();
+    expect(errors).toEqual([]);
+  }, 60_000);
+
   test.each([
     ["手机", { width: 390, height: 844 }],
     ["电脑", { width: 1280, height: 800 }],

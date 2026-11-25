@@ -368,9 +368,9 @@ export interface DaemonHttp {
    * 带一段录音（audio，471）时一起交上去，守护进程导入成这个角色自己的录音，导入不成角色也不建
    */
   createAgentRole(body: NewAgentRole): Promise<AgentRolesView>;
-  /** 给角色换一段录音（471）：导入、用上、旧的那段没有别的角色在用就删；录音转不了、识别不了抛错（message 是原因） */
+  /** 给角色换一段录音（471）：导入、用上，旧的那段留着（475）；录音转不了、识别不了抛错（message 是原因） */
   setAgentRoleVoice(roleId: string, audio: Blob): Promise<AgentRolesView>;
-  /** 改名 / 换音色（只写要改的；默认角色会同时改全局名字 / 全局选中的音色） */
+  /** 改名 / 换音色（只写要改的；默认角色会同时改全局名字 / 全局选中的音色）。换框里「用这段」（475）走它：voiceId 给一段没有角色在用的录音 */
   updateAgentRole(roleId: string, body: AgentRoleUpdateBody): Promise<AgentRolesView>;
   /** 删一个角色：默认角色、还有 agent 在用的抛错（message 写明是谁） */
   deleteAgentRole(roleId: string): Promise<AgentRolesView>;
