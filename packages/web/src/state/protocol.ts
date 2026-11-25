@@ -1276,6 +1276,8 @@ export { DEFAULT_MEMORY_SETTINGS, MEMORY_ANSWER_VERDICTS, MEMORY_QUESTION_EVENTS
 export type { MemoryAnswerVerdict, MemoryQuestionEvent, MemoryQuestionLogEntry, MemorySettingsBody, MemorySettingsView } from "@ergo/protocol";
 // 安全和预算的两个开关：设置 · 关注类别那一页上
 export type { SafetySettingsBody, SafetySettingsView } from "@ergo/protocol";
+// 通知里不显示内容（478）：设置 · 数据与设备里的开关，发系统通知的出口按它换字
+export type { NotifySettingsBody, NotifySettingsView } from "@ergo/protocol";
 // 本机来的也要配对（469）：设置 · 设备配对里"这台电脑"那一块的开关
 export type { LocalPairingBody, LocalPairingResult, LocalPairingView } from "@ergo/protocol";
 export { LOCAL_PAIRING_OFF_COMMAND } from "@ergo/protocol";

@@ -9041,6 +9041,15 @@ button.progress:active {
 .debug-mono {
   overflow-wrap: anywhere;
 }
+/* 通知记录里实际发出去的标题、正文（478）：自己占一行，长的折行 */
+.debug-notice {
+  flex: 1 1 100%;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 8px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
 .debug-tag {
   padding: 0 6px;
   border-radius: var(--radius-pill);

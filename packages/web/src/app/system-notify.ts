@@ -9,6 +9,9 @@
 // 不碰浏览器的全局变量（页面上那一份在 page-notify.ts），测试在 Node 里用假的 Notification、假的原生桥。
 // 每一条的结果交给 record（Debug 工具集的通知记录）：走哪条路、已发 / 前台不发 / 没授权 / 重复跳过 / 出错 /
 // App 没回结果 / 浏览器不支持；Debug 工具集"前台也强制发"的经 show 的 force 交给 App。
+// 通知里不显示内容（478，设置 · 数据与设备的开关）：开着时每一条在这一层换掉标题、正文（hideContent 每条现取），
+// 两条路都一样——标题是这一份的名字，正文一句固定的话，不写是谁、哪一类、几点到期；id、地址不变（同一件事照旧只发一条、
+// 点了照旧去那一项）。记录里写的是实际发出去的那两句。以后别处加的通知也走这里，自动不带内容。
 import { type NotifyOutcome, type NotifyRecord, type NotifyVia, nowIso, type PageAlert, t } from "../state/index.ts";
 import type { NativeNotifyShown } from "./native-notify.ts";
 import { toHash } from "./route-hash.ts";
@@ -44,6 +47,25 @@ export function clipNotice(notice: SystemNotice): SystemNotice {
   return { ...notice, title: clip(notice.title, NOTICE_TITLE_MAX), body: clip(notice.body, NOTICE_BODY_MAX) };
 }
 
+/** 通知里不显示内容开着时，换成的两句（478） */
+export interface HiddenNoticeWords {
+  readonly title: string;
+  readonly body: string;
+}
+
+/**
+ * 换成哪两句：标题是这一份的名字（配置里的 webUi.title，470；没配置用语言文件里的名字），正文一句固定的话。
+ * 每次现取（换了语言跟着换）
+ */
+export function hiddenNoticeWords(title: string | undefined): HiddenNoticeWords {
+  return { title: title ?? t("app.systemNotify.hiddenTitle"), body: t("app.systemNotify.hiddenBody") };
+}
+
+/** 换掉标题、正文；id、地址不变（同一件事照旧只发一条，点了照旧去那一项） */
+export function hideNoticeContent(notice: SystemNotice, words: HiddenNoticeWords): SystemNotice {
+  return { ...notice, title: words.title, body: words.body };
+}
+
 /**
  * 顶上的通知（到点的提醒这些，守护进程的 notify 事件）对应的一条：点了去待办里那一项，没有对应事项的去待办列表
  * （同顶上框里的"查看"）；秘书新消息（界面自己出的）去秘书会话里那一条（#/secretary/at/<那一条>）；
@@ -71,6 +93,10 @@ export interface SystemNotifyEnv {
   focus(): void;
   /** 去这个页面地址 */
   go(route: string): void;
+  /**
+   * 通知里不显示内容（478）：每一条发之前现取，开着时回换成的两句，关着回 undefined；不给就照原样发
+   */
+  hideContent?(): HiddenNoticeWords | undefined;
   /** 每一条的结果记下来（Debug 工具集的通知记录）；不给就不记 */
   record?(entry: NotifyRecord): void;
   /** 记录上的时间；不给用现在 */
@@ -102,6 +128,9 @@ export function createSystemNotifier(env: SystemNotifyEnv): SystemNotifier {
     show(raw, options = {}) {
       const app = env.app;
       const via: NotifyVia | undefined = app ? "app" : env.browser ? "browser" : undefined;
+      // 实际发出去的：通知里不显示内容开着时先换掉标题、正文，再截短（两条路、记录都用这一份）
+      const words = env.hideContent?.();
+      const notice = clipNotice(words ? hideNoticeContent(raw, words) : raw);
       const record = (outcome: NotifyOutcome, detail?: string) => {
         // 顶上的通知每变一次，还在的几条都会再交过来一遍：同一条接连的"重复跳过""没授权"只记一次，不把记录刷满
         if (QUIET_REPEATS.has(outcome) && recorded.get(raw.id) === outcome) return;
@@ -109,7 +138,8 @@ export function createSystemNotifier(env: SystemNotifyEnv): SystemNotifier {
         env.record?.({
           at: env.now?.() ?? nowIso(),
           id: raw.id,
-          title: raw.title,
+          title: notice.title,
+          ...(notice.body ? { body: notice.body } : {}),
           ...(via ? { via } : {}),
           outcome,
           ...(options.force ? { forced: true } : {}),
@@ -117,7 +147,6 @@ export function createSystemNotifier(env: SystemNotifyEnv): SystemNotifier {
         });
       };
       if (sent.has(raw.id)) return record("duplicate");
-      const notice = clipNotice(raw);
       if (app) {
         sent.add(notice.id);
         const reply = app.show(notice, options.force ? { force: true } : undefined);

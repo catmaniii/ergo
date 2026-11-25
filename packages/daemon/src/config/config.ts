@@ -205,15 +205,28 @@ export interface ErgoConfig {
   pairing: PairingConfig;
   /**
    * 网页（470）。配置里写 webUi: { title: "…" } 换掉浏览器标签页上的标题（默认是构建出来的「二狗」），
-   * 一台电脑上几份各叫各的；网关发页面时换（配对页也是这一页），网页里面的名字不变。见 WebUiConfig
+   * 一台电脑上几份各叫各的；网关发页面时换（配对页也是这一页），网页里面的名字不变（478：藏了内容的系统通知标题也写它）。见 WebUiConfig
    */
   webUi: WebUiConfig;
+  /**
+   * 系统通知（478）。配置里写 notifications: { hideContent: true } 让发出去的系统通知（手机通知栏、锁屏、电脑浏览器弹的）
+   * 不带内容，默认关。设置 · 数据与设备里开关（writeNotificationsConfig），改了马上生效
+   */
+  notifications: NotificationsConfig;
 }
 
 /** 网页：见 ErgoConfig 的 webUi。title 去掉首尾空白，不写、写空是不换 */
 export interface WebUiConfig {
   title?: string;
 }
+
+/** 系统通知：见 ErgoConfig 的 notifications */
+export interface NotificationsConfig {
+  hideContent: boolean;
+}
+
+/** 默认：通知里照旧带标题、正文 */
+export const DEFAULT_NOTIFICATIONS_CONFIG: Readonly<NotificationsConfig> = Object.freeze({ hideContent: false });
 
 /** 网页标题最长多少字 */
 export const WEB_UI_TITLE_MAX = 60;
@@ -534,7 +547,20 @@ export function loadConfig({ env, homeDir }: LoadConfigOptions): ErgoConfig {
   const plugins = parsePlugins(raw.plugins, file);
   const pairing = parsePairing(raw.pairing, file);
   const webUi = parseWebUi(raw.webUi, file);
-  return { dataDir, ports, media, models, timeZone, materials, memory, backup, approvalWaitMs, agentLimits, holidayCheck, shellTools, tasks, reminders, scheduledJobs, eventSources, tokenPrices, voice, toolCallDetails, guard, setup, connection, web, plugins, pairing, webUi };
+  const notifications = parseNotifications(raw.notifications, file);
+  return { dataDir, ports, media, models, timeZone, materials, memory, backup, approvalWaitMs, agentLimits, holidayCheck, shellTools, tasks, reminders, scheduledJobs, eventSources, tokenPrices, voice, toolCallDetails, guard, setup, connection, web, plugins, pairing, webUi, notifications };
+}
+
+/**
+ * 通知里不显示内容改了（设置 · 数据与设备）：只动配置文件 notifications 节的这一项（别的内容原样留着，先写临时文件再改名）。
+ * 关掉时去掉这一项，节空了整节去掉：没开过和开过又关掉是一个意思
+ */
+export function writeNotificationsConfig(configFile: string, notifications: NotificationsConfig): void {
+  const raw = readConfigFile(configFile);
+  const { hideContent: _old, ...rest } = isRecord(raw.notifications) ? raw.notifications : {};
+  const next = notifications.hideContent ? { ...rest, hideContent: true } : rest;
+  const { notifications: _n, ...others } = raw;
+  writeJsonAtomic(configFile, Object.keys(next).length > 0 ? { ...others, notifications: next } : others);
 }
 
 /** 现读配置文件里的设备配对这一节（命令行 ergo local-pairing 看现在开没开用：不起守护进程、不读别的节）；文件不对时抛错 */
@@ -770,6 +796,17 @@ function parsePairing(value: unknown, file: string): PairingConfig {
   const on = value.localRequestsNeedPairing ?? DEFAULT_PAIRING_CONFIG.localRequestsNeedPairing;
   if (typeof on !== "boolean") throw new Error(`配置文件 ${file}：pairing.localRequestsNeedPairing 必须是 true 或 false（本机来的也要配对），实际是 ${JSON.stringify(on)}`);
   return { localRequestsNeedPairing: on };
+}
+
+/**
+ * notifications：hideContent 只认 true / false，不写是关着。是隐私开关，写错了拒绝启动（不悄悄当成关着、把内容发出去），说清楚怎么改
+ */
+function parseNotifications(value: unknown, file: string): NotificationsConfig {
+  if (value === undefined) return { ...DEFAULT_NOTIFICATIONS_CONFIG };
+  if (!isRecord(value)) throw new Error(`配置文件 ${file}：notifications 必须是一个对象（{ hideContent }）`);
+  const on = value.hideContent ?? DEFAULT_NOTIFICATIONS_CONFIG.hideContent;
+  if (typeof on !== "boolean") throw new Error(`配置文件 ${file}：notifications.hideContent 必须是 true 或 false（通知里不显示内容），实际是 ${JSON.stringify(on)}`);
+  return { hideContent: on };
 }
 
 /** webUi：title 是一行字，最长 WEB_UI_TITLE_MAX 个字；不写、写空是不换。写错了类型拒绝启动，说清楚怎么改 */

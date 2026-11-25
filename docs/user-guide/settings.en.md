@@ -21,7 +21,7 @@ At the top of the list is **Setup wizard**, then four groups: Identity, Capabili
 
 A few items apply only to this device: Appearance & style, Send and new line, Search engine, Auto-play agents' voice replies, and collapsed groups. Everything else changes on all devices when changed in one place.
 
-When opened in the phone app, the top of the list gains a **Running in the phone app** block: it shows the app version, has **Change address**, and shows whether **System notifications** is on, with **Turn on** when it isn't. See [On your phone](mobile.en.md).
+When opened in the phone app, the top of the list gains a **Running in the phone app** block: it shows the app version, has **Change address**, and shows whether **System notifications** is on, with **Turn on** when it isn't. When [Hide content in notifications](#hide-content-in-notifications) below is on, that row ends with **without their content**. See [On your phone](mobile.en.md).
 
 Memory's switches aren't in Settings but at the bottom of the Memory page. See [Memory](memory.en.md).
 
@@ -468,6 +468,26 @@ Three ways to delete: Forget, Delete completely, Don't infer. See [Memory](memor
 
 - Anything from unfinished tasks or still referenced by the Inbox isn't cleared.
 - To change how long they're kept, edit the config file, see [Config files](../architecture/README.en.md#data-directory-and-config); it takes effect after a restart.
+
+### Hide content in notifications
+
+**What it is:** A switch, off by default. When it's on, the system notifications ergo sends carry no content: the same on the phone app's notification bar and lock screen, and in the computer's browser pop-ups.
+
+**How to change it:** In this row, under **Full tool-call records**, click the switch on the right. A short note at the bottom confirms it.
+
+**What notifications look like when it's on:**
+
+- The title is this copy of ergo's name. If you haven't changed anything, that's **ergo**; if you've configured several instances on one computer and given one of them its own page title, it's that title.
+- The body is just **You have a new notification. Open to take a look.** It doesn't say who it's from, what kind it is or when it's due.
+- Tapping the notification still opens the item it was about (that reminder, that message), and each thing still sends only one notification.
+
+**With the phone's app lock:** In the phone's system settings, put an app lock on the ergo app (on HarmonyOS it's called **App lock**). Then anyone looking at the lock screen or notification bar only sees that there's a new notification; opening it asks you to unlock first, and only then do you see the content.
+
+**Good to know:**
+
+- It only affects system notifications. In a page that's already open, the notification at the top, chats, the Inbox and the reminders themselves still show everything.
+- Like other settings, changing it in one place changes it on all devices; open pages use the new setting right away.
+- You can see it's on from the phone: at the top of More · Settings, the **System notifications** row says "… go to the notification bar, without their content".
 
 ### Backup
 

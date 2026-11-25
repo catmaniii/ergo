@@ -51,6 +51,7 @@ import {
   PersonalFileDeleteBody,
   MemorySettingsBody,
   SafetySettingsBody,
+  NotifySettingsBody,
   SetupMarkBodySchema,
   InterviewStartBody,
   LanguageBody,
@@ -173,6 +174,7 @@ import { MediaError, type MediaStore } from "../media/media-store.ts";
 import type { PromptLibrary } from "../prompts/index.ts";
 import type { ModelSettingsService, ProviderBalanceService } from "../model-settings/index.ts";
 import type { SafetySettingsService } from "../config/safety-settings.ts";
+import type { NotifySettingsService } from "../config/notify-settings.ts";
 import type { AutostartSwitch } from "../lsm/autostart-switch.ts";
 import type { SetupStateService } from "../config/setup-state.ts";
 import { type DeepDoctorService, DeepDoctorTooSoon } from "../doctor/deep.ts";
@@ -323,6 +325,8 @@ export interface HttpApiOptions {
   modelSettings?: Pick<ModelSettingsService, "view" | "change" | "test" | "keyView" | "saveKey" | "customModels">;
   /** 安全和预算的两个开关：GET / PUT /api/safety-settings；不给就没有这个接口 */
   safetySettings?: Pick<SafetySettingsService, "view" | "change">;
+  /** 通知里不显示内容（478）：GET / PUT /api/notify-settings；不给就没有这个接口 */
+  notifySettings?: Pick<NotifySettingsService, "view" | "change">;
   /** 服务管家的开机自启（向导里的开关）：GET / PUT /api/autostart；不给就没有这个接口 */
   autostart?: AutostartSwitch;
   /** 首次设置向导：GET / POST /api/setup（五步各自做完了没有、标"以后再说"/"看过了"）；不给就没有这个接口 */
@@ -1275,6 +1279,20 @@ export function createHttpApi(options: HttpApiOptions): HttpApi {
             const body = checkHttpBody(SafetySettingsBody, await readJson(req));
             if (!body.ok) throw new HttpError("bad_request", t("gateway.http.badSafetySettings", { message: body.message }));
             sendJson(res, 200, options.safetySettings.change(body.value));
+          },
+        };
+      case "notify_settings":
+        return {
+          // 通知里不显示内容（478）：现在的；开或关，写进配置文件、马上生效（开着的页面经临时事件 notify_settings 跟着换）
+          GET(_req, res) {
+            if (!options.notifySettings) throw new HttpError("not_found", t("gateway.http.noNotifySettings"));
+            sendJson(res, 200, options.notifySettings.view());
+          },
+          async PUT(req, res) {
+            if (!options.notifySettings) throw new HttpError("not_found", t("gateway.http.noNotifySettings"));
+            const body = checkHttpBody(NotifySettingsBody, await readJson(req));
+            if (!body.ok) throw new HttpError("bad_request", t("gateway.http.badNotifySettings", { message: body.message }));
+            sendJson(res, 200, options.notifySettings.change(body.value));
           },
         };
       case "service_events":

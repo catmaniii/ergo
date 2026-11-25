@@ -66,6 +66,8 @@ import {
   type ModelKeyWriteResult,
   type SafetySettingsBody,
   type SafetySettingsView,
+  type NotifySettingsBody,
+  type NotifySettingsView,
   type SetupMarkBody,
   type SetupView,
   type DoctorDeepView,
@@ -360,6 +362,12 @@ export const modelSettingsApi = {
 export const safetyApi = {
   view: (baseUrl: string) => requestJson<SafetySettingsView & HttpErrorBody>(baseUrl, HTTP_PATHS.safetySettings),
   change: (baseUrl: string, body: SafetySettingsBody | Record<string, unknown>) => requestJson<SafetySettingsView & HttpErrorBody>(baseUrl, HTTP_PATHS.safetySettings, { method: "PUT", body }),
+};
+
+/** 通知里不显示内容（478）：取、开或关 */
+export const notifySettingsApi = {
+  view: (baseUrl: string) => requestJson<NotifySettingsView & HttpErrorBody>(baseUrl, HTTP_PATHS.notifySettings),
+  change: (baseUrl: string, body: NotifySettingsBody | Record<string, unknown>) => requestJson<NotifySettingsView & HttpErrorBody>(baseUrl, HTTP_PATHS.notifySettings, { method: "PUT", body }),
 };
 
 /** 首次设置向导：五步做完了没有、标"以后再说"/"看过了" */
