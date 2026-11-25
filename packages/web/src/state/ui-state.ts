@@ -9,7 +9,8 @@
 //   （前端的序号比服务端还大，比如数据目录恢复成了旧快照：清掉这个频道，服务端从头补发）。
 // - 往上翻取回的一页历史（HTTP）：会话频道第一次只补发最近一页，更早的消息按序号并进来，不推进游标。
 // 还有：待我处理事项（inbox_item）、简单提醒（看板频道上的 reminder）、到点的通知（临时的 notify，
-// 界面显示过就用 alert_seen 去掉）、和消息与卡片对不上的被拒请求（比如卡着任务的事项不能删，界面提示过就用 failure_seen 去掉）。
+// 界面显示过就用 alert_seen 去掉；对应的事项不再等你处理了——在哪处理的都算——随即拿掉，480）、
+// 和消息与卡片对不上的被拒请求（比如卡着任务的事项不能删，界面提示过就用 failure_seen 去掉）。
 // 待我处理的排序和 tab 上的提示见 inbox.ts，卡片的纯文本降级见 cards.ts。
 // 还有：任务（看板频道上的 task 事件，看板的五组见 board.ts）、agent 的活动状态（活动状态频道上的 activity 事件）。
 // 还有：已配对设备（devices 频道上的 device 事件，列表和分组见 devices.ts；删了的去掉）；连接状态多了 unpaired
@@ -84,6 +85,7 @@ import {
   type InboxItemEventPayload,
   isDeletedEventPayload,
   isEphemeralEventType,
+  isInboxItemProcessed,
   type BrowsingMark,
   type MapMark,
   type MessageEnvelope,
@@ -909,6 +911,26 @@ function withReadMark(state: UiState, conversation: string, seq: number): UiStat
   return { ...state, readMarks, alerts: alerts.length === state.alerts.length ? state.alerts : alerts };
 }
 
+/**
+ * 顶上的通知里，对应的事项不再等你处理了的马上拿掉（480）：处理了（点了它的一个动作；卡片事项看卡片本身的状态，isInboxItemProcessed）、
+ * 归档了、删掉了。在哪台设备、用什么方式处理的都算——都是推来的 inbox_item、card 事件。没有对应事项的（秘书新消息）、
+ * 事项还没收到的不动。框里正露着的那条拿掉了怎么换、什么时候整个收起见 alerts.ts
+ */
+function withoutSettledAlerts(before: UiState, after: UiState): UiState {
+  if (after.alerts.length === 0 || (after.inbox === before.inbox && after.cards === before.cards && after.alerts === before.alerts)) return after;
+  const alerts = after.alerts.filter((a) => !alertSettled(before, after, a));
+  return alerts.length === after.alerts.length ? after : { ...after, alerts };
+}
+
+/** 这一条对应的事项不再等你处理了 */
+function alertSettled(before: UiState, after: UiState, alert: PageAlert): boolean {
+  if (alert.itemId === undefined) return false;
+  const item = after.inbox[alert.itemId];
+  // 删掉的事项不留在 inbox 里：这一帧之前还在的就是这一帧删掉的
+  if (!item) return alert.itemId in before.inbox;
+  return item.archived || isInboxItemProcessed(item, item.kind === "card" ? after.cards[item.cardId]?.card.status : undefined);
+}
+
 /** "<名字>有 N 条新消息"的 id 开头（后面接它说到的最后一条的序号；secretary-unread.ts 出它） */
 export const SECRETARY_UNREAD_ALERT = "secretary-unread:";
 
@@ -1139,7 +1161,7 @@ export function reduce(state: UiState, input: UiInput): UiState {
       const next = reduceFrame(state, input.frame);
       // 重复、更旧的帧（重连补发）不算新到的
       if (next === state) return state;
-      return noteSecretaryTurn(noteAgentVoiceArrival(state, next, input), input);
+      return withoutSettledAlerts(state, noteSecretaryTurn(noteAgentVoiceArrival(state, next, input), input));
     }
     case "send_message": {
       const message: MessageEnvelope = {

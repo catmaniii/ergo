@@ -592,6 +592,7 @@ Whatever page you're on, a box pops up at the top with a title and one line of t
 - When several come together, they rotate in the box, showing **1/3**.
 - Click **View** to go to that item. Click **Close** to dismiss it.
 - Leave it alone and it dismisses itself after each has shown once, at least 8 seconds. It doesn't change or dismiss while your finger or mouse is on it.
+- Once the matter is dealt with, that one leaves the box right away, without waiting 8 seconds, even with your finger or mouse on it. It counts wherever you handled it: **Got it** or **Confirm** in the Inbox or on the card, in chat, by voice, or on another device. If others are still in the box, they keep showing.
 
 Dismissing only hides it. The Inbox item and the red dot are still there.
 

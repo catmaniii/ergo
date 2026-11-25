@@ -1,6 +1,7 @@
 // 页面顶上的通知只有一个框，几条在框里轮播——每隔 ALERT_SLIDE_MS 换下一条、标"第几条 / 共几条"；
 // 每条都露完过一段、且总共露了不少于 8 秒之后收起，新来一条排进去、8 秒从头算；手指、鼠标停在上面时不换不收，离开后接着。
 // 收起只是不在顶上显示：待办里那一项和红点照旧。
+// 对应的事项处理了（在哪处理的都算），框里那一条马上拿掉：露着的换下一条、没有了整个收起，停在上面也一样（480）。
 import { describe, expect, test } from "vitest";
 import {
   ALERT_AUTO_HIDE_MS,
@@ -17,7 +18,7 @@ import {
   type NotifyEventPayload,
   replay,
 } from "../../src/state/index.ts";
-import { frame, inboxItem } from "./events.ts";
+import { card, cardInboxItem, frame, inboxItem } from "./events.ts";
 
 const alert = (id: string): NotifyEventPayload => ({ id, title: `提醒 ${id}`, itemId: `i-${id}` });
 
@@ -239,4 +240,118 @@ test("收起只是不在顶上显示：待办里那一项和红点照旧", () =>
   expect(collapsed.alerts).toEqual([]);
   expect(collapsed.inbox["i-a"]).toBeDefined();
   expect(inboxBadge(collapsed)).toEqual({ unread: 1, seenPending: 0 });
+});
+
+describe("框里的一条拿掉了（对应的事项处理了，480）：排着的直接拿掉，露着的马上换或收", () => {
+  test("排着还没露的拿掉：直接拿掉，第几条 / 共几条跟着变；露着的照旧露、照旧数", () => {
+    const t = alertCarousel(run([alerts(0, "a", "b", "c")]), alerts(1000, "a", "c"));
+    expect(showing(t)).toBe("a");
+    expect(alertWait(t)).toBe(ALERT_SLIDE_MS - 1000);
+    expect(alertShown(t, [alert("a"), alert("c")])).toEqual({ alert: alert("a"), index: 0, total: 2 });
+    expect(showing(tick(t))).toBe("c");
+  });
+
+  test("露着的拿掉了、停在上面：照样马上换下一条没露过的（还停着，不数）", () => {
+    const held = run([alerts(0, "a", "b"), { kind: "hold", at: 1000 }]);
+    const t = alertCarousel(held, alerts(2000, "b"));
+    expect(showing(t)).toBe("b");
+    expect(t.held).toBe(true);
+    expect(alertWait(t)).toBeUndefined();
+    expect(alertShown(t, [alert("b")])).toEqual({ alert: alert("b"), index: 0, total: 1 });
+  });
+
+  test("框里只剩它、它拿掉了：整个马上收起，不等计时，停在上面也收", () => {
+    const held = run([alerts(0, "a"), { kind: "hold", at: 1000 }]);
+    const t = alertCarousel(held, alerts(1500));
+    expect(t).toEqual(ALERT_CAROUSEL_IDLE);
+    expect(alertShown(t, [])).toBeUndefined();
+    expect(alertWait(t)).toBeUndefined();
+  });
+
+  test("露着的拿掉了、剩下的都露过了：够 8 秒马上收起；不够接着露剩下的那条到够；停在上面时不收", () => {
+    // c 从 7000 起露，8000 时总时长已经够了
+    const t = tick(tick(run([alerts(0, "a", "b", "c")])));
+    expect(showing(t)).toBe("c");
+    expect(showing(alertCarousel(t, alerts(9000, "a", "b")))).toBe("收起");
+    // 还不够 8 秒：接着露剩下的那条，露完这一段收起
+    const early = alertCarousel(t, alerts(7500, "a", "b"));
+    expect(showing(early)).toBe("a");
+    expect(alertWait(early)).toBe(ALERT_SLIDE_MS);
+    expect(showing(tick(early))).toBe("收起");
+    // 停在上面：露着剩下的那条，离开后数完这一段再收
+    const held = alertCarousel(alertCarousel(t, { kind: "hold", at: 8500 }), alerts(9000, "a", "b"));
+    expect(showing(held)).toBe("a");
+    expect(alertWait(held)).toBeUndefined();
+    const released = alertCarousel(held, { kind: "release", at: 12_000 });
+    expect(alertWait(released)).toBe(ALERT_SLIDE_MS);
+    expect(showing(tick(released))).toBe("收起");
+  });
+});
+
+/** 到点的提醒：待办里置顶一条（480 用） */
+const due = (id: string, seq: number, overrides: Parameters<typeof inboxItem>[1] = {}) =>
+  frame("inbox", seq, "inbox_item", { item: inboxItem(id, { notice: "reminder_due", pinned: true, ...overrides }) });
+/** 推一条 notify（id、itemId 照守护进程的 n-<事项>、<事项>） */
+const notify = (itemId: string, seq: number) => frame("inbox", seq, "notify", { id: `n-${itemId}`, title: `提醒 ${itemId}`, itemId });
+/** 顶上两条：i-a、i-b 的提醒 */
+const twoShown = () => replay([due("i-a", 1), notify("i-a", 1), due("i-b", 2), notify("i-b", 2)]);
+const ids = (state: ReturnType<typeof replay>) => state.alerts.map((a) => a.id);
+
+describe("对应的事项不再等你处理了，顶上那一条马上拿掉（480）", () => {
+  test("点了知道了（推来的事项处理过了，哪台设备上点的都一样）：那一条拿掉，别的留着", () => {
+    expect(ids(twoShown())).toEqual(["n-i-a", "n-i-b"]);
+    const after = replay([due("i-a", 3, { version: 2, read: true, handled: "知道了", handledAt: "2026-10-07T09:01:00+08:00" })], twoShown());
+    expect(ids(after)).toEqual(["n-i-b"]);
+    // 待办里那一项照旧在（记成处理过）
+    expect(after.inbox["i-a"]?.kind === "notice" && after.inbox["i-a"].handled).toBe("知道了");
+  });
+
+  test("删掉、归档了也拿掉；只是标了已读的留着", () => {
+    expect(ids(replay([due("i-a", 3, { version: 2, deleted: true })], twoShown()))).toEqual(["n-i-b"]);
+    expect(ids(replay([due("i-b", 3, { version: 2, archived: true, read: true })], twoShown()))).toEqual(["n-i-a"]);
+    expect(ids(replay([due("i-a", 3, { version: 2, read: true })], twoShown()))).toEqual(["n-i-a", "n-i-b"]);
+  });
+
+  test("卡片事项：卡片不再是待处理就拿掉（在卡片上、聊天里、语音里、别的设备上处理的都一样推来卡片的新状态）", () => {
+    const base = replay([
+      frame("cards", 1, "card", { card: card("c-plan", 1) }),
+      frame("inbox", 1, "inbox_item", { item: cardInboxItem("i-plan", "c-plan", { urgency: "blocking" }) }),
+      notify("i-plan", 1),
+      due("i-a", 2),
+      notify("i-a", 2),
+    ]);
+    expect(ids(base)).toEqual(["n-i-plan", "n-i-a"]);
+    // 自己刚点、守护进程还没确认：先不动
+    expect(ids(replay([{ kind: "card_action", cardId: "c-plan", action: "approve", idempotencyKey: "k-1" }], base))).toEqual(["n-i-plan", "n-i-a"]);
+    // 卡片的新版本到了：处理过了
+    expect(ids(replay([frame("cards", 2, "card", { card: card("c-plan", 2, { status: "handled" }) })], base))).toEqual(["n-i-a"]);
+    expect(ids(replay([frame("cards", 2, "card", { card: card("c-plan", 2, { status: "expired" }) })], base))).toEqual(["n-i-a"]);
+    // 卡片别的变化（还待处理）：留着
+    expect(ids(replay([frame("cards", 2, "card", { card: card("c-plan", 2, { text: "改了说明" }) })], base))).toEqual(["n-i-plan", "n-i-a"]);
+  });
+
+  test("对应的事项还没收到（或者卡片还没到）的留着；没有对应事项的（秘书新消息）不受影响", () => {
+    const state = replay([
+      notify("i-unknown", 0),
+      frame("inbox", 1, "inbox_item", { item: cardInboxItem("i-q", "c-missing") }),
+      notify("i-q", 1),
+      { kind: "alert", alert: { id: "secretary:m-1", title: "秘书说了一句", secretary: { at: "m-1", through: 5 } } },
+      due("i-a", 2),
+      notify("i-a", 2),
+      due("i-a", 3, { version: 2, handled: "知道了" }),
+    ]);
+    expect(ids(state)).toEqual(["n-i-unknown", "n-i-q", "secretary:m-1"]);
+  });
+
+  test("通知来晚了、对应的事项已经处理过了：不出", () => {
+    const state = replay([due("i-a", 1, { handled: "知道了" }), notify("i-a", 1)]);
+    expect(state.alerts).toEqual([]);
+  });
+
+  test("用户关了顶上的框（alert_seen）之后事项再处理：什么都不变", () => {
+    const closed = replay([{ kind: "alert_seen", id: "n-i-a" }, { kind: "alert_seen", id: "n-i-b" }], twoShown());
+    expect(closed.alerts).toEqual([]);
+    const after = replay([due("i-a", 3, { version: 2, handled: "知道了" })], closed);
+    expect(after.alerts).toBe(closed.alerts);
+  });
 });
