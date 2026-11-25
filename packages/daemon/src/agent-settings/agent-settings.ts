@@ -33,6 +33,8 @@ import type {
   AgentRoleBody,
   AgentRoleOption,
   AgentRoleUpdateBody,
+  AgentRoleVoiceBody,
+  AgentProfileVoiceSource,
   AgentRolesView,
 } from "@ergo/protocol";
 import type { AgentRoles, RoleDocument } from "../agent-roles/index.ts";
@@ -130,7 +132,7 @@ export interface AgentSettingsOptions {
   /** 负责人单独配的模型；每个 agent 的自动压缩点（420）。不给时面板上没有模型一块、也没有自动压缩点 */
   models?: Pick<ModelSettingsService, "maintainerModel" | "setMaintainerModel" | "followRole" | "autoCompactOf" | "setAutoCompact" | "followAutoCompact">;
   /** 角色：名字和音色从 agent 用的角色来；没指定角色就跟默认角色 */
-  roles: Pick<AgentRoles, "document" | "defaultRoleId" | "defaultRole" | "roleOf" | "voiceIdOf" | "voices" | "create" | "update" | "remove" | "setDefault" | "assign">;
+  roles: Pick<AgentRoles, "document" | "defaultRoleId" | "defaultRole" | "roleOf" | "voiceIdOf" | "voices" | "create" | "createWithRecording" | "setRecording" | "update" | "remove" | "setDefault" | "assign">;
   /** 全局的名字：默认角色的名字，也是旧的 GET /api/agent-profiles 里秘书跟默认时的名字 */
   assistantName: () => string;
   /** 能配角色和音色的 agent 的 id（秘书、每个在的项目负责人、每个在的任务负责人……）；不认得的（已经删了）跳过 */
@@ -175,8 +177,13 @@ export interface AgentSettings {
   profiles(): AgentProfilesView;
   /** 设置 · 角色与声音那一页：默认角色、角色表（连同谁在用）、每个 agent 用哪个角色（GET /api/agent-roles） */
   rolesView(): AgentRolesView;
-  /** 新建一个角色：名字不合规、音色不存在、插件没启用时写音色都拒绝 */
-  createRole(body: AgentRoleBody): AgentRolesView;
+  /**
+   * 新建一个角色：名字不合规、音色不存在、插件没启用时写音色都拒绝。带录音（audioBase64，471）时先导入录音再建，
+   * 建不成不留下导入的录音；导入的错照原样抛（网关按种类回 503 / 400）
+   */
+  createRole(body: AgentRoleBody): Promise<AgentRolesView>;
+  /** 给角色换一段录音（471）：导入、用上、旧的那段没有别的角色在用就删；导入的错照原样抛 */
+  setRoleVoice(roleId: string, body: AgentRoleVoiceBody): Promise<AgentRolesView>;
   /** 改名 / 换音色（默认角色会同时改全局名字 / 全局选中的音色） */
   updateRole(roleId: string, body: AgentRoleUpdateBody): AgentRolesView;
   /** 删一个角色：默认角色、还有 agent 指定的都拒绝（写明是谁在用） */
@@ -412,11 +419,14 @@ export function createAgentSettings(options: AgentSettingsOptions): AgentSetting
       const name = isDefault ? options.roles.defaultRole().name : role.name;
       const pinned = isDefault || role.voiceId === undefined ? undefined : list?.voices.find((v) => v.id === role.voiceId);
       const voice = pinned ?? fallback;
+      // 声音从哪来（471）：默认角色的录音就是全局选中的那段；别的角色有自己的那段是 own，没有（或被删了）跟默认角色的声音
+      const voiceSource: AgentProfileVoiceSource = isDefault ? (fallback ? "own" : "none") : pinned ? "own" : fallback ? "default" : "none";
       return {
         id: role.id,
         name,
         isDefault,
         ...(voice ? { voiceId: voice.id, voiceName: voice.name } : {}),
+        voiceSource,
         usedBy: usedBy.get(role.id) ?? [],
       };
     });
@@ -567,9 +577,15 @@ export function createAgentSettings(options: AgentSettingsOptions): AgentSetting
     },
     profiles,
     rolesView,
-    createRole(body) {
+    async createRole(body) {
       // 名字、音色的校验都在 agent-roles/ 里，不合规的抛 RequestRejected
-      options.roles.create(body);
+      const { audioBase64, referenceText, ...rest } = body;
+      if (audioBase64 === undefined) options.roles.create(rest);
+      else await options.roles.createWithRecording(rest, { audio: Buffer.from(audioBase64, "base64"), ...(referenceText === undefined ? {} : { referenceText }) });
+      return rolesView();
+    },
+    async setRoleVoice(roleId, body) {
+      await options.roles.setRecording(roleId, { audio: Buffer.from(body.audioBase64, "base64"), ...(body.referenceText === undefined ? {} : { referenceText: body.referenceText }) });
       return rolesView();
     },
     updateRole(roleId, body) {

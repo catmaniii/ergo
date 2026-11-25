@@ -7,7 +7,9 @@
 // - 迁移：第一次读到文件不存在时，从旧的 agent-profiles.json + 全局名字 + 全局选中音色造默认角色和各个 agent 的角色；
 //   和默认角色完全一样的 agent 不单独建角色（它现在就是那两样），旧文件保留不删；第二次启动不再迁移；
 //   迁移写不进去时先在内存里用迁移结果（名字和音色不丢），下次启动再写；
-// - 改了叫 onChange（带这次该重新装配的 agent id）。
+// - 改了叫 onChange（带这次该重新装配的 agent id）；
+// - 471：一个角色 = 名字 + 一段录音。给角色换一段录音 = 导入（内部名字取角色名）+ 用上 + 旧的那段没有别的角色在用就删；
+//   带录音新建角色：名字先查、导入成了才建、建不成删掉刚导入的；删角色时它自己的录音没人用也删；中途不成不留没人用的录音。
 import fs from "node:fs";
 import path from "node:path";
 import { DEFAULT_AGENT_ROLE_ID } from "@ergo/protocol";
@@ -16,7 +18,7 @@ import { openAgentRoles, type RoleVoices } from "../../src/agent-roles/index.ts"
 import { makeTempDir } from "../helpers/temp-dir.ts";
 
 /** 一份参考音色清单（语音插件在运行时的样子）；删掉之后 get 回 undefined */
-function fakeVoices(ids: readonly string[], currentId?: string): RoleVoices & { drop(id: string): void } {
+function fakeVoices(ids: readonly string[], currentId?: string): FakeVoices {
   const voices = new Set(ids);
   return {
     list: () => ({
@@ -24,11 +26,60 @@ function fakeVoices(ids: readonly string[], currentId?: string): RoleVoices & { 
       ...(currentId === undefined ? {} : { currentId }),
     }),
     get: (voiceId) => (voices.has(voiceId) ? { id: voiceId, name: `音色 ${voiceId}` } : undefined),
+    import: () => Promise.reject(new Error("这份清单不导入")),
+    remove: (voiceId) => voices.delete(voiceId),
     drop: (voiceId) => voices.delete(voiceId),
   };
 }
 
-function setup(options: { voices?: (RoleVoices & { drop(id: string): void }) | undefined; legacy?: unknown; name?: string } = {}) {
+type FakeVoices = RoleVoices & { drop(id: string): void; select?(id: string): void };
+
+/**
+ * 能导入、删除、选全局的参考音色（471：给角色换录音）：导入的 id 按先后编 v-new-1、v-new-2……，名字记下来；
+ * failNext 让下一次导入抛这个错；removed 记删掉了哪些。导入要等一拍（和真的一样是异步的）
+ */
+function recordingVoices(ids: readonly string[], currentId?: string) {
+  const voices = new Map<string, string>(ids.map((id) => [id, `音色 ${id}`]));
+  let current = currentId;
+  let seq = 0;
+  let failNext: Error | undefined;
+  const removed: string[] = [];
+  const voice = (id: string) => ({ id, name: voices.get(id)!, referenceText: "示例", durationMs: 3000, sha256: "", importedAt: "" });
+  const fake = {
+    list: () => ({ voices: [...voices.keys()].map(voice), ...(current === undefined ? {} : { currentId: current }) }),
+    get: (voiceId: string) => (voices.has(voiceId) ? { id: voiceId, name: voices.get(voiceId)! } : undefined),
+    async import(input: { name: string; audio: Buffer }) {
+      await Promise.resolve();
+      if (failNext !== undefined) {
+        const err = failNext;
+        failNext = undefined;
+        throw err;
+      }
+      const id = `v-new-${++seq}`;
+      voices.set(id, input.name);
+      return { voice: voice(id), created: true };
+    },
+    remove(voiceId: string) {
+      voices.delete(voiceId);
+      removed.push(voiceId);
+      if (current === voiceId) current = undefined;
+    },
+    select(voiceId: string) {
+      current = voiceId;
+    },
+    drop: (voiceId: string) => voices.delete(voiceId),
+    removed,
+    has: (voiceId: string) => voices.has(voiceId),
+    nameOf: (voiceId: string) => voices.get(voiceId),
+    current: () => current,
+    failNext(err: Error) {
+      failNext = err;
+    },
+  };
+  return fake satisfies FakeVoices;
+}
+
+function setup(options: { voices?: FakeVoices | undefined; legacy?: unknown; name?: string } = {}) {
   const dir = makeTempDir();
   const file = path.join(dir, "config", "agent-roles.json");
   const legacyFile = path.join(dir, "config", "agent-profiles.json");
@@ -47,7 +98,15 @@ function setup(options: { voices?: (RoleVoices & { drop(id: string): void }) | u
     setAssistantName: (next) => {
       name = next;
     },
-    ...(voiceSource === undefined ? {} : { voices: () => voiceSource, selectVoice: (voiceId: string) => selected.push(voiceId) }),
+    ...(voiceSource === undefined
+      ? {}
+      : {
+          voices: () => voiceSource,
+          selectVoice: (voiceId: string) => {
+            selected.push(voiceId);
+            voiceSource.select?.(voiceId);
+          },
+        }),
     log: (line) => logs.push(line),
   });
   const read = (): unknown => JSON.parse(fs.readFileSync(file, "utf8"));
@@ -317,5 +376,116 @@ describe("音色：角色指定的那个被删了、语音插件停了", () => {
     voices!.drop("v-2");
     expect(roles.voiceIdOf("tm-2")).toBe("v-2");
     expect(roles.roleOf("tm-2")).toMatchObject({ name: "小明" });
+  });
+});
+
+describe("471：一个角色 = 名字 + 一段录音", () => {
+  const audio = { audio: Buffer.from("RIFF0000WAVE") };
+  const roleNamed = (doc: { roles: { id: string; name: string; voiceId?: string }[] }, name: string) => doc.roles.find((role) => role.name === name)!;
+
+  it("给角色换一段录音：导入（内部名字取角色名）、这个角色用上；旧的那段没有别的角色在用就删，有人用就留着", async () => {
+    const voices = recordingVoices(["v-1", "v-2"], "v-1");
+    const { roles } = setup({ voices });
+    roles.start();
+    roles.create({ name: "小明", voiceId: "v-2" });
+    const xiaoming = roleNamed(roles.create({ name: "小周", voiceId: "v-2" }), "小明").id;
+    const xiaozhou = roleNamed(roles.document(), "小周").id;
+
+    const once = await roles.setRecording(xiaoming, audio);
+    expect(roleNamed(once, "小明").voiceId).toBe("v-new-1");
+    expect(voices.nameOf("v-new-1")).toBe("小明");
+    // 小周还用着 v-2：留着
+    expect([voices.has("v-2"), voices.removed]).toEqual([true, []]);
+
+    await roles.setRecording(xiaozhou, audio);
+    expect(roleNamed(roles.document(), "小周").voiceId).toBe("v-new-2");
+    // 这下 v-2 没人用了：删掉；全局的 v-1 是默认角色的，不碰
+    expect(voices.removed).toEqual(["v-2"]);
+    expect(voices.has("v-1")).toBe(true);
+  });
+
+  it("默认角色换录音 = 选成全局的那段（跟默认的角色一起换）；旧的全局那段没有别的角色指定就删", async () => {
+    const voices = recordingVoices(["v-1", "v-2"], "v-1");
+    const { roles, selected } = setup({ voices });
+    roles.start();
+    await roles.setRecording(DEFAULT_AGENT_ROLE_ID, audio);
+    expect(selected).toEqual(["v-new-1"]);
+    expect(voices.current()).toBe("v-new-1");
+    expect(voices.nameOf("v-new-1")).toBe("二狗");
+    expect(voices.removed).toEqual(["v-1"]);
+
+    // 有角色自己指定了现在全局的那段：默认角色再换一段时它留着
+    roles.create({ name: "小明", voiceId: "v-new-1" });
+    await roles.setRecording(DEFAULT_AGENT_ROLE_ID, audio);
+    expect(voices.current()).toBe("v-new-2");
+    expect(voices.has("v-new-1")).toBe(true);
+    expect(voices.removed).toEqual(["v-1"]);
+  });
+
+  it("导入不成：什么都没改；导入成了却用不上（这中间角色被删了）：把刚导入的删掉，不留没人用的录音", async () => {
+    const voices = recordingVoices(["v-1"], "v-1");
+    const { roles } = setup({ voices });
+    roles.start();
+    const id = roleNamed(roles.create({ name: "小明" }), "小明").id;
+    voices.failNext(new Error("转不了这段音频"));
+    await expect(roles.setRecording(id, audio)).rejects.toThrow("转不了这段音频");
+    expect(roleNamed(roles.document(), "小明").voiceId).toBeUndefined();
+    expect(voices.list().voices.map((voice) => voice.id)).toEqual(["v-1"]);
+
+    const pending = roles.setRecording(id, audio);
+    roles.remove(id);
+    await expect(pending).rejects.toThrow(/没有这个角色/);
+    expect(voices.removed).toEqual(["v-new-1"]);
+    expect(voices.list().voices.map((voice) => voice.id)).toEqual(["v-1"]);
+    // 不认得的角色：不去导入
+    await expect(roles.setRecording("role-nope", audio)).rejects.toThrow(/没有这个角色/);
+    expect(voices.list().voices.map((voice) => voice.id)).toEqual(["v-1"]);
+  });
+
+  it("带录音新建角色：名字先查（不合规不导入），导入成了才建；导入不成不建；建不成删掉刚导入的", async () => {
+    const voices = recordingVoices(["v-1"], "v-1");
+    const { roles, file } = setup({ voices });
+    roles.start();
+    await expect(roles.createWithRecording({ name: "" }, audio)).rejects.toThrow(/名字/);
+    expect(voices.list().voices).toHaveLength(1);
+
+    const created = await roles.createWithRecording({ name: "阿珍" }, audio);
+    expect(roleNamed(created, "阿珍").voiceId).toBe("v-new-1");
+    expect(voices.nameOf("v-new-1")).toBe("阿珍");
+
+    voices.failNext(new Error("识别不了"));
+    await expect(roles.createWithRecording({ name: "阿秀" }, audio)).rejects.toThrow("识别不了");
+    expect(roles.document().roles.some((role) => role.name === "阿秀")).toBe(false);
+
+    // 导入的时候文件被写坏了：建不成，刚导入的那段删掉
+    const pending = roles.createWithRecording({ name: "阿秀" }, audio);
+    fs.writeFileSync(file, "不是 JSON");
+    await expect(pending).rejects.toBeInstanceOf(Error);
+    expect(voices.removed).toEqual(["v-new-2"]);
+  });
+
+  it("删角色：它自己的录音没有别的角色在用就一起删；还有角色用、或者是全局的那段（默认角色的）都留着", () => {
+    const voices = recordingVoices(["v-1", "v-2"], "v-1");
+    const { roles } = setup({ voices });
+    roles.start();
+    roles.create({ name: "小明", voiceId: "v-2" });
+    roles.create({ name: "小周", voiceId: "v-2" });
+    roles.create({ name: "阿福", voiceId: "v-1" });
+    roles.remove(roleNamed(roles.document(), "小明").id);
+    expect(voices.has("v-2")).toBe(true);
+    roles.remove(roleNamed(roles.document(), "小周").id);
+    expect(voices.has("v-2")).toBe(false);
+    roles.remove(roleNamed(roles.document(), "阿福").id);
+    expect(voices.has("v-1")).toBe(true);
+    expect(voices.removed).toEqual(["v-2"]);
+  });
+
+  it("语音插件没启用：换录音、带录音新建都拒收（说语音插件没启用），名字照常", async () => {
+    const { roles } = setup({ voices: undefined });
+    roles.start();
+    await expect(roles.createWithRecording({ name: "小周" }, audio)).rejects.toThrow(/语音插件没启用/);
+    await expect(roles.setRecording(DEFAULT_AGENT_ROLE_ID, audio)).rejects.toThrow(/语音插件没启用/);
+    expect(roles.document().roles.some((role) => role.name === "小周")).toBe(false);
+    expect(roleNamed(roles.create({ name: "小周" }), "小周")).toBeDefined();
   });
 });

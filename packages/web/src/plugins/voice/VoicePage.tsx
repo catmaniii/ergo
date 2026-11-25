@@ -1,48 +1,158 @@
-// 设置 · 角色与语音里语音插件画的几块（471：「角色与声音」「语音」两页并成一页「角色与语音」。页面是核心的 pages/more/RolesPage.tsx：
-// 角色表、新建角色、每个 agent 用哪个角色在核心，名字照常在那里设；下面这几块经 roleVoice 插槽放进去，插件停用时都不出现）。从上到下：
-// - 音色库（VoiceLibrary）：导入过的参考音色，试听（参考录音本身）、删除，每一条写哪些角色在用；顶上"＋ 导入参考音色"。
-//   原来的"用这个"去掉了：默认角色的音色就是全局选中的那个，在角色表里给默认角色换音色就是它。
-//   删一个还有角色在用的音色照守护进程原来的规矩：删得掉，用它的角色退回跟默认音色（全局选中的被删了退回最早导入的那条）。
-//   参考音色是个人数据，存在数据目录里；导入收 WAV、MP3、M4A、AAC、OPUS、OGG、FLAC、WebM 等常见音频（守护进程用本机 ffmpeg 转成 WAV），
-//   逐字稿不用自己写：导入时自动识别，识别中显示"正在转换并识别逐字稿…"，成了直接列出来、失败显示原因；
-//   不列出 audio.cpp 自带的音色库，要用其中某个就在这里导入；
-// - 识别和合成（VoiceModels）：识别引擎显示成一个选项（单选），清单由守护进程给，现在只有在用的那一项（faster-whisper 或 Fun-ASR Nano）、
-//   选中，选不了别的；旁边是识别模型的状态（用的模型、设备、加载中 / 已就绪 / 出错……），以后加引擎时再加切换和存储。
-//   合成模型（本机 LSM 托管的 audio.cpp）的状态。语音识别、语音合成的组件没装（别处也没有）时，那一块写一行"要先装「X」· 去装 ›"，
-//   点了去设置 · 组件；
-// - 播放："自动播放 agent 的语音"开关（行为不变）。
-// 导入框（ImportVoice）也由这里给：角色表、新建角色里音色下拉最后的「导入新音色…」弹出的是它，音色库顶上的按钮也是它。
+// 设置 · 角色与语音里语音插件画的几块（471：「角色与声音」「语音」两页并成一页「角色与语音」；页面是核心的 pages/more/RolesPage.tsx，
+// 经 roleVoice 插槽放进去，插件停用时都不出现）。返工后一个角色 = 名字 + 一段录音（用户："你就上传一个音频文件，然后直接输一个角色名就够了，
+// 没必要中间再转一次"）：不再有单独起名的"音色"、音色下拉、音色库。这里画的：
+// - 角色表"声音"那一格（RoleVoiceCell）：有自己的录音写多长（截过的写"从 2 分 10 秒的录音里截了开头 14.6 秒"，472）、逐字稿小字一行
+//   （太长省略，悬停看全文）、试听、换一段；没有自己的录音写"跟默认角色的声音"、上传录音；默认角色没有录音写"还没有录音（agent 只发文字）"。
+//   换一段、上传录音弹一个只选录音文件的框（RecordingUpload，说明照 472 的导入说明），成了这个角色当场用上（守护进程一步做完：导入、用上、
+//   旧的那段没有别的角色在用就删）；
+// - 新建角色框里的录音文件（RoleRecordingPick）：只选文件，核心建角色时一起交上去，不传就跟默认角色的声音；
+// - 下面几块（VoiceSections）：以前导入、现在没有角色在用的录音（有才出现：试听、删除、用它建一个角色——给老数据兜底，不让它们不声不响地没了）；
+//   识别和合成（两个模型的状态、组件没装时的"要先装…· 去装 ›"）；播放（"自动播放 agent 的语音"开关）。
+// 识别引擎显示成一个选项（单选），清单由守护进程给，现在只有在用的那一项（faster-whisper 或 Fun-ASR Nano）、选中，选不了别的。
 // 两个模型的状态：打开页面时经 HTTP 取一次（/api/voice-models，并进状态层），之后的变化经活动状态频道推来（UiState.voiceModels）。
-// 参考音色就是核心取回的角色表里那一份（AgentRolesView.voices：页面由守护进程提供时是数据目录里的，演示页是原型的假数据）；
-// 导入、删除之后叫核心重取（onVoicesChanged），角色表里的音色下拉和这里一起变。
+// 录音就是核心取回的角色表里那一份（AgentRolesView.voices：页面由守护进程提供时是数据目录里的，演示页是原型的假数据）；
+// 改了录音回的是整份角色表（store 的 setAgentRoleVoice、createAgentRole），删老录音之后核心重取一次。
 import { useEffect, useState } from "react";
 import { useStore } from "../../app/store.tsx";
 import { toggleVoice, useVoicePlaying } from "../../app/page-voice.ts";
 import {
+  type AgentRoleView,
+  type AgentRolesView,
+  canCreateRoleName,
   COMPONENT_FEATURES,
-  REFERENCE_VOICE_NAME_MAX,
-  referenceVoiceImportedNote,
+  recordingSummary,
   referenceVoiceImportHint,
-  referenceVoiceTrimNote,
   type ReferenceVoice,
+  roleNameProblem,
+  roleRecording,
+  roleRecordingSavedNote,
+  t,
+  unusedRecordings,
   type VoiceModelState,
   type VoiceModelsView,
-  t,
   voiceModelSummary,
-  voiceUsageText,
 } from "../../state/index.ts";
 import { Section, Sheet } from "../../ui/common.tsx";
 import { ComponentMissing, useComponentGate } from "../../ui/component-gate.tsx";
 import { useToast } from "../../ui/toast.tsx";
 import { timeLabel } from "../../util/time.ts";
-import type { RoleVoiceImportProps, RoleVoiceSectionsProps } from "../api.ts";
+import type { RoleVoiceCellProps, RoleVoicePickProps, RoleVoiceSectionsProps } from "../api.ts";
 import { AutoplaySwitch } from "./AutoplaySwitch.tsx";
 
-/** 角色那几块下面的三块：音色库、识别和合成、播放 */
-export function VoiceSections({ view, onVoicesChanged }: RoleVoiceSectionsProps) {
+/** 录音文件收哪些（守护进程用本机 ffmpeg 转成 WAV） */
+const AUDIO_ACCEPT = "audio/*,.wav,.mp3,.m4a,.aac,.opus,.ogg,.flac,.webm";
+
+const errorText = (err: unknown) => (err instanceof Error ? err.message : String(err));
+
+/** 试听一段录音（参考录音本身）：再点一下停；原型里没有录音本身，说一句 */
+function useListen(key: string, voiceId: string | undefined) {
+  const { http } = useStore();
+  const toast = useToast();
+  const playing = useVoicePlaying(key);
+  const play = () => {
+    if (voiceId === undefined) return;
+    const url = http.referenceVoiceAudioUrl(voiceId);
+    if (url) toggleVoice(key, url);
+    else toast(t("pages.voice.noAudioInPrototype"));
+  };
+  return { playing, play };
+}
+
+/** 角色表"声音"那一格：有自己的录音写多长、逐字稿、试听、换一段；没有的写跟默认角色的声音（默认角色写还没有录音）、上传录音 */
+export function RoleVoiceCell({ view, role }: RoleVoiceCellProps) {
+  const [uploading, setUploading] = useState(false);
+  const recording = roleRecording(view, role);
+  const { playing, play } = useListen(`agent-role-voice:${role.id}`, recording?.id);
+  // 语音插件在用、守护进程那边却拿不到录音（voiceUnavailable）：写原因，什么都改不了
+  if (view.voices === undefined) return <span className="muted agent-note">{view.voiceUnavailable}</span>;
+  return (
+    <div className="role-voice-cell">
+      {recording ? (
+        <>
+          <div className="role-voice-line">{recordingSummary(recording)}</div>
+          {/* 逐字稿小字一行，长了省略，悬停看全文 */}
+          <div className="muted role-voice-text" title={recording.referenceText}>
+            {t("pages.voice.transcriptLine", { text: recording.referenceText })}
+          </div>
+        </>
+      ) : (
+        <div className="muted role-voice-line">{role.isDefault ? t("pages.voice.noRecording") : t("pages.voice.followsDefault")}</div>
+      )}
+      <div className="role-voice-actions">
+        {recording && (
+          <button type="button" className="btn ghost small" onClick={play}>
+            {playing ? t("pages.voice.stop") : t("pages.voice.listen")}
+          </button>
+        )}
+        <button type="button" className="btn ghost small" onClick={() => setUploading(true)}>
+          {recording ? t("pages.voice.replace") : t("pages.voice.upload")}
+        </button>
+      </div>
+      {uploading && <RecordingUpload role={role} replacing={recording !== undefined} onClose={() => setUploading(false)} />}
+    </div>
+  );
+}
+
+/** 给角色上传 / 换一段录音的框：只选录音文件（不用起名），成了这个角色当场用上 */
+function RecordingUpload({ role, replacing, onClose }: { role: AgentRoleView; replacing: boolean; onClose(): void }) {
+  const { setAgentRoleVoice } = useStore();
+  const toast = useToast();
+  const [file, setFile] = useState<File>();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string>();
+  const submit = () => {
+    if (!file) return;
+    setBusy(true);
+    setError(undefined);
+    setAgentRoleVoice(role.id, file).then(
+      (next: AgentRolesView) => {
+        const updated = next.roles.find((item) => item.id === role.id);
+        const recording = updated === undefined ? undefined : roleRecording(next, updated);
+        toast(recording === undefined ? t("pages.voice.recordingSaved", { name: role.name }) : roleRecordingSavedNote(role.name, recording));
+        onClose();
+      },
+      (err: unknown) => {
+        setBusy(false);
+        setError(errorText(err));
+      },
+    );
+  };
+  return (
+    <Sheet title={replacing ? t("pages.voice.replaceTitle", { name: role.name }) : t("pages.voice.uploadTitle", { name: role.name })} onClose={onClose} center>
+      <label className="field">
+        <span>{t("pages.voice.audio")}</span>
+        <input type="file" accept={AUDIO_ACCEPT} disabled={busy} onChange={(e) => setFile(e.target.files?.[0])} />
+      </label>
+      <div className="hint">{referenceVoiceImportHint()}</div>
+      {error && <div className="sys-note">{error}</div>}
+      <div className="auth-actions">
+        <button type="button" className="btn ghost" disabled={busy} onClick={onClose}>
+          {t("pages.voice.cancel")}
+        </button>
+        <button type="button" className="btn primary" disabled={file === undefined || busy} onClick={submit}>
+          {busy ? t("pages.voice.importing") : t("pages.voice.uploadConfirm")}
+        </button>
+      </div>
+    </Sheet>
+  );
+}
+
+/** 新建角色框里的录音文件：只选文件，核心建角色时一起交上去；不选就跟默认角色的声音 */
+export function RoleRecordingPick({ onFile, disabled }: RoleVoicePickProps) {
+  return (
+    <label className="inline-field role-recording-pick">
+      <span>{t("pages.voice.pickLabel")}</span>
+      <input type="file" accept={AUDIO_ACCEPT} disabled={disabled} aria-label={t("pages.voice.pickLabel")} onChange={(e) => onFile(e.target.files?.[0])} />
+      <small className="muted">{t("pages.voice.pickHint")}</small>
+    </label>
+  );
+}
+
+/** 角色那几块下面的：没有角色在用的录音（有才出现）、识别和合成、播放 */
+export function VoiceSections({ view }: RoleVoiceSectionsProps) {
   return (
     <>
-      <VoiceLibrary view={view} onVoicesChanged={onVoicesChanged} />
+      <UnusedRecordings view={view} />
       <VoiceModels />
       <Section title={t("pages.voice.playback")}>
         <AutoplaySwitch />
@@ -51,49 +161,110 @@ export function VoiceSections({ view, onVoicesChanged }: RoleVoiceSectionsProps)
   );
 }
 
-/** 音色库：导入过的参考音色（角色表里那一份），试听、删除，写哪些角色在用；顶上"＋ 导入参考音色" */
-function VoiceLibrary({ view, onVoicesChanged }: RoleVoiceSectionsProps) {
-  const { http } = useStore();
-  const toast = useToast();
-  const [importing, setImporting] = useState(false);
-  // 语音插件在用、守护进程那边却拿不到参考音色时（voiceUnavailable，核心在页面上写了原因）没有这一份
-  const voices = view?.voices;
+/** 以前导入、现在没有角色在用的录音：只在有的时候出现。试听、删除、用它建一个角色 */
+function UnusedRecordings({ view }: RoleVoiceSectionsProps) {
+  const list = unusedRecordings(view);
+  if (list.length === 0) return null;
+  return (
+    <Section title={t("pages.voice.unusedTitle")}>
+      <div className="muted">{t("pages.voice.unusedHint")}</div>
+      {list.map((voice) => (
+        <UnusedRecordingRow key={voice.id} voice={voice} />
+      ))}
+    </Section>
+  );
+}
 
-  const remove = (voice: ReferenceVoice) =>
-    http.removeReferenceVoice(voice.id).then(
-      () => {
-        toast(t("pages.voice.removed", { name: voice.name }));
-        onVoicesChanged();
+/** 一段没有角色在用的录音：名字（以前导入时起的）、多长、什么时候导入的、逐字稿；试听、用它建一个角色（填名字就建）、删除（点两下） */
+function UnusedRecordingRow({ voice }: { voice: ReferenceVoice }) {
+  const { http, createAgentRole, loadAgentRoles } = useStore();
+  const toast = useToast();
+  const { playing, play } = useListen(`reference-voice:${voice.id}`, voice.id);
+  const [confirming, setConfirming] = useState(false);
+  const [naming, setNaming] = useState(false);
+  const [name, setName] = useState("");
+  const [busy, setBusy] = useState(false);
+  const problem = roleNameProblem(name);
+
+  const remove = () => {
+    setBusy(true);
+    http
+      .removeReferenceVoice(voice.id)
+      .then(
+        () => {
+          toast(t("pages.voice.removed", { name: voice.name }));
+          return loadAgentRoles();
+        },
+        (err: unknown) => toast(t("pages.voice.failed", { reason: errorText(err) })),
+      )
+      .finally(() => setBusy(false));
+  };
+
+  const makeRole = () => {
+    setBusy(true);
+    createAgentRole({ name: name.trim(), voiceId: voice.id }).then(
+      () => toast(t("pages.voice.roleMade", { name: name.trim() })),
+      (err: unknown) => {
+        setBusy(false);
+        toast(t("pages.voice.failed", { reason: errorText(err) }));
       },
-      (err: unknown) => toast(t("pages.voice.failed", { reason: err instanceof Error ? err.message : String(err) })),
     );
+  };
 
   return (
-    <Section
-      title={t("pages.voice.library")}
-      extra={
-        <button type="button" className="btn primary small" onClick={() => setImporting(true)}>
-          {t("pages.voice.importButton")}
+    <div className="skill-row voice-ref-row">
+      <div>
+        <b>{voice.name}</b>
+        <div className="muted">
+          {recordingSummary(voice)}
+          {voice.importedAt ? ` · ${t("pages.voice.importedAt", { time: timeLabel(voice.importedAt) })}` : ""}
+        </div>
+        <div className="muted voice-ref-text">{t("pages.voice.transcriptLine", { text: voice.referenceText })}</div>
+        {naming && (
+          <div className="voice-make-role">
+            <input
+              className="input"
+              value={name}
+              disabled={busy}
+              aria-label={t("pages.voice.roleNameLabel")}
+              aria-invalid={problem !== undefined}
+              placeholder={t("pages.voice.roleNamePlaceholder")}
+              onChange={(e) => setName(e.currentTarget.value)}
+            />
+            <button type="button" className="btn primary small" disabled={busy || !canCreateRoleName(name)} onClick={makeRole}>
+              {t("pages.voice.makeRoleConfirm")}
+            </button>
+            <button type="button" className="btn ghost small" disabled={busy} onClick={() => setNaming(false)}>
+              {t("pages.voice.cancel")}
+            </button>
+            {problem && (
+              <div className="field-error" role="alert">
+                {problem}
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+      <div className="voice-ref-actions">
+        <button type="button" className="btn ghost small" onClick={play}>
+          {playing ? t("pages.voice.stop") : t("pages.voice.listen")}
         </button>
-      }
-    >
-      <div className="muted">{t("pages.voice.libraryIntro")}</div>
-      {voices && voices.length === 0 && <div className="page-placeholder">{t("pages.voice.noReference")}</div>}
-      {voices?.map((voice) => (
-        <VoiceRow key={voice.id} voice={voice} usage={voiceUsageText(view, voice.id)} onRemove={() => void remove(voice)} />
-      ))}
-      <div className="hint">{t("pages.voice.libraryHint")}</div>
-      {importing && (
-        <ImportVoice
-          onClose={() => setImporting(false)}
-          onImported={(voice) => {
-            setImporting(false);
-            toast(t("pages.voice.imported", { name: voice.name }));
-            onVoicesChanged();
-          }}
-        />
-      )}
-    </Section>
+        {!naming && (
+          <button type="button" className="btn ghost small" disabled={busy} onClick={() => setNaming(true)}>
+            {t("pages.voice.makeRole")}
+          </button>
+        )}
+        {confirming ? (
+          <button type="button" className="btn danger small" disabled={busy} onClick={remove}>
+            {t("pages.voice.confirmDelete")}
+          </button>
+        ) : (
+          <button type="button" className="link danger-text" disabled={busy} onClick={() => setConfirming(true)}>
+            {t("pages.voice.delete")}
+          </button>
+        )}
+      </div>
+    </div>
   );
 }
 
@@ -107,7 +278,7 @@ function VoiceModels() {
   useEffect(() => {
     loadVoiceModels().then(
       () => setModelsError(undefined),
-      (err: unknown) => setModelsError(err instanceof Error ? err.message : String(err)),
+      (err: unknown) => setModelsError(errorText(err)),
     );
   }, [loadVoiceModels]);
 
@@ -168,90 +339,5 @@ function ModelStatus({ state }: { state: VoiceModelState }) {
       <span className={`chip ${TONE_CHIP[summary.tone]}`}>{summary.label}</span>
       <span className="muted">{summary.detail}</span>
     </div>
-  );
-}
-
-/** 音色库里的一条：名字、时长、导入时间、逐字稿、哪些角色在用；试听、删除（点两下） */
-function VoiceRow({ voice, usage, onRemove }: { voice: ReferenceVoice; usage: string; onRemove(): void }) {
-  const { http } = useStore();
-  const toast = useToast();
-  const playKey = `reference-voice:${voice.id}`;
-  const playing = useVoicePlaying(playKey);
-  const [confirming, setConfirming] = useState(false);
-  const play = () => {
-    const url = http.referenceVoiceAudioUrl(voice.id);
-    if (url) toggleVoice(playKey, url);
-    else toast(t("pages.voice.noAudioInPrototype"));
-  };
-  return (
-    <div className="skill-row voice-ref-row">
-      <div>
-        <b>{voice.name}</b>
-        <div className="muted">
-          {voice.durationMs > 0 ? (referenceVoiceTrimNote(voice) ?? t("pages.voice.seconds", { seconds: (voice.durationMs / 1000).toFixed(1) })) : t("pages.voice.durationUnknown")}
-          {voice.importedAt ? ` · ${t("pages.voice.importedAt", { time: timeLabel(voice.importedAt) })}` : ""}
-        </div>
-        <div className="muted voice-ref-text">{t("pages.voice.transcriptLine", { text: voice.referenceText })}</div>
-        <div className="muted voice-ref-usage">{usage}</div>
-      </div>
-      <div className="voice-ref-actions">
-        <button type="button" className="btn ghost small" onClick={play}>
-          {playing ? t("pages.voice.stop") : t("pages.voice.listen")}
-        </button>
-        {confirming ? (
-          <button type="button" className="btn danger small" onClick={onRemove}>
-            {t("pages.voice.confirmDelete")}
-          </button>
-        ) : (
-          <button type="button" className="link danger-text" onClick={() => setConfirming(true)}>
-            {t("pages.voice.delete")}
-          </button>
-        )}
-      </div>
-    </div>
-  );
-}
-
-/** 导入新音色的框：名字 + 录音文件（逐字稿自动识别）；导入成了交回新的参考音色（谁打开的谁接着用：音色库刷新、角色当场用上） */
-export function ImportVoice({ onClose, onImported }: RoleVoiceImportProps) {
-  const { http } = useStore();
-  const [name, setName] = useState("");
-  const [file, setFile] = useState<File>();
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string>();
-  // 逐字稿不用自己写（导入时自动识别），名字和录音有就能导
-  const ready = name.trim() !== "" && file !== undefined && !busy;
-  const submit = () => {
-    if (!file) return;
-    setBusy(true);
-    setError(undefined);
-    http.importReferenceVoice({ name: name.trim(), audio: file }).then(onImported, (err: unknown) => {
-      setBusy(false);
-      setError(err instanceof Error ? err.message : String(err));
-    });
-  };
-  return (
-    <Sheet title={t("pages.voice.importTitle")} onClose={onClose} center>
-      <label className="field">
-        <span>{t("pages.voice.name")}</span>
-        <input value={name} maxLength={REFERENCE_VOICE_NAME_MAX} onChange={(e) => setName(e.target.value)} placeholder={t("pages.voice.namePlaceholder")} />
-      </label>
-      <label className="field">
-        <span>{t("pages.voice.audio")}</span>
-        <input type="file" accept="audio/*,.wav,.mp3,.m4a,.aac,.opus,.ogg,.flac,.webm" onChange={(e) => setFile(e.target.files?.[0])} />
-      </label>
-      <div className="hint">
-        {referenceVoiceImportHint()}
-      </div>
-      {error && <div className="sys-note">{error}</div>}
-      <div className="auth-actions">
-        <button type="button" className="btn ghost" onClick={onClose}>
-          {t("pages.voice.cancel")}
-        </button>
-        <button type="button" className="btn primary" disabled={!ready} onClick={submit}>
-          {busy ? t("pages.voice.importing") : t("pages.voice.import")}
-        </button>
-      </div>
-    </Sheet>
   );
 }

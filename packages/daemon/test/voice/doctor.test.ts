@@ -288,11 +288,11 @@ describe("参考音色、ffmpeg、N 卡", () => {
     const on = [COMPONENT_FEATURES.voiceReply];
     const none = await run({ speechUrl, recognizerUrl, features: on, references: { count: 0 } }, "references");
     expect(none.level).toBe("warn");
-    expect(say(none.fact)).toBe("一条参考音色都没有：语音回复合成不了，退回只发文字");
+    expect(say(none.fact)).toBe("一段录音都没有：语音回复合成不了，退回只发文字");
     expect(none.action).toEqual({ kind: "open", route: "#/more/roles" });
     const some = await run({ speechUrl, recognizerUrl, features: on, references: { count: 2, current: "小张" } }, "references");
     expect(some.level).toBe("ok");
-    expect(say(some.fact)).toBe("有 2 条，语音回复用「小张」");
+    expect(say(some.fact)).toBe("有 2 段录音，默认角色用的是「小张」那段");
     expect((await run({ speechUrl, recognizerUrl, features: [], references: { count: 0 } }, "references")).level).toBe("na");
   });
 

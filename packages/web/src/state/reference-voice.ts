@@ -1,7 +1,7 @@
-// 设置 · 语音里参考音色的几句话（472）："参考录音如果太长，现在会报错，最长30秒，其实没必要。"
+// 设置 · 角色与语音里录音的几句话（472，471 起录音是角色自己的）："参考录音如果太长，现在会报错，最长30秒，其实没必要。"
 // 长于 REFERENCE_VOICE_MAX_MS 的录音导入时自动截一段当参考（守护进程截，交回的 trimmedFromMs 是原来多长）：
 // - 音色那一行写"从 2 分 10 秒的录音里截了开头 14.6 秒"（没截过的照旧写时长）；
-// - 导入成功的提示也说一句；
+// - 给角色传了录音之后的提示也说一句（roleRecordingSavedNote，471）；
 // - 导入框的说明写清长录音会自动截一段、文件最大多少 MB。
 import {
   REFERENCE_VOICE_MAX_BYTES,
@@ -31,12 +31,6 @@ export function referenceVoiceTrimNote(voice: Pick<ReferenceVoice, "durationMs" 
   return t("pages.voice.trimmed", { from: recordingLengthLabel(voice.trimmedFromMs), kept: keptLabel(voice.durationMs) });
 }
 
-/** 导入成功的提示：截过的说一句原来多长、截了多少 */
-export function referenceVoiceImportedNote(voice: Pick<ReferenceVoice, "name" | "durationMs" | "trimmedFromMs">): string {
-  if (voice.trimmedFromMs === undefined) return t("pages.voice.imported", { name: voice.name });
-  return t("pages.voice.importedTrimmed", { name: voice.name, from: recordingLengthLabel(voice.trimmedFromMs), kept: keptLabel(voice.durationMs) });
-}
-
 /** 导入框里的说明：常见格式、文件最大多少 MB、长录音自动截一段（截多长）、最短多少 */
 export function referenceVoiceImportHint(): string {
   return t("pages.voice.importHint", {
@@ -45,4 +39,16 @@ export function referenceVoiceImportHint(): string {
     target: REFERENCE_VOICE_TRIM_TARGET_MS / 1000,
     maxMb: Math.round(REFERENCE_VOICE_MAX_BYTES / 1024 / 1024),
   });
+}
+
+/** 角色表"声音"那一格的一句（471）：截过的写"从 2 分 10 秒的录音里截了开头 14.6 秒"，没截过的写"录音 6.4 秒"，时长不知道的写"录音（时长未知）" */
+export function recordingSummary(voice: Pick<ReferenceVoice, "durationMs" | "trimmedFromMs">): string {
+  if (voice.durationMs <= 0) return t("pages.voice.recordingNoLength");
+  return referenceVoiceTrimNote(voice) ?? t("pages.voice.recordingLength", { seconds: (voice.durationMs / 1000).toFixed(1) });
+}
+
+/** 给角色传了录音之后的提示（471）：截过的说一句原来多长、截了多少 */
+export function roleRecordingSavedNote(roleName: string, voice: Pick<ReferenceVoice, "durationMs" | "trimmedFromMs">): string {
+  if (voice.trimmedFromMs === undefined) return t("pages.voice.recordingSaved", { name: roleName });
+  return t("pages.voice.recordingSavedTrimmed", { name: roleName, from: recordingLengthLabel(voice.trimmedFromMs), kept: keptLabel(voice.durationMs) });
 }

@@ -423,7 +423,7 @@ describe("发不出去：工具交回原因，不出空气泡", () => {
     ]);
     const missing = daemon.inbox.list().filter((i) => i.kind === "notice" && i.notice === "voice_reference_missing");
     expect(missing).toHaveLength(1);
-    expect(missing[0]).toMatchObject({ title: "要合成语音，得先导入参考音色", actions: ["去导入参考音色", "知道了"], archived: false });
+    expect(missing[0]).toMatchObject({ title: "要合成语音，得先给默认角色上传录音", actions: ["去导入参考音色", "知道了"], archived: false });
     expect(agentVoiceVersions(frontend)).toEqual([]);
     expect(tts.requests).toEqual([]);
     await importReferenceVoice(url);
@@ -486,7 +486,7 @@ describe("谁能用", () => {
     await turnEnds(frontend, 1);
     const missing = daemon.inbox.list().filter((i) => i.kind === "notice" && i.notice === "voice_reference_missing");
     expect(missing).toHaveLength(1);
-    expect(missing[0]).toMatchObject({ title: "要合成语音，得先导入参考音色" });
+    expect(missing[0]).toMatchObject({ title: "要合成语音，得先给默认角色上传录音" });
     expect(agentVoiceVersions(frontend)).toEqual([]);
     expect(tts.requests).toEqual([]);
   });

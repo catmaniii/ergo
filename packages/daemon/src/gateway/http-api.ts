@@ -41,6 +41,7 @@ import {
   AgentPromptBody,
   AgentRoleAssignmentBody,
   AgentRoleBody,
+  AgentRoleVoiceBody,
   AgentRoleUpdateBody,
   ASSISTANT_NAME_MARK,
   AssistantNameBody,
@@ -446,6 +447,17 @@ export function createHttpApi(options: HttpApiOptions): HttpApi {
   const personalFiles = (): PersonalFilesService => {
     if (!options.personalFiles) throw new HttpError("not_found", t("gateway.http.noPersonalFiles"));
     return options.personalFiles;
+  };
+
+  /** 导入录音时的错按种类回（导入参考音色、给角色换录音、新建角色带录音一样）：本机没有 ffmpeg、识别用不了回 503，这段音频转不了回 400 */
+  const withRecordingErrors = async <T,>(run: () => Promise<T>): Promise<T> => {
+    try {
+      return await run();
+    } catch (err) {
+      if (err instanceof AudioConvertError) throw new HttpError(err.kind === "missing" ? "service_unavailable" : "bad_request", err.message);
+      if (err instanceof ReferenceVoiceTranscribeFailed) throw new HttpError("service_unavailable", err.message);
+      throw err;
+    }
   };
 
   /** 每个接口支持的方法和处理函数（HEAD 按 GET 处理） */
@@ -1607,11 +1619,11 @@ export function createHttpApi(options: HttpApiOptions): HttpApi {
           GET(_req, res) {
             sendJson(res, 200, agentSettings().rolesView());
           },
-          // 新建一个角色：名字按规矩查、音色要现在有的；不合规回 400 带原因
+          // 新建一个角色：名字按规矩查、音色要现在有的；不合规回 400 带原因。可以直接带一段录音（471），请求体照导入参考音色放大
           async POST(req, res) {
-            const body = checkHttpBody(AgentRoleBody, await readJson(req));
+            const body = checkHttpBody(AgentRoleBody, await readJson(req, MAX_REFERENCE_VOICE_BODY));
             if (!body.ok) throw new HttpError("bad_request", t("gateway.http.badAgentRole", { message: body.message }));
-            sendJson(res, 200, agentSettings().createRole(body.value));
+            sendJson(res, 200, await withRecordingErrors(() => agentSettings().createRole(body.value)));
           },
         };
       case "agent_role":
@@ -1625,6 +1637,15 @@ export function createHttpApi(options: HttpApiOptions): HttpApi {
           // 删一个角色：默认角色、还有 agent 在用的回 400，写明是谁在用
           DELETE(_req, res) {
             sendJson(res, 200, agentSettings().deleteRole(route.roleId));
+          },
+        };
+      case "agent_role_voice":
+        return {
+          // 给角色换一段录音（471）：导入、用上、旧的那段没有别的角色在用就删；出错的种类同导入参考音色
+          async POST(req, res) {
+            const body = checkHttpBody(AgentRoleVoiceBody, await readJson(req, MAX_REFERENCE_VOICE_BODY));
+            if (!body.ok) throw new HttpError("bad_request", t("gateway.http.badVoiceImport", { message: body.message }));
+            sendJson(res, 200, await withRecordingErrors(() => agentSettings().setRoleVoice(route.roleId, body.value)));
           },
         };
       case "agent_default_role":

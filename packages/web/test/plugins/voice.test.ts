@@ -1,8 +1,8 @@
 // 语音插件的网页这一半（ADR-0027 的网页插槽；照 assembly.test.ts 走真实的装配路径）：守护进程那边的主切面
 // （packages/daemon/test/main/plugin-status.test.ts）经组合根和插件清单起真的守护进程、配置里停用语音插件，把网页收到的事件流
 // 录成 recordings/plugins-voice-off.json；这里原样交给前端状态层，用真的网页插件清单建宿主、按状况装和停，再用 React 在 Node 里渲染：
-// - 开着：输入框右边有"文字 / 语音"切换（话筒），设置 · 角色与语音里有语音那几块（音色那一列、导入框、音色库、识别和合成、播放；
-//   471 起「语音」不再单独一页），后台部件里有自动播放；
+// - 开着：输入框右边有"文字 / 语音"切换（话筒），设置 · 角色与语音里有语音那几块（角色表的声音那一列、新建角色的录音文件、
+//   没有角色在用的录音、识别和合成、播放；471 起「语音」不再单独一页，一个角色 = 名字 + 一段录音），后台部件里有自动播放；
 // - 停用：输入框里没有话筒（浏览器里记着的语音模式留着也一律打字），设置 · 角色与语音里只剩名字相关的部分，
 //   没有自动播放；历史里的语音气泡是核心的（不归插件，不换成占位）。
 import fs from "node:fs";
@@ -116,12 +116,14 @@ describe("语音插件的网页这一半", () => {
     expect(settingsShown(off)).toContain("plugins");
   });
 
-  test("设置 · 角色与语音（核心的页面）：开着时角色表有音色那一列，下面是插件画的音色库、识别和合成、播放；停用时只剩名字相关的部分", () => {
-    const voiceTitles = ["pages.voice.library", "pages.voice.models", "pages.voice.playback"].map((key) => `<h3>${t(key)}</h3>`);
+  test("设置 · 角色与语音（核心的页面）：开着时角色表有声音那一列，下面是插件画的识别和合成、播放；停用时只剩名字相关的部分", () => {
+    // 没有角色在用的录音那一块只在有的时候出现（这里角色表还没取到，没有）
+    const voiceTitles = ["pages.voice.models", "pages.voice.playback"].map((key) => `<h3>${t(key)}</h3>`);
     const page = createElement(ToastProvider, null, createElement(RolesPage));
     const on = render(assembled(), page);
     expect(on).toContain(`<th class="col-voice">${t("pages.roles.voiceLabel")}</th>`);
     for (const title of voiceTitles) expect(on).toContain(title);
+    expect(on).not.toContain(`<h3>${t("pages.voice.unusedTitle")}</h3>`);
     expect(on).toContain(t("pages.roles.createHint"));
     const off = render(assembled("plugins-voice-off"), page);
     expect(off).not.toContain("col-voice");

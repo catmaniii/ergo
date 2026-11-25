@@ -29,7 +29,7 @@
   "shell.pages.setup.title": "设置向导",
   "shell.pages.setup.sub": "第一次用的时候花两分钟：语言、称呼、模型 Key、能力、手机、安全默认值，还有外网访问怎么接",
   "shell.pages.roles.title": "角色与语音",
-  "shell.pages.roles.sub": "角色（名字 + 音色绑在一起）：建几个、标一个默认，每个 agent 选一个；参考音色、识别和合成的状态、自动播放也在这一页",
+  "shell.pages.roles.sub": "角色（名字 + 一段录音）：建几个、标一个默认，每个 agent 选一个；识别和合成的状态、自动播放也在这一页",
   "shell.pages.appearance.title": "外观与风格",
   "shell.pages.appearance.sub": "浅色、深色或跟随系统，和视觉风格",
   "shell.pages.models.title": "模型",

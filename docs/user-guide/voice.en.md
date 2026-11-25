@@ -13,8 +13,8 @@ You can hold to talk, and ergo can reply by voice too. Both recognition and synt
 | Speech recognition | Turns what you say into text | Speech recognition model Fun-ASR Nano |
 | Speech synthesis | Reads ergo's words aloud | Speech model Fish S2 Pro |
 | Speech program | Both models run on it | Speech program audio.cpp |
-| Reference voice | A recording; ergo speaks in that voice | One comes built in: **Xiaoman** |
-| Role | A name + a voice; you pick one for each agent | Nothing to install |
+| Role recording | A recording; ergo speaks for that role in that voice | The default role comes with one: **Xiaoman** |
+| Role | A name + a recording; you pick one for each agent | Nothing to install |
 
 None of these are in the installer; install them when you need them. If you only want to hold to talk, speech recognition is enough. To hear ergo speak, install speech synthesis as well.
 
@@ -74,7 +74,7 @@ With both models installed, the graphics card needs room for over 9 GB. Whicheve
 - **Removing:** remove the models first, then the program. While a model is still using the program, it can't be removed; the page says which one.
 - **Updates:** click **Check for updates** at the top of the page; ergo also checks once a night by itself. When there's a new version the block says **Update available**, and it only switches when you click **Update**. For details, see [Components](settings.en.md#components).
 - **ergo must be started by the service manager:** otherwise the page says **Speech synthesis runs under the service manager, which is not reachable now**. Starting with `ergo start` is the right way.
-- **A Chinese Windows user name works too:** when the data folder's path has Chinese characters (like `C:\Users\张三\.ergo`), audio.cpp can't read the models there, so the speech program and models are installed under `C:\ProgramData\ergo\<an ID>\` instead, and the **Location** line says why. No administrator rights needed; the generated config and your reference voices stay in the data folder. Other Windows users on this computer can see that folder; it only holds the publicly downloaded program and models.
+- **A Chinese Windows user name works too:** when the data folder's path has Chinese characters (like `C:\Users\张三\.ergo`), audio.cpp can't read the models there, so the speech program and models are installed under `C:\ProgramData\ergo\<an ID>\` instead, and the **Location** line says why. No administrator rights needed; the generated config and your role recordings stay in the data folder. Other Windows users on this computer can see that folder; it only holds the publicly downloaded program and models.
 - **After updating the GPU driver:** if the CPU build (or the CUDA 12.4 build) was installed because the driver was too old, the speech program's block says **Update available** after you update the driver, the **Build** line names the build installed now, and **Update** switches to the better one.
 - **If you've already set it up yourself:** the block says **Available** and **You already have your own speech recognition; using it**. You can't install from here, and ergo won't change your setup. For how to configure it by hand, see [Configuring voice by hand](../architecture/README.en.md#setting-up-voice-by-hand-fallback).
 
@@ -124,7 +124,7 @@ Click the bubble to play, and again to pause.
 
 **What it is:** send a voice message, and ergo replies by voice this turn. When you type, you can also ask it to read to you.
 
-Speech synthesis has to be installed first. The built-in voice is **Xiaoman**; to change it, see [Reference voices](#reference-voices).
+Speech synthesis has to be installed first. The built-in voice is **Xiaoman**; to change it, see [Role recordings](#role-recordings).
 
 **Step by step:**
 
@@ -183,45 +183,46 @@ When the switch is off, the owner's updates come as text, and the secretary asks
 - Voice the secretary read while you were away doesn't play by itself. When you return, there's a line above the secretary's input box: **While you were away, ergo sent 1 voice message**. Click **▶ Play** or **Show me**.
 - Only one plays at a time.
 
-## Reference voices
+## Role recordings
 
-**What it is:** a recording that ergo uses as the voice to speak in. One comes built in, **Xiaoman**. It's synthesized and doesn't contain any real person's voice.
+**What it is:** each role can have a recording of its own, and ergo speaks for that role in the voice of that recording. A recording doesn't need a name of its own: once uploaded, it belongs to that role. The default role comes with one, **Xiaoman**. It's synthesized and doesn't contain any real person's voice.
 
-**Where to open it:** Settings · Identity · Roles & voice, the **Voice library** block.
+**Where to open it:** Settings · Identity · Roles & voice, the **Voice** column of the roles table.
 
-![The lower half of Roles & voice: voice library, recognition & synthesis, playback](images/voice/08-voice-page.png)
+**Giving a role a recording:**
 
-**Importing one:**
+1. Find the role in the roles table. If it has no recording of its own, click **Upload recording**; if it has one, click **Replace**.
+2. Pick the recording file and click **Upload**. The button changes to **Converting and transcribing…**; wait a moment.
+3. When it's done, the cell shows how long the recording is and the recognized transcript, and the role uses it right away. A recording over 30 seconds is trimmed automatically, and the cell says something like **First 14.6s of a 2 min 10s recording**.
 
-1. Click **+ Import reference voice** at the top of the voice library. You can also pick **Import a new voice…** in the **Voice** dropdown of the roles table or of a new role; once it's imported, that role uses it right away.
-2. Fill in **Name** and pick a **Reference recording** file.
-3. Click **Import**. The button changes to **Converting and transcribing…**; wait a moment.
-4. When it's done, it's listed below with its length and the recognized transcript. A recording over 30 seconds is trimmed automatically, and the line says something like **First 14.6s of a 2 min 10s recording**.
-
-![Import reference voice](images/voice/09-import.png)
+![Replacing a role's recording: just pick the file](images/voice/09-import.png)
 
 **How to record well:** one person speaking, with no background music or noise. WAV, MP3, M4A, AAC, OPUS, OGG, FLAC and WebM all work, up to 100 MB per file (enough for a recording of about ten minutes), and at least 1 second. The transcript is recognized automatically; you don't need to write it.
 
-**Long recordings are fine:** anything over 30 seconds is trimmed automatically: leading silence is removed and about 15 seconds are kept, cut at a pause in the speech (if there's no pause between 10 and 20 seconds, it's cut at 15 seconds). Only the trimmed part is stored, not the original recording, and the transcript is recognized from that part. To use a different part, trim it yourself before importing.
+**Long recordings are fine:** anything over 30 seconds is trimmed automatically: leading silence is removed and about 15 seconds are kept, cut at a pause in the speech (if there's no pause between 10 and 20 seconds, it's cut at 15 seconds). Only the trimmed part is stored, not the original recording, and the transcript is recognized from that part. To use a different part, trim it yourself before uploading.
 
 **Managing:**
 
-- **Play:** plays the recording itself.
-- **Changing ergo's own voice:** pick this voice for the default role in the roles table. Roles that don't have their own voice change with it.
-- **Delete:** click **Delete**, then **Confirm delete**. You can delete a voice that roles still use; those roles switch to the default voice.
+- **Listen:** click **Listen** in the **Voice** cell to play the recording itself.
+- **Changing ergo's own voice:** **Replace** the default role's recording. Roles without their own recording (they say **Uses the default role's voice**) change with it.
+- **Old recordings:** when you replace a recording or delete a role, the old recording is deleted too if no other role uses it.
+
+**Recordings no role uses:** recordings imported earlier that aren't any role's now (for example, ones imported on the old **Voice** page) are listed below the role sections, only when there are some. Listen, delete (click **Delete**, then **Confirm delete**), or click **Make a role from it**, type a name and click **Create**.
+
+![The lower half of Roles & voice: recordings no role uses, recognition & synthesis, playback](images/voice/08-voice-page.png)
 
 **Good to know:**
 
-- Importing needs ffmpeg on this computer, and speech recognition must be working. If either is missing, it says so.
-- Once you delete **Xiaoman**, it doesn't come back by itself. With no voices at all, voice replies fall back to text, and Inbox reminds you to import one.
-- The voice library that comes with audio.cpp isn't listed. To use one of those, import its recording.
+- Uploading needs ffmpeg on this computer, and speech recognition must be working. If either is missing, it says so.
+- Once you replace the default role's recording, **Xiaoman** is deleted if no other role uses it, and it doesn't come back by itself. While the default role has no recording, voice replies fall back to text, and Inbox reminds you to upload one.
+- The voices that come with audio.cpp aren't listed here. To use one of those, upload its recording to a role.
 - When the data folder's path has Chinese characters (a Chinese Windows user name), the speech synthesis installed from the Components page still reads the recording. A hand-configured audio.cpp service can't, and it says **your own audio.cpp service can't read**: switch to the one from the Components page, or move the data folder to an all-English path.
 
 ## Roles & voice
 
-**What it is:** a role is a name plus a voice. For example, you could call the ledger's owner "Lin" and give it a different voice. When it reports progress, you know who it is just by listening.
+**What it is:** a role is a name plus a recording. For example, you could call the ledger's owner "Lin" and upload a recording of a different voice for it. When it reports progress, you know who it is just by listening.
 
-**Where to open it:** Settings · Identity · Roles & voice. You set the name and the voice together on this page; below are the voice library, recognition & synthesis, and playback.
+**Where to open it:** Settings · Identity · Roles & voice. You set the name and the voice together on this page; below are recordings no role uses (only when there are some), recognition & synthesis, and playback.
 
 ![The roles table, new role, and which role each agent uses](images/voice/10-roles.png)
 
@@ -229,13 +230,13 @@ When the switch is off, the owner's updates come as text, and the secretary asks
 
 1. Look at **Roles**. The radio button selected in the first column marks the default role, which is ergo itself.
 2. To change the name: edit it in the **Role** cell, then click **Save name** when it appears.
-3. To change the voice: pick in the **Voice** dropdown. Click **Listen** to hear it. If the voice you want isn't imported yet, pick the last item, **Import a new voice…**; once it's imported, this row uses it.
+3. To change the voice: click **Replace** in the **Voice** cell and upload a recording file; this row uses it right away. Click **Listen** to hear it.
 
 **Creating a role:**
 
 1. Click **New role**.
-2. Fill in **Name** and pick a **Voice**. If you don't pick, it follows the default voice. For a new voice, pick **Import a new voice…**; it's picked for you once it's imported.
-3. Click **New role**. A new row appears in the table.
+2. Fill in **Name** and pick a file under **Recording (optional)**. Without one, the role uses the default role's voice; you can **Upload recording** in the table later.
+3. Click **New role**. It's created in one step, and a new row appears in the table.
 
 **Choosing a role for an agent:**
 
@@ -245,7 +246,7 @@ When the switch is off, the owner's updates come as text, and the secretary asks
 
 You can also click ⚙ in a session's title bar and choose in the **Role** block. Changes there take effect from its next turn, and the new voice is used from the next synthesis.
 
-**Owners reporting in their own voice:** once an owner has a voice different from the secretary's, its updates are read like this: the secretary opens, then the owner's voice takes over, all in one voice message. Long-press and choose **Show text** to see who said what.
+**Owners reporting in their own voice:** once an owner's role has a recording different from the secretary's, its updates are read like this: the secretary opens, then the owner's voice takes over, all in one voice message. Long-press and choose **Show text** to see who said what.
 
 When it's read this way:
 
@@ -253,12 +254,12 @@ When it's read this way:
 - A task or project with auto-announce on sends an update.
 - You type or say a question about a task's or project's progress, and it has written to the secretary.
 
-If the owner has no voice set, its voice is the same as the secretary's, or its voice was deleted, you get a single voice message from the secretary.
+If the owner's role has no recording of its own, its recording is the same as the secretary's, or the recording was deleted, you get a single voice message from the secretary.
 
 **Good to know:**
 
 - The default role can't be deleted. A role an agent is still using can't be deleted either, and the page says who's using it. For agents that can still be changed, give them another role first; a finished task can't be changed, so delete the task first; for an archived project, unarchive it and switch, or delete the project.
-- Deleting takes two clicks: **Delete**, then **Confirm delete**.
+- Deleting takes two clicks: **Delete**, then **Confirm delete**. The role's own recording is deleted too if no other role uses it.
 - After you change a name, how it's shown in the interface and this agent's own system prompt both change.
 - Project and task owners only appear in the table once they exist. Archived projects are view-only.
 
@@ -292,7 +293,7 @@ Recognition and synthesis each have a tag:
 | The bubble says **Recognition failed** and Inbox has **Speech recognition unavailable** | The recognition service has a problem. The recording is still there | Fix it according to the reason in Inbox, then long-press the bubble and click **Transcribe again** |
 | Transcribing again says **there is no ffmpeg on this computer to convert it** | This clip was recorded before the switch to Fun-ASR Nano | Install ffmpeg, put it on PATH, and click **Transcribe again** |
 | The chat says **Couldn't create the voice reply (The speech service isn't running…)** | The speech program isn't running | Click **Start** on the Components page, and check that **Recognition & synthesis** in Settings · Roles & voice says **Ready** |
-| Inbox has **Import a reference voice to get voice replies** | There are no voices at all | Import one in the voice library in Settings · Roles & voice. This item archives itself after that |
+| Inbox has **Upload a recording for the default role to get voice replies** | The default role has no recording at all | Click **Upload a recording** and **Upload recording** for the default role in Settings · Roles & voice. This item archives itself after that |
 | The Components page says **The speech service could not be connected**, followed by which step and why | A step failed while connecting the service. This attempt's registration and config were removed; the program and model stay | Deal with the reason and click **Retry**. No need to download again |
 | The Components page says **The CUDA runtime is incomplete** | The graphics card build's runtime package wasn't fully installed | Remove this component and install it again, or extract the runtime package into that folder as prompted |
 | It reads very slowly | No graphics card, or the graphics card is busy | This is normal. An NVIDIA graphics card is much faster |
@@ -301,10 +302,10 @@ Recognition and synthesis each have a tag:
 
 **Where to open it:** Settings · Capabilities · Plugins, find **Voice**.
 
-- **Turn off:** no microphone in the input box, typing only; new voice messages don't play automatically; Settings · Roles & voice only has names: no voice column, voice library, recognition & synthesis or playback. Older voice bubbles can still be clicked and played. Turn it back on to restore everything.
+- **Turn off:** no microphone in the input box, typing only; new voice messages don't play automatically; Settings · Roles & voice only has names: no voice column and none of the sections below it. Older voice bubbles can still be clicked and played. Turn it back on to restore everything.
 - **Remove:** click **Remove**, tick **Also delete its data completely**, click **Next**. The dialog lists what will and won't be deleted. Then click **Remove and delete**.
 
-Deleted along with it: recordings you sent, voice ergo synthesized, the text in voice records, reference voices, and the two kinds of voice notices in Inbox.
+Deleted along with it: recordings you sent, voice ergo synthesized, the text in voice records, role recordings, and the two kinds of voice notices in Inbox.
 
 What can't be deleted: content already transcribed and handed to ergo in sessions, materials made from voice in the material library (to delete those, use bulk delete in Memory · Materials), and the copy in backups.
 

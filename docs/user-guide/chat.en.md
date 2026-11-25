@@ -511,7 +511,7 @@ Within a group, newest first. Each row shows its kind, where it came from, and t
 | System | **Backups not running** | **Back up now**, **Got it** |
 | System | **Embedding model not downloaded** | **Install it**, **Got it** |
 | System | **Component update** | **Update components**, **Got it** |
-| System | **No reference voice yet** | **Import a reference voice**, **Got it** |
+| System | **No recording yet** | **Upload a recording**, **Got it** |
 | System | **Watch category settings have a problem** | **Fix in Settings** |
 | System | **Speech recognition unavailable** | **Got it** |
 | System | **Archive list** | Choose item by item on the card; see [Tasks](tasks.en.md) |

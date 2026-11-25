@@ -29,7 +29,7 @@
   "shell.pages.setup.title": "Setup wizard",
   "shell.pages.setup.sub": "Two minutes the first time: language, how to call you, model key, capabilities, phone, safety defaults, and how to reach it from outside",
   "shell.pages.roles.title": "Roles & voice",
-  "shell.pages.roles.sub": "Roles (a name bound to a voice): create several, mark one default, pick one per agent; reference voices, recognition and synthesis status and autoplay are here too",
+  "shell.pages.roles.sub": "Roles (a name plus a recording): create several, mark one default, pick one per agent; recognition and synthesis status and autoplay are here too",
   "shell.pages.appearance.title": "Appearance & style",
   "shell.pages.appearance.sub": "Light, dark or follow the system, plus the visual style",
   "shell.pages.models.title": "Models",

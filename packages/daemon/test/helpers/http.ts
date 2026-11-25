@@ -259,6 +259,12 @@ export const agentRolesApi = {
   /** PUT /api/agent-roles/assignments/<agent id>：null = 跟默认 */
   assign: (baseUrl: string, agentId: string, roleId: string | null) =>
     requestJson<AgentRolesView & HttpErrorBody>(baseUrl, HTTP_PATHS.agentRoleAssignment(agentId), { method: "PUT", body: { roleId } satisfies AgentRoleAssignmentBody }),
+  /** POST /api/agent-roles/<角色 id>/voice：给角色换一段录音（471）；referenceText 不给由守护进程自动识别 */
+  setVoice: (baseUrl: string, roleId: string, recording: { audio: Buffer; referenceText?: string }) =>
+    requestJson<AgentRolesView & HttpErrorBody>(baseUrl, HTTP_PATHS.agentRoleVoice(roleId), {
+      method: "POST",
+      body: { audioBase64: recording.audio.toString("base64"), ...(recording.referenceText === undefined ? {} : { referenceText: recording.referenceText }) },
+    }),
 };
 
 /** 我的名字：用户自己的名字，GET 取、PUT 改（null 或者空串 = 清除） */

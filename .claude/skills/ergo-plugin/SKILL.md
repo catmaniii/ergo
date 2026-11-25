@@ -87,7 +87,7 @@ description: 写或改二狗（ergo）插件时用：新功能做成插件、改
 | `pages` | 自己一页和导航项，地址默认 `#/more/<id>`，不改核心 | 记忆；有自己地址的看日历 |
 | `settingsSections` | 设置列表最下面的一节，不改核心 | `packages/web/test/plugins/host.test.ts` |
 | `settingsPages` | 设置下面单独一页，要改核心，见下 | Claude Code、Codex |
-| `roleVoice` | 设置 · 角色与语音（核心的页）里语音那几块：导入框、音色库、识别和合成、播放 | 语音 |
+| `roleVoice` | 设置 · 角色与语音（核心的页）里语音那几块：角色表"声音"那一格、新建角色的录音文件、没有角色在用的录音、识别和合成、播放 | 语音 |
 | `cards`、`boardEntries`、`calendar` | 卡片的画法、看板条目、日历上的东西 | 提醒 |
 | `chatItems`、`details` | 对话里的条目和详情 | 记忆 |
 | `composerVoice`、`background` | 输入框的语音、不画东西的后台部件 | 语音 |

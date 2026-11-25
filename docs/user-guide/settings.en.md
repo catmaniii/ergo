@@ -55,22 +55,23 @@ See [Memory](memory.en.md) for more.
 
 ### Roles & voice
 
-**What it is:** A name and a voice bound into a role; pick one for each agent. You set the name and the voice together on this page. The assistant's name is changed here too: it's the default role's name. Until you name it, the name follows the interface language: ergo in English, 二狗 in Chinese. Once you've named it, it stays the same in every language.
+**What it is:** A role is a name plus a recording; pick one for each agent. You set the name and the voice together on this page. A recording doesn't need a name of its own: once uploaded, it belongs to that role. The assistant's name is changed here too: it's the default role's name. Until you name it, the name follows the interface language: ergo in English, 二狗 in Chinese. Once you've named it, it stays the same in every language.
 
 **On the page, from top to bottom:**
 
-- **Roles:** The radio button in the first column marks the default role. Rename a role, change its voice, listen, or delete it in its row. The last item in the **Voice** dropdown is **Import a new voice…**: pick it, fill in a name and choose a recording, and once it's imported the role uses the new voice right away.
-- **New role:** Set the name and the voice in the same box. The voice dropdown has **Import a new voice…** too, and picks the new voice once it's imported.
+- **Roles:** The radio button in the first column marks the default role. The **Voice** cell shows how long the role's recording is (for a long recording, how much was trimmed from it), with **Listen** and **Replace**. A role without its own recording says **Uses the default role's voice**; click **Upload recording** to give it one. Uploading or replacing only asks for the recording file, and the role uses it right away. Rename or delete a role in its row too.
+- **New role:** Fill in a name, add a recording (optional; without one the role uses the default role's voice) and click **New role**. One step.
 - **Which role each agent uses.**
-- **Voice library:** The reference voices you've imported. Listen or delete; each one says which roles use it. **+ Import reference voice** is at the top.
+- **Recordings no role uses:** Recordings imported earlier that no role uses now. This only shows up when there are some. Listen, delete, or click **Make a role from it** and type a name.
 - **Recognition & synthesis:** The status of the speech recognition and speech synthesis models. When a component isn't installed, it says so with a link to install it.
 - **Playback:** The **Auto-play agents' voice replies** switch.
 
 **Good to know:**
 
-- Changing the default role's voice changes ergo's own voice: roles that follow the default voice change with it.
-- If you delete a voice that roles still use, those roles switch to the default voice.
-- When the Voice plugin is off, this page only has names: no voice column, voice library, recognition & synthesis or playback.
+- Changing the default role's recording changes ergo's own voice: roles that use the default role's voice change with it.
+- When you replace a recording or delete a role, the old recording is deleted too if no other role uses it.
+- While the default role has no recording, agents reply in text only.
+- When the Voice plugin is off, this page only has names: no voice column and none of the sections below it.
 - The old **Voice** item was merged into this page; old links open this page.
 
 See [Voice](voice.en.md) for more.
@@ -619,8 +620,8 @@ The voice plugin brings five checks of its own. Voice replies count as on when s
 |---|---|---|
 | Speech synthesis | The synthesis service (audio.cpp) can be reached. ergo already probes it every minute; the checkup reads that result and probes right away if it's been too long. In the first minute after ergo starts, not reaching it counts as not checked, not broken | Can't reach it, or the trial synthesis failed: broken. If it can't be reached, press **Start it** (or start the service the fix names in Settings · Services); if the trial failed, press **Take a look** to restart it and read its log in Settings · Services. The GPU being busy with another program is a heads-up |
 | Speech recognition | Recognition can be used. The process ergo starts itself is judged by its status; a service run by the service manager or on audio.cpp gets its port probed (in the first minute after a start, not reaching it counts as not checked) | Follow the fix: check that service in the service manager, or the Python in the config |
-| Reference voices | There's at least one | None at all is a heads-up: import some clean speech in Settings · Voice |
-| ffmpeg | It's on PATH | Not found is a heads-up: without it reference voices can only be imported as WAV. Install ffmpeg and restart ergo |
+| Recordings | There's at least one | None at all is a heads-up: upload some clean speech for the default role in Settings · Roles & voice |
+| ffmpeg | It's on PATH | Not found is a heads-up: without it recordings can only be uploaded as WAV. Install ffmpeg and restart ergo |
 | NVIDIA GPU | There is one | None is just a hint (not applicable): synthesis and recognition run on the CPU and will be slow |
 
 What other plugins check themselves:

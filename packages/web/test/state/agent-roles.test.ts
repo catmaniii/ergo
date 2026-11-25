@@ -1,5 +1,6 @@
 // 前端状态层：角色——秘书指定的角色优先于全局的名字，
-// 名字和音色写成话（"现在：小明（指定的角色）"）、"跟随默认（<默认角色的名字>）"、改名边打边查、谁在用写成人话。
+// 名字和声音写成话（"现在：小明（指定的角色）"、"声音：角色自己的录音"）、"跟随默认（<默认角色的名字>）"、改名边打边查、谁在用写成人话；
+// 471：一个角色 = 名字 + 一段录音——角色自己的那段录音、没有角色在用的录音。
 import { describe, expect, test } from "vitest";
 import {
   type AgentIdentityView,
@@ -14,16 +15,15 @@ import {
   canCreateRoleName,
   canSaveRoleName,
   CHANNELS,
-  defaultVoiceOptionLabel,
   EVENT_TYPES,
   followDefaultOptionLabel,
   reduce,
   replay,
   roleNameProblem,
-  rolesUsingVoice,
+  roleRecording,
   roleUsageText,
   type UiInput,
-  voiceUsageText,
+  unusedRecordings,
 } from "../../src/state/index.ts";
 import { frame } from "./events.ts";
 
@@ -41,7 +41,7 @@ const identity = (overrides: Partial<AgentIdentityView> = {}): AgentIdentityView
 /** 一份取回来的角色表：一个默认角色 + 给的那几个 agent */
 const view = (overrides: Partial<AgentRolesView> = {}): AgentRolesView => ({
   defaultRoleId: "role-default",
-  roles: [{ id: "role-default", name: "二狗", isDefault: true, usedBy: ["secretary"] }],
+  roles: [{ id: "role-default", name: "二狗", isDefault: true, voiceSource: "none", usedBy: ["secretary"] }],
   agents: [{ agentId: "secretary", kind: "secretary", label: ASSISTANT_NAME_MARK, identity: identity() }],
   ...overrides,
 });
@@ -95,22 +95,23 @@ describe("秘书指定的角色优先于全局的名字", () => {
 });
 
 describe("写成话", () => {
-  test("名字、音色的来源；一行\"现在：名字 · 音色\"", () => {
+  // 471：用户不再给录音起名，声音只写从哪来（角色自己的录音 / 跟默认角色的声音 / 还没有录音），不写录音的名字
+  test("名字、声音的来源；一行\"现在：名字 · 声音：从哪来\"（语音插件停用了写原因）", () => {
     expect(agentNameNote(identity({ name: "小明", nameSource: "own" }))).toBe("现在：小明（指定的角色）");
     expect(agentNameNote(identity())).toBe("现在：二狗（跟默认角色）");
-    expect(agentVoiceNote(identity({ voiceId: "v-1", voiceName: "示例音色", voiceSource: "default" }))).toBe("音色：示例音色（跟默认音色）");
-    expect(agentVoiceNote(identity({ voiceId: "v-2", voiceName: "音色乙", voiceSource: "own" }))).toBe("音色：音色乙（角色指定的）");
-    expect(agentVoiceNote(identity())).toBe("音色：还没有参考音色");
-    expect(agentIdentityLine(identity({ name: "小明", voiceName: "音色乙" }))).toBe("现在：小明 · 音色：音色乙");
-    expect(agentIdentityLine(identity())).toBe("现在：二狗 · 音色：语音插件没启用");
+    expect(agentVoiceNote(identity({ voiceId: "v-1", voiceName: "二狗", voiceSource: "default" }))).toBe("声音：跟默认角色的声音");
+    expect(agentVoiceNote(identity({ voiceId: "v-2", voiceName: "小明", voiceSource: "own" }))).toBe("声音：角色自己的录音");
+    expect(agentVoiceNote(identity())).toBe("声音：还没有录音");
+    expect(agentIdentityLine(identity({ name: "小明", voiceId: "v-2", voiceName: "小明", voiceSource: "own" }))).toBe("现在：小明 · 声音：角色自己的录音");
+    expect(agentIdentityLine(identity({ voiceId: "v-1", voiceName: "二狗", voiceSource: "default" }))).toBe("现在：二狗 · 声音：跟默认角色的声音");
+    expect(agentIdentityLine(identity())).toBe("现在：二狗 · 声音：还没有录音");
+    expect(agentIdentityLine(identity(), "语音插件没启用")).toBe("现在：二狗 · 声音：语音插件没启用");
   });
 
-  test("\"跟随默认\"那一项写默认角色的名字；音色那一项写默认音色的名字", () => {
+  test("\"跟随默认\"那一项写默认角色的名字", () => {
     const list = view();
     expect(followDefaultOptionLabel(list)).toBe("跟随默认（二狗）");
     expect(followDefaultOptionLabel(undefined)).toBe("跟随默认");
-    expect(defaultVoiceOptionLabel(view({ voices: [{ id: "v-1", name: "示例音色", referenceText: "示例", durationMs: 3000, sha256: "", importedAt: "" }], defaultVoiceId: "v-1" }))).toBe("跟默认音色（示例音色）");
-    expect(defaultVoiceOptionLabel(view())).toBe("跟默认音色（还没有参考音色）");
   });
 
   test("谁在用：写出 agent 的叫法（秘书的名字占位换成现在的名字）；人多了只列前三个、写共几个；没人用也说明白", () => {
@@ -150,35 +151,36 @@ describe("写成话", () => {
   });
 });
 
-// 471：设置 · 角色与语音的音色库里每个参考音色写哪些角色在用——按角色表里现在生效的音色算（默认角色用全局选中的那个，
-// 没指定音色的、指定的被删了的都跟它），和守护进程同一套
-describe("音色库：哪些角色在用这个音色", () => {
+// 471：一个角色 = 名字 + 一段录音。角色表"声音"那一格是角色自己的那段（默认角色的是全局选中的那段）；
+// 以前导入、现在不是哪个角色自己的录音，列在下面兜底的那一块
+describe("角色自己的录音、没有角色在用的录音", () => {
+  const rec = (id: string) => ({ id, name: `录音${id}`, referenceText: "", durationMs: 3000, sha256: "", importedAt: "" });
   const roles = view({
     roles: [
-      { id: "role-default", name: "阿福", isDefault: true, voiceId: "v-1", voiceName: "音色甲", usedBy: ["secretary"] },
-      { id: "role-xiaoming", name: "小明", isDefault: false, voiceId: "v-2", voiceName: "音色乙", usedBy: [] },
-      // 没指定音色：跟默认的音色甲
-      { id: "role-follow", name: "小周", isDefault: false, voiceId: "v-1", voiceName: "音色甲", usedBy: [] },
+      { id: "role-default", name: "阿福", isDefault: true, voiceId: "v-1", voiceName: "录音v-1", voiceSource: "own", usedBy: ["secretary"] },
+      { id: "role-xiaoming", name: "小明", isDefault: false, voiceId: "v-2", voiceName: "录音v-2", voiceSource: "own", usedBy: [] },
+      // 没传录音：跟默认角色的声音（voiceId 是默认角色那段）
+      { id: "role-follow", name: "小周", isDefault: false, voiceId: "v-1", voiceName: "录音v-1", voiceSource: "default", usedBy: [] },
     ],
-    voices: [
-      { id: "v-1", name: "音色甲", referenceText: "", durationMs: 0, sha256: "", importedAt: "" },
-      { id: "v-2", name: "音色乙", referenceText: "", durationMs: 0, sha256: "", importedAt: "" },
-      { id: "v-3", name: "音色丙", referenceText: "", durationMs: 0, sha256: "", importedAt: "" },
-    ],
+    voices: [rec("v-1"), rec("v-2"), rec("v-3"), rec("v-4")],
     defaultVoiceId: "v-1",
   });
 
-  test("按角色表的顺序列出；默认角色标\"（默认）\"；没有角色用的写一句", () => {
-    expect(rolesUsingVoice(roles, "v-1").map((role) => role.id)).toEqual(["role-default", "role-follow"]);
-    expect(voiceUsageText(roles, "v-1")).toBe("在用的角色：阿福（默认）、小周");
-    expect(voiceUsageText(roles, "v-2")).toBe("在用的角色：小明");
-    expect(rolesUsingVoice(roles, "v-3")).toEqual([]);
-    expect(voiceUsageText(roles, "v-3")).toBe("还没有角色用它");
+  test("自己的录音：有的回那一段，跟默认角色的、没有录音的回 undefined", () => {
+    expect(roleRecording(roles, roles.roles[0]!)?.id).toBe("v-1");
+    expect(roleRecording(roles, roles.roles[1]!)?.id).toBe("v-2");
+    expect(roleRecording(roles, roles.roles[2]!)).toBeUndefined();
+    expect(roleRecording(undefined, roles.roles[1]!)).toBeUndefined();
   });
 
-  test("角色表还没取到：没有角色在用", () => {
-    expect(rolesUsingVoice(undefined, "v-1")).toEqual([]);
-    expect(voiceUsageText(undefined, "v-1")).toBe("还没有角色用它");
+  test("没有角色在用的：不是哪个角色自己的那段，按导入的先后；跟默认的不算占着", () => {
+    expect(unusedRecordings(roles).map((voice) => voice.id)).toEqual(["v-3", "v-4"]);
+    expect(unusedRecordings(view({ ...roles, voices: [rec("v-1"), rec("v-2")] }))).toEqual([]);
+  });
+
+  test("角色表还没取到、语音插件没启用（没有录音清单）：一条都没有", () => {
+    expect(unusedRecordings(undefined)).toEqual([]);
+    expect(unusedRecordings(view({ ...roles, voices: undefined, voiceUnavailable: "语音插件没启用" }))).toEqual([]);
   });
 });
 

@@ -384,7 +384,7 @@ export const notesWebPlugin: WebPluginDefinition = {
   | `pages` | 页面和导航项（`#/more/<id>`，或者自己的地址 `route`） | 记忆、日历 |
   | `tabs` | 主导航里核心留了位置的页签 | 内置浏览器 |
   | `settingsSections` / `settingsPages` | 设置列表里的一块 / 核心设置页的内容。`settingsPages` 的 id 要先加进 `packages/web/src/app/route-hash.ts` 的 `MORE_PAGES`，不然地址不认 | Claude Code、Codex 的设置页 |
-  | `roleVoice` | 设置 · 角色与语音（核心的页面 `packages/web/src/pages/more/RolesPage.tsx`）里语音的那几块：`ImportVoice` 是音色下拉最后一项「导入新音色…」弹出的导入框（导入成了交回新音色，核心让那个角色当场用上），`Sections` 是角色那几块下面的音色库、识别和合成、播放（拿到核心取回的角色表 `view`，导入、删除音色后叫 `onVoicesChanged` 让核心重取）。有它角色表才有音色那一列；停用时页面只剩名字 | 语音（471 起，原来的设置 · 语音并进了这一页） |
+  | `roleVoice` | 设置 · 角色与语音（核心的页面 `packages/web/src/pages/more/RolesPage.tsx`）里语音的那几块。一个角色 = 名字 + 一段录音，名字是核心的、录音归插件：`Cell` 是角色表"声音"那一格（拿到角色表 `view` 和这一行的 `role`：录音多长、试听、换一段 / 上传录音，上传框也在格子里弹，经 store 的 `setAgentRoleVoice` 一步传好），`Pick` 是新建角色框里的录音文件（只选文件交给核心，核心建角色时一起交上去），`Sections` 是角色那几块下面的没有角色在用的录音、识别和合成、播放。有它角色表才有声音那一列；停用时页面只剩名字 | 语音（471 起，原来的设置 · 语音并进了这一页） |
   | `chatItems` / `details` | 对话里一种条目 / 它的详情（种类先在状态层推出来，插件停用时照样推、换成占位） | 记忆的"回忆了 N 条记忆" |
   | `cards` | 一种卡片的画法 | 提醒卡、记忆删除卡 |
   | `boardEntries` | 看板上一种条目和它的菜单 | 提醒、记忆整理 |

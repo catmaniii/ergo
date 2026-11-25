@@ -7,10 +7,15 @@
 // - PUT  /api/agent-roles/<角色 id>       改名 / 换音色（AgentRoleUpdateBody，只写要改的），回 AgentRolesView
 // - DELETE /api/agent-roles/<角色 id>     删一个角色：默认角色、还有 agent 在用的回 400，写明是谁
 // - PUT  /api/agent-roles/assignments/<agent id>  选一个角色（AgentRoleAssignmentBody：roleId，null = 跟默认），回 AgentRolesView
+// - POST /api/agent-roles/<角色 id>/voice 给角色换一段录音（AgentRoleVoiceBody：录音 base64），回 AgentRolesView（471）
+// 471：一个角色 = 名字 + 一段参考录音。用户不再给"音色"单独起名、再去角色里选：上传录音就是这个角色的声音（导入时内部名字取角色名），
+// 换一段时旧的那段没有别的角色在用就删；新建角色可以直接带录音（AgentRoleBody.audioBase64），导入和建角色一起成、一起不成。
 // 名字不合规、音色不存在、语音插件没启用时写音色都回 400 带原因；只读的 agent（任务结束了、项目归档了）分配角色回 400。
 import { type Static, Type } from "typebox";
 import { AGENT_SETTINGS_KINDS } from "./agent-settings.ts";
+import { AGENT_PROFILE_VOICE_SOURCES } from "./agent-profiles.ts";
 import { AgentIdentityView } from "./agent-profiles-schema.ts";
+import { REFERENCE_VOICE_TEXT_MAX } from "./voice.ts";
 import { ReferenceVoice } from "./voice-schema.ts";
 
 /** 配置文件里的一个角色（roles 里的一项） */
@@ -33,10 +38,17 @@ export const AgentRolesFile = Type.Object({
 });
 export type AgentRolesFile = Static<typeof AgentRolesFile>;
 
-/** 新建一个角色（POST /api/agent-roles）：名字必填，音色可以不选（不选 = 跟当前默认音色） */
+/**
+ * 新建一个角色（POST /api/agent-roles）：名字必填；声音三选一——带一段录音（audioBase64，471：导入成它自己的录音，导入不成角色也不建）、
+ * 用一段已经导入的录音（voiceId：以前导入、现在没有角色在用的那些"用它建一个角色"）、都不给（跟默认角色的声音）
+ */
 export const AgentRoleBody = Type.Object({
   name: Type.String(),
   voiceId: Type.Optional(Type.Union([Type.String(), Type.Null()])),
+  /** 录音文件的内容，base64（常见音频都行，同导入参考音色） */
+  audioBase64: Type.Optional(Type.String({ minLength: 1 })),
+  /** 录音的逐字稿（不给就自动识别；同导入参考音色） */
+  referenceText: Type.Optional(Type.String({ minLength: 1, maxLength: REFERENCE_VOICE_TEXT_MAX })),
 });
 export type AgentRoleBody = Static<typeof AgentRoleBody>;
 
@@ -46,6 +58,17 @@ export const AgentRoleUpdateBody = Type.Object({
   voiceId: Type.Optional(Type.Union([Type.String(), Type.Null()])),
 });
 export type AgentRoleUpdateBody = Static<typeof AgentRoleUpdateBody>;
+
+/**
+ * 给角色换一段录音（POST /api/agent-roles/<角色 id>/voice，471）：导入成参考录音（内部名字取角色名，用户看不到）、这个角色当场用上
+ * （默认角色的录音就是全局选中的那段）、旧的那段没有别的角色在用就删掉；中途不成不留下没人用的录音
+ */
+export const AgentRoleVoiceBody = Type.Object({
+  /** 录音文件的内容，base64（常见音频都行；长的自动截一段，同导入参考音色） */
+  audioBase64: Type.String({ minLength: 1 }),
+  referenceText: Type.Optional(Type.String({ minLength: 1, maxLength: REFERENCE_VOICE_TEXT_MAX })),
+});
+export type AgentRoleVoiceBody = Static<typeof AgentRoleVoiceBody>;
 
 /** 设默认角色（PUT /api/agent-roles/default） */
 export const AgentDefaultRoleBody = Type.Object({ roleId: Type.String({ minLength: 1 }) });
@@ -65,6 +88,11 @@ export const AgentRoleView = Type.Object({
   /** 现在生效的参考音色（默认角色 = 全局选中的那个；语音插件没启用时没有） */
   voiceId: Type.Optional(Type.String()),
   voiceName: Type.Optional(Type.String()),
+  /**
+   * 声音从哪来（471）：own 有自己的录音（默认角色 = 全局选中的那段在）、default 跟默认角色的声音（没传过录音，或者传的那段被删了）、
+   * none 一段录音都用不上（默认角色还没有录音、语音插件没启用）
+   */
+  voiceSource: Type.Enum(AGENT_PROFILE_VOICE_SOURCES),
   /** 谁在用（agent id；默认角色含所有没指定角色的 agent） */
   usedBy: Type.Array(Type.String()),
 });

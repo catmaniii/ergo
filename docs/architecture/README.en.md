@@ -538,7 +538,7 @@ The web UI uses **typed slots** and plugins never import each other (`packages/w
 |---|---|---|
 | `pages` pages and routes | Inserted into the core navigation by `order`; the right-hand column when folded into More | Gone from navigation; a still-open address says "The X plugin isn't enabled" |
 | `settingsSections` / `settingsPages` | Sections in the settings list, settings pages drawn by the plugin | Not shown |
-| `roleVoice` | The voice parts of Settings · Roles & voice: the import dialog opened by **Import a new voice…** in a voice dropdown, and the voice library, recognition & synthesis and playback below the roles (471) | No voice column in the roles table; only names are left |
+| `roleVoice` | The voice parts of Settings · Roles & voice (a role is a name plus a recording): the **Voice** cell of the roles table (recording length, listen, replace / upload), the recording file in the new-role box, and below the roles the recordings no role uses, recognition & synthesis and playback (471) | No voice column in the roles table; a new role only takes a name; only names are left |
 | `chatItems` / `details` | Conversation items, detail panel content | Replaced by a one-line placeholder |
 | `cards` | Cards (one component for chat, inbox, task details) | One-line placeholder |
 | `boardEntries` | Board entries and menu items | Consecutive entries in a group collapse into one placeholder |
