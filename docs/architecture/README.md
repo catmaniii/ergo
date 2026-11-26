@@ -222,7 +222,7 @@ npm workspaces 管这几个包。`frontend/` 不是 workspace（鸿蒙工程的 
 
 - **只转发登记过的**（`AppRegistry.register({ name, target, title?, prefix? })`），不是开放代理：`target` 只认本机地址、只到端口。项目服务上线时由内核登记，插件经 `ctx.apps.register`。
 - 鉴权和二狗的页面一样：本机端口照旧信任，外网端口要设备凭证；二狗自己的 cookie（`__Host-ergo-*`）不转给服务，服务也写不了二狗的 cookie。转发时改写 Host、Origin、`Location`、`Set-Cookie` 的 Path，去掉挡嵌入的头；流式响应和 WebSocket 原样接上。
-- **前缀约定**（给写项目服务的人）：浏览器眼里服务在 `/apps/<应用名>/` 下面。默认（`prefix: "strip"`）转发时去掉前缀，服务当自己在根上，页面里**只用相对地址**（`fetch("api/items")`，不写 `/api/items`——以 `/` 开头的会跑到二狗的根上）；要拼绝对地址的读环境变量 `ERGO_BASE_PATH` 或请求头 `X-Forwarded-Prefix`。框架自己有 base 路径的（Vite 的 `base`、Next 的 `basePath`……）把它设成 `ERGO_BASE_PATH`、登记时写 `prefix: "keep"`。不要写死本机地址；服务的 cookie 别用 `__Host-` 前缀。`npm run check:app-prefix` 抓服务首页、列出不在前缀下的地址。
+- **前缀约定**（给写项目服务的人）：浏览器眼里服务在 `/apps/<应用名>/` 下面。默认（`prefix: "strip"`）转发时去掉前缀，服务当自己在根上，页面里**只用相对地址**（`fetch("api/items")`，不写 `/api/items`——以 `/` 开头的会跑到二狗的根上）；要拼绝对地址的读环境变量 `ERGO_BASE_PATH` 或请求头 `X-Forwarded-Prefix`。框架自己有 base 路径的（Vite 的 `base`、Next 的 `basePath`……）把它设成 `ERGO_BASE_PATH`、登记时写 `prefix: "keep"`；自己按 `ERGO_BASE_PATH` 把路由挂在前缀下面的（根上只有一条 302 到前缀）也要写 keep，否则在二狗里打开会原地转圈（转发去掉前缀，服务又跳回前缀）。不要写死本机地址；服务的 cookie 别用 `__Host-` 前缀。前缀下自检（`apps/prefix-check.ts`；`npm run check:app-prefix`、交方案时、上线后都用它）照转发的路径从首页走：路径换算和 `Location` 改写和 `apps/proxy.ts` 共用一套（`upstreamPath`、`rewriteLocation`），不让 fetch 自己跟跳转，一跳一跳地跟（最多 5 跳）；原地转圈、跳太多、跳出前缀、前缀约定写反了（照登记的打不开、换另一种打得开），以及最后那页里不在前缀下的地址都报。负责人每段开头的固定上下文里写着用户在二狗里打开的地址（这一份二狗的本机端口加 `/apps/<应用名>/<首页>`），用户说打不开时先走它。
 - **同源转发的安全取舍（已知，没做）**：服务的页面跑在二狗的源上，它的脚本能带着用户的设备凭证调二狗的接口（凭证是 HttpOnly 的，读不到原值，但能用）。按"功能先跑通、安全后接"，现在只转发负责人建的、用户确认上线的服务；以后改成独立的源（单独的端口或子域名、各自配对或短期转发令牌）。见 [SECURITY.md](../../SECURITY.md)。
 
 ### 记忆系统

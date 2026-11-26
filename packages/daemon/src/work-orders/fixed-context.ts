@@ -1,6 +1,6 @@
 // 负责人每段会话开头的固定上下文：工具包说明、项目规范（第一阶段是一段内置的简短说明；后面
 // 接本项目的规范改写和"有新版规范"的提示）、
-// 项目档案快照（规格摘要、进展、术语表）、上一段的摘要、这次的工单（对话段没有）。重注入块（执行任务时）另由运行时
+// 项目档案快照（规格摘要、进展、术语表）、项目的服务网页（用户在二狗里打开的地址，485）、上一段的摘要、这次的工单（对话段没有）。重注入块（执行任务时）另由运行时
 // 作为上下文消息注入，不在这里。纯函数：读项目档案、取上一段由调用方做好交进来。
 // 每段是一个新的 pi 会话，更早的分段不进上下文：负责人对项目的理解靠项目档案和上一段的摘要。
 // @i18n-ignore-file model：会话分段开始时交给负责人的固定上下文
@@ -40,6 +40,8 @@ export interface FixedContextInput {
   registeredMcp?: string | undefined;
   /** 项目档案里的几份文档的内容（读不到是空串） */
   records: { spec: string; progress: string; glossary: string };
+  /** 485：项目的服务网页那一节（用户在二狗里打开的地址，用户说打不开时先走它）；没有有网页的服务不写 */
+  services?: string | undefined;
   /** 上一段（重置负责人开的段、第一段没有） */
   previous: Pick<MaintainerSegment, "segmentId" | "workOrderId" | "summary"> | undefined;
   /** 工单段：这次的工单 */
@@ -113,6 +115,7 @@ export function fixedContextText(input: FixedContextInput): string {
     snapshot("规格", "spec.md", input.records.spec),
     snapshot("进展", "progress.md", input.records.progress),
     snapshot("术语表", "glossary.md", input.records.glossary),
+    ...(input.services ? [input.services] : []),
     previousLine(input),
     ...(input.callHistory ?? []),
     ...workOrderLines(input.workOrder),

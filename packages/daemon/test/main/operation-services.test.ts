@@ -9,6 +9,8 @@
 // - LSM 版本不支持名下的服务：标"要你手动"，一条 services.* 都不发；
 // - 使用中改方案（更新登记、重启）、停用（撤下、撤掉转发）、重新启用（重新登记、启动）、归档、取消归档、方案里去掉；
 // - 交方案时的校验：工作目录出界、密钥、二狗自己的端口、同名同端口、不守前缀约定（服务正好在跑时自检）整份退回；
+//   485：路由挂在前缀下的网页写成 strip，交方案时在跑的照转发的路径走原地转圈、整份退回；没在跑的上线后查出来通知负责人
+//   （写上用户在二狗里打开的地址），负责人的固定上下文里有这个地址；
 // -使用中的项目在项目卡片、项目页上"启动""关闭"——关闭全部停、取消开机自启，重启守护进程后仍关着；启动重新登记、
 //   恢复开机自启；做到一半又点照最新的来；秘书照用户说的启停（同一个入口）；LSM 没连上、项目停用了的被拒。
 // -二狗接上 LSM 时兜底——电脑重启后 LSM 没拉（替身的 owned.reboot）、LSM 重启后重新接上（替身的 drop），上线了、用户没关的
@@ -45,7 +47,8 @@ import { PROJECT_SERVICE_EVENTS, type ServiceRolloutPayload } from "../../src/pr
 import type { FauxStep } from "../../src/runtime/index.ts";
 import { ManualClock } from "../helpers/clock.ts";
 import { startTestDaemon, type TestDaemon } from "../helpers/daemon.ts";
-import { startFakeApp } from "../helpers/fake-app.ts";
+import { httpRequest } from "../helpers/browser-http.ts";
+import { startFakeApp, startGalleryApp } from "../helpers/fake-app.ts";
 import { TestFrontend } from "../helpers/frontend.ts";
 import { type LsmStandIn, startLsmStandIn } from "../helpers/lsm-stand-in.ts";
 import { freePort } from "../helpers/ports.ts";
@@ -505,6 +508,60 @@ describe("交带服务的运营方案时的校验", () => {
     expect(later.text).toContain(`服务「简报站」现在没在跑（本机端口 ${idle} 没有响应），没做前缀下自检`);
     expect(td.daemon.operations.pendingBuildPlan("p-1")?.items[0]).toMatchObject({ key: "site", service: { cwd: d.siteDir, autostart: true } });
   }, 60_000);
+
+  it("485：路由挂在前缀下（根上 302 到前缀）的网页写成 strip——交方案时服务在跑：照转发的路径走原地转圈，整份退回、写明要写 keep；没在跑的收下，上线后自检查出来通知负责人，写上用户在二狗里打开的地址；负责人的固定上下文里有这个地址", async () => {
+    const d = dirs();
+    const lsm = await startLsmStandIn({ owned: true, heartbeatIntervalMs: 60_000 });
+    const port = await freePort();
+    const td = await startTestDaemon({ clock: new ManualClock(START), reuse: { dataDir: d.dataDir, homeDir: d.homeDir }, env: lsm.env, secretary: [say("好的")], maintainer: () => [ECHO, ECHO, ECHO, ECHO] });
+    buildingProject(td);
+    const frontend = await connect(td);
+    await lsm.waitFor((m) => m.type === "hello", "握手");
+    const userUrl = `${td.url}/apps/p-1-site/`;
+
+    // 交方案时服务正好在跑：直连能打开，照转发的路径走却原地转圈——整份退回，写明要写 keep
+    const running = await startGalleryApp("/apps/p-1-site", port);
+    const looped = await propose(td, [site(port)]);
+    expect(looped.isError).toBe(true);
+    expect(looped.text).toContain("第 1 条「简报站」：网页没守前缀约定");
+    expect(looped.text).toContain("在二狗里打开会原地转圈（浏览器一直跳，白屏）：又跳回了走过的 /apps/p-1-site/");
+    expect(looped.text).toContain("服务把页面挂在了前缀下面（按 ERGO_BASE_PATH 挂路由），web.prefix 要写 keep");
+    await running.close();
+
+    // 没在跑（负责人在别的端口上自己测）：收下，上线后再查
+    const later = await propose(td, [site(port)]);
+    expect(accepted(later)).toBe(true);
+    expect(later.text).toContain("没做前缀下自检");
+    // 服务起在登记的端口上（LSM 替身不起进程），建设做完、确认并转入使用
+    const gallery = await startGalleryApp("/apps/p-1-site", port);
+    finishBuild(td);
+    const card = await eventually(() => cardsOf(frontend), (c) => c.type === "build_done", "“首版做完了”卡");
+    ok(await frontend.cardAction({ cardId: card.id, action: "put_in_use", expectedVersion: card.version }, "k-put"));
+    await untilService(td, (v) => v.rollout === "live", "上线");
+
+    // 经二狗打开确实原地跳：转给服务的是 /，服务跳回 /apps/p-1-site/
+    const opened = await httpRequest(td.url, "/apps/p-1-site/");
+    expect({ status: opened.status, location: opened.headers.location }).toEqual({ status: 302, location: "/apps/p-1-site/" });
+    expect(gallery.seen.at(-1)).toMatchObject({ url: "/" });
+
+    // 上线后的自检查出来：通知负责人（不挡上线），写上报告和用户在二狗里打开的地址
+    const noticeText = "服务「简报站」（p-1-site）上线了，但首页的前缀下自检没过";
+    await waitUntil(() => messagesOf(frontend, PM1).some((m) => textOf(m).includes(noticeText)), { timeoutMs: 20_000, describe: () => "负责人收到前缀下自检的通知" });
+    const notice = textOf(messagesOf(frontend, PM1).find((m) => textOf(m).includes(noticeText))!);
+    expect(notice).toContain("在二狗里打开会原地转圈");
+    expect(notice).toContain("web.prefix 要写 keep");
+    expect(notice).toContain(`用户说打不开时，先走用户走的这条路：${userUrl}`);
+    expect(notice).toContain(`直连 127.0.0.1:${port} 不经过转发`);
+    expect(serviceNow(td)).toMatchObject({ rollout: "live" });
+
+    // 负责人被通知唤起：这一段开头的固定上下文里写着用户在二狗里打开的地址
+    await waitUntil(() => messagesOf(frontend, PM1).some((m) => m.message.speaker === "agent" && textOf(m).includes("【固定上下文】")), { timeoutMs: 30_000, describe: () => "负责人处理通知" });
+    await settled(td, "pm-1");
+    const echo = textOf(messagesOf(frontend, PM1).find((m) => m.message.speaker === "agent" && textOf(m).includes("【固定上下文】"))!);
+    expect(echo).toContain("项目的服务网页（用户在二狗里打开的地址，经二狗本机端口转发）：");
+    expect(echo).toContain(`- 服务「简报站」（p-1-site，端口 ${port}，前缀约定 strip）：${userUrl}`);
+    expect(echo).toContain("用户说打不开时，先走上面这个地址");
+  }, 120_000);
 });
 
 /** 257：发一次启动 / 关闭（和项目卡片、项目页上的按钮发的一样） */

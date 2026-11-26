@@ -52,8 +52,8 @@ export function isLoopbackHost(hostname: string): boolean {
   return LOOPBACK.has(hostname.toLowerCase());
 }
 
-/** 地址 → 登记着的样子；不是本机的、不只到端口的抛错 */
-function resolve(app: AppRegistration): RegisteredApp {
+/** 地址 → 登记着的样子；不是本机的、不只到端口的抛错（前缀下自检照登记的样子走转发的路径，也用它） */
+export function resolveApp(app: AppRegistration): RegisteredApp {
   // @i18n-ignore-start log：登记出错只进日志（编程错误）
   if (!isAppName(app.name)) throw new Error(`应用名 ${JSON.stringify(app.name)} 不对：只能用小写字母、数字、连字符，字母或数字开头结尾，最长 63`);
   let url: URL;
@@ -84,7 +84,7 @@ export function createAppRegistry(): AppRegistry {
   const listeners = new Set<(name: string) => void>();
   return {
     register(app) {
-      const entry = resolve(app);
+      const entry = resolveApp(app);
       if (apps.has(entry.name)) throw new Error(`应用 ${entry.name} 已经登记了（要换地址先撤掉原来的）`); // @i18n-ignore log：编程错误
       apps.set(entry.name, entry);
       return () => {

@@ -109,6 +109,8 @@ export interface OpsLayer {
   checkTool(scope: { projectId: string; maintainerId: string }): HostTool;
   /** 项目负责人查自己项目的服务最近报的事件：绑在它维护的项目上 */
   serviceEventsTool(projectId: string): HostTool;
+  /** 485：项目负责人每段开头固定上下文里"项目的服务"那一节（用户在二狗里打开的地址）；没有有网页的服务是 undefined */
+  servicesContext(projectId: string): string | undefined;
   /** 网关的 POST /api/service-events：项目的服务报事件 */
   readonly serviceEvents: ServiceEventsApi;
   /** 项目自动转的 MCP：算出来的登记（MCP 模块现读时合进去）、这个项目自己的那个、网关的 POST /api/project-ops-mcp */
@@ -138,6 +140,8 @@ export function createOpsLayer(ctx: OpsLayerContext, deps: OpsLayerDeps): OpsLay
   // 给前端看的样子变了推项目列表频道的临时事件。接入层建在最后（开好端口之后）：start 交来，那时才开始做
   let lsm: LsmServices | undefined;
   let ports: { local: number; external: number } | undefined;
+  // 二狗本机端口的地址（网关开好之后实际监听的，多份二狗各是各的）：截服务首页、告诉负责人用户在二狗里打开的地址都用它
+  const localUrl = () => (ports ? `http://${LOCAL_HOST}:${ports.local}` : undefined);
   // 服务报事件：凭证按服务发，上线时注入；地址是网关开好之后实际的本机端口
   const serviceEvents = createServiceEvents({ store, project: (projectId) => projects.get(projectId), secretsDir: deps.secretsDir, stateDir: deps.serviceEvents.stateDir, desk: deps.serviceEvents.desk, thresholds: deps.serviceEvents.thresholds, clock, log });
   const projectServices = createProjectServices({
@@ -148,6 +152,7 @@ export function createOpsLayer(ctx: OpsLayerContext, deps: OpsLayerDeps): OpsLay
     nodePath: process.execPath,
     project: (projectId) => projects.get(projectId),
     prefixCheck: checkAppPrefix,
+    localUrl,
     healthCheck: serviceHealthy,
     publish: (services) => deps.notifications.publish(servicesFrameOf(services)),
     clock,
@@ -158,7 +163,7 @@ export function createOpsLayer(ctx: OpsLayerContext, deps: OpsLayerDeps): OpsLay
     thumbnails: {
       dir: deps.thumbnailsDir,
       capture: deps.serviceThumbnail ?? ((url, signal) => captureServiceHome(deps.browser(), url, signal, deps.localToken ? { [LOCAL_TOKEN_HEADER]: deps.localToken() } : undefined)),
-      baseUrl: () => (ports ? `http://${LOCAL_HOST}:${ports.local}` : undefined),
+      baseUrl: localUrl,
     },
     events: { service: serviceEvents, url: () => (ports ? `http://${LOCAL_HOST}:${ports.local}${HTTP_PATHS.serviceEvents}` : undefined) },
   });
@@ -230,6 +235,7 @@ export function createOpsLayer(ctx: OpsLayerContext, deps: OpsLayerDeps): OpsLay
     },
     checkTool: (scope) => projectOps.checkTool(scope),
     serviceEventsTool: (projectId) => serviceEvents.tool(projectId),
+    servicesContext: (projectId) => projectServices.maintainerContext(projectId),
     serviceEvents,
     opsMcp,
     requests: {
