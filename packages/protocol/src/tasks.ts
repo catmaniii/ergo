@@ -292,6 +292,8 @@ export const TASK_CHANGES = [
   "runtime_set",
   // 从运行时已有的会话接管来的（Task.takeover）交还了、收回了（状态不变）
   "takeover_set",
+  // 它属于（涉及）的项目改名了（482，系统做的）：没结束的任务上记着的项目名（Task.internal.projectName、Task.projects 里的那一个）跟着换，状态不变
+  "project_renamed",
 ] as const;
 export type TaskChange = (typeof TASK_CHANGES)[number];
 

@@ -115,6 +115,9 @@ export type VoiceAnnounceProjects = Pick<ProjectService, "buildVoiceAnnounce">;
 /** 归档、删除项目：秘书的快速动作要的几样（要先停掉哪些、照项目页上的归档、只往待办放删除的二次确认） */
 export type ArchiveDeleteProjects = Pick<ProjectService, "archiveStops" | "prepareArchive" | "prepareDelete">;
 
+/** 改名（482）：秘书的快速动作要的那一样（照项目页上的改名，不追加：和快速动作卡、操作记录同一事务） */
+export type RenameProjects = Pick<ProjectService, "buildRename">;
+
 // —— 4. 运营手段的类型（插件宿主的 ctx.operationMeans 登记口，ADR-0028）——
 export type { OperationMeans } from "../operations/means.ts";
 

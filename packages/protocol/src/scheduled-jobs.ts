@@ -91,9 +91,10 @@ export const MANUAL_TRIGGER_SOURCE = "manual";
  * 到点（一次运行进了队列，下一次的时间跟着往后算）、运行开始、运行结束（成功或失败；连续失败到了次数时同一事务自动暂停）、
  * 下一次的时间重算了（"按我的工作日"的时间表在工作日历变了之后，系统做的；也是用户改了时间表，用户做的）；
  * 迁移（以前的定时作业有了它的定时触发的普通任务）、
- * 合并（上一次还没跑完、又来了触发：并进还排着的那一次）、一次运行里汇报了一步（定时触发的流程的 report_step）
+ * 合并（上一次还没跑完、又来了触发：并进还排着的那一次）、一次运行里汇报了一步（定时触发的流程的 report_step）、
+ * 它属于的项目改名了（482，系统做的：没取消的触发登记上记着的项目名跟着换）
  */
-export const SCHEDULED_JOB_CHANGES = ["registered", "paused", "resumed", "cancelled", "triggered", "run_started", "run_finished", "rescheduled", "migrated", "merged", "run_step"] as const;
+export const SCHEDULED_JOB_CHANGES = ["registered", "paused", "resumed", "cancelled", "triggered", "run_started", "run_finished", "rescheduled", "migrated", "merged", "run_step", "project_renamed"] as const;
 export type ScheduledJobChange = (typeof SCHEDULED_JOB_CHANGES)[number];
 
 /** 用户在看板上对定时触发的任务的动作（scheduled_job_action 请求）：暂停、恢复、取消（任务随之取消） */

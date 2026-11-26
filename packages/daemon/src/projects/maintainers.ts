@@ -103,8 +103,11 @@ import { DOING_INTERNAL, DOING_PROJECT_CHAT, doingInternalRun, doingRunWorkOrder
 import { projectSender } from "../secretary/letters.ts";
 import { runLabel } from "../scheduled-jobs/texts.ts";
 
-/** 项目里决定负责人装配的那几项（类型、工作目录、工具包、立项书确认没有） */
-const shapeOf = (project: Project) => JSON.stringify([project.kind, project.workdir, project.toolkit, project.charterConfirmed]);
+/**
+ * 项目里决定负责人装配的那几项（类型、工作目录、工具包、立项书确认没有）；还有名字（482：改了名，系统提示里的项目名和"以前叫什么"跟着换，
+ * 下一条输入之前按新的系统提示重新拉起）
+ */
+const shapeOf = (project: Project) => JSON.stringify([project.kind, project.workdir, project.toolkit, project.charterConfirmed, project.name]);
 
 /** 这张工单要照任务确认的计划做：执行的、别的任务的负责人派来的改动；起草计划的不是 */
 const followsPlan = (wo: WorkOrder | undefined): wo is TaskWorkOrder => wo !== undefined && (wo.source === "task_maintainer" || wo.kind === "execute");
@@ -118,8 +121,8 @@ const executingToolkit = (options: ProjectMaintainersOptions, maintainerId: stri
   return followsPlan(wo) ? options.host.tasks.confirmedPlan(wo.taskId)?.plan.toolkit : undefined;
 };
 
-/** 这些项目变化改了负责人的装配（项目类型、工作目录、工具包）：子进程按旧的装配拉起的，按新的装配重新拉起 */
-const RESHAPING_CHANGES: ReadonlySet<ProjectEventPayload["change"]> = new Set(["charter_confirmed", "building_started", "toolkit_changed"]);
+/** 这些项目变化改了负责人的装配（项目类型、工作目录、工具包；改名改了系统提示）：子进程按旧的装配拉起的，按新的装配重新拉起 */
+const RESHAPING_CHANGES: ReadonlySet<ProjectEventPayload["change"]> = new Set(["charter_confirmed", "building_started", "toolkit_changed", "renamed"]);
 
 /** 任务的这些变化可能改了它现在生效的计划里的工具包（计划变更确认、自行调整计划、直接改工具包和增减 skill） */
 const PLAN_CHANGES: ReadonlySet<TaskEventPayload["change"]> = new Set(["plan_changed", "plan_revised", "toolkit_changed"]);

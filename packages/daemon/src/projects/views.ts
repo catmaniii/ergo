@@ -134,6 +134,15 @@ export function projectOfMaintainer(db: ReadonlyDatabase, maintainerId: string):
   return row && { project: JSON.parse(row.project) as Project, deleted: row.deleted === 1 };
 }
 
+/**
+ * 没删掉的项目里以前叫过这个名字的（改名之前的，482）：只有一个对得上才算（几个项目先后用过同一个旧名就认不出，算没有）。
+ * 计划、任务书里还写着旧名字的照样认得出是哪个项目；现在叫这个名字的优先（调用方先查 projectNamed）
+ */
+export function projectFormerlyNamed(db: ReadonlyDatabase, name: string): Project | undefined {
+  const found = listProjects(db).filter((p) => (p.renames ?? []).some((r) => r.from === name));
+  return found.length === 1 ? found[0] : undefined;
+}
+
 /** 没删掉的项目里有没有叫这个名字的 */
 export function projectNamed(db: ReadonlyDatabase, name: string): Project | undefined {
   const row = db.get<ProjectRow>("SELECT project, deleted FROM projects WHERE deleted = 0 AND name = ?", name);

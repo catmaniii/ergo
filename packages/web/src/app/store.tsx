@@ -30,6 +30,7 @@ import {
   type SwitchBranchResult,
   type RunJobNowResult,
   type SetProjectVoiceAnnounceResult,
+  type RenameProjectResult,
   type SetVoiceAnnounceResult,
   type ScheduledJobAction,
   resumeCursors,
@@ -140,6 +141,8 @@ interface Store {
   /** 任务操作菜单里的"跑完自动播报：开 / 关"；被拒时原因出现在 ui.failures 里，这里也拒绝 */
   setVoiceAnnounce(taskId: string, on: boolean): Promise<SetVoiceAnnounceResult>;
   setProjectVoiceAnnounce(projectId: string, on: boolean): Promise<SetProjectVoiceAnnounceResult>;
+  /** 项目一览菜单、项目档案里的"改名"（482）：马上生效；重名之类被拒时原因出现在 ui.failures 里，这里也拒绝 */
+  renameProject(projectId: string, name: string): Promise<RenameProjectResult>;
   /** 这台设备上看到了会话的哪一条：先记上（"秘书"页签的红点马上消失），不报给守护进程 */
   seeRead(conversation: ConversationId, seq: number): void;
   /** 把看到哪一条报给守护进程：已读位置随后在已读位置频道推来，几台设备一起 */
@@ -459,6 +462,7 @@ export function StoreProvider({ connection, http, snapshots, chatCache, children
   const runJobNow = useCallback((jobId: string) => connection.runJobNow({ jobId, idempotencyKey: newKey() }), [connection]);
   const setVoiceAnnounce = useCallback((taskId: string, on: boolean) => connection.setVoiceAnnounce({ taskId, on, idempotencyKey: newKey() }), [connection]);
   const setProjectVoiceAnnounce = useCallback((projectId: string, on: boolean) => connection.setProjectVoiceAnnounce({ projectId, on, idempotencyKey: newKey() }), [connection]);
+  const renameProject = useCallback((projectId: string, name: string) => connection.renameProject({ projectId, name, idempotencyKey: newKey() }), [connection]);
   const seeAlert = useCallback((id: string) => dispatch({ kind: "alert_seen", id }), []);
   const seeRead = useCallback((conversation: ConversationId, seq: number) => dispatch({ kind: "read_seen", conversation, seq }), []);
   const markRead = useCallback((conversation: ConversationId, seq: number) => connection.markRead({ conversation, seq, idempotencyKey: newKey() }), [connection]);
@@ -585,6 +589,7 @@ export function StoreProvider({ connection, http, snapshots, chatCache, children
       runJobNow,
       setVoiceAnnounce,
       setProjectVoiceAnnounce,
+      renameProject,
       seeRead,
       markRead,
       showAlert,
@@ -613,7 +618,7 @@ export function StoreProvider({ connection, http, snapshots, chatCache, children
       chatCacheStats,
       reconnect,
     }),
-    [ui, sendMessage, cardAction, inboxAction, deviceBatchAction, startTask, createReminder, taskAction, taskBatchAction, reminderAction, updateWatchCategories, newProject, convertTaskToProject, projectAction, projectServicesAction, resetMaintainer, watchChannels, retryVoice, stopReply, rollbackSession, switchBranch, requestEffectUndo, loadBranch, removeQueued, reorderQueued, setToolkit, scheduledJobAction, rescheduleJob, runJobNow, setVoiceAnnounce, setProjectVoiceAnnounce, seeRead, markRead, showAlert, seeSecretaryTurn, seeAlert, seeFailure, seeAgentVoiceArrival, notePageUpdate, loadOlder, loadCalendarMonth, loadVoiceModels, loadAgentRoles, createAgentRole, setAgentRoleVoice, updateAgentRole, deleteAgentRole, setDefaultAgentRole, assignAgentRole, loadUserName, saveUserName, quoteCard, unquoteCard, http, daemonInfo, connectionStats, chatCacheStats, reconnect],
+    [ui, sendMessage, cardAction, inboxAction, deviceBatchAction, startTask, createReminder, taskAction, taskBatchAction, reminderAction, updateWatchCategories, newProject, convertTaskToProject, projectAction, projectServicesAction, resetMaintainer, watchChannels, retryVoice, stopReply, rollbackSession, switchBranch, requestEffectUndo, loadBranch, removeQueued, reorderQueued, setToolkit, scheduledJobAction, rescheduleJob, runJobNow, setVoiceAnnounce, setProjectVoiceAnnounce, renameProject, seeRead, markRead, showAlert, seeSecretaryTurn, seeAlert, seeFailure, seeAgentVoiceArrival, notePageUpdate, loadOlder, loadCalendarMonth, loadVoiceModels, loadAgentRoles, createAgentRole, setAgentRoleVoice, updateAgentRole, deleteAgentRole, setDefaultAgentRole, assignAgentRole, loadUserName, saveUserName, quoteCard, unquoteCard, http, daemonInfo, connectionStats, chatCacheStats, reconnect],
   );
   return <StoreContext.Provider value={store}>{children}</StoreContext.Provider>;
 }

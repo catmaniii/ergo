@@ -5,12 +5,13 @@
 // - 五种卡的负载：建议立项卡（suggest_project）、立项书卡（charter）、"首版做完了"卡（build_done，带着
 //   负责人建设期间交的运营方案；带着转运营检查清单）、"转入使用"确认卡（go_live）、"立项要求变更"卡
 //   （charter_change）；"运营方案变更"卡在 operations-schema.ts；
-// - 三个请求：点"新建项目"（new_project）、任务转为项目（convert_task_to_project）、项目页上的动作（project_action）。
+// - 三个请求：点"新建项目"（new_project）、任务转为项目（convert_task_to_project）、项目页上的动作（project_action）；
+//   还有改名（rename_project，482）。
 // 名字（状态、类型、动作、变化）在 projects.ts。
 import { type Static, Type } from "typebox";
 import { OperationResult, OperationsPlanView, ProjectOperations } from "./operations-schema.ts";
 import { STANDARD_CHECKLIST_ITEMS } from "./project-standard.ts";
-import { BUILD_DONE_CHOICES, GO_LIVE_BY, GO_LIVE_CHOICES, PROJECT_ACTIONS, PROJECT_CHANGES, PROJECT_KINDS, PROJECT_ORIGINS, PROJECT_STATES } from "./projects.ts";
+import { BUILD_DONE_CHOICES, GO_LIVE_BY, GO_LIVE_CHOICES, PROJECT_ACTIONS, PROJECT_CHANGES, PROJECT_KINDS, PROJECT_NAME_MAX, PROJECT_ORIGINS, PROJECT_STATES } from "./projects.ts";
 import { RuntimeOptions, RuntimeTakeover, WorkFolderChoice } from "./runtime-schema.ts";
 import { PlanToolkit } from "./task-schema.ts";
 import { TASK_ACTORS } from "./tasks.ts";
@@ -18,8 +19,7 @@ import { USER_WORDS_MAX, VerifiedUserWords } from "./user-words.ts";
 
 const ProjectStateSchema = Type.Enum(PROJECT_STATES);
 
-/** 项目名、一句话目标的长度 */
-export const PROJECT_NAME_MAX = 40;
+/** 一句话目标的长度（项目名的长度 PROJECT_NAME_MAX 在 projects.ts：改名的规矩也用它） */
 export const PROJECT_GOAL_MAX = 300;
 /** 建议立项卡上用户的原话最多多少字 */
 export const PROJECT_USER_WORDS_MAX = 2000;
@@ -30,6 +30,10 @@ export const PROJECT_USER_WORDS_MAX = 2000;
  */
 export const ProjectWorkdir = Type.Object({ external: Type.Boolean(), path: Type.Optional(Type.String()) });
 export type ProjectWorkdir = Static<typeof ProjectWorkdir>;
+
+/** 一次改名（Project.renames）：从什么改成什么、谁改的、什么时候 */
+export const ProjectRename = Type.Object({ from: Type.String(), to: Type.String(), by: Type.Enum(TASK_ACTORS), at: Type.String() });
+export type ProjectRename = Static<typeof ProjectRename>;
 
 /** 项目列表上的一个项目（project 事件里是它的最新状态） */
 export const Project = Type.Object({
@@ -88,6 +92,11 @@ export const Project = Type.Object({
    * 关着（不写）照旧是文字、问要不要念
    */
   voiceAnnounce: Type.Optional(Type.Boolean()),
+  /**
+   * 改过名（482）：每次一条，按先后——从什么改成什么、谁改的（你在项目一览、项目档案里改的是 user，秘书照你说的改的是 secretary）、
+   * 什么时候。项目档案里列着；负责人的系统提示里写明以前叫什么；计划里还写着旧名字的照样认得出是这个项目。没改过的没有
+   */
+  renames: Type.Optional(Type.Array(ProjectRename)),
   createdAt: Type.String(),
   updatedAt: Type.String(),
 });
@@ -325,6 +334,17 @@ export type SetProjectVoiceAnnounceParams = Static<typeof SetProjectVoiceAnnounc
 /** 开关之后的样子（同一幂等键重发拿到同一个结果；本来就是这样的不另记） */
 export const SetProjectVoiceAnnounceResult = Type.Object({ projectId: Type.String(), on: Type.Boolean() });
 export type SetProjectVoiceAnnounceResult = Static<typeof SetProjectVoiceAnnounceResult>;
+
+/**
+ * 改名（rename_project，482）：项目一览卡片的菜单、项目档案里的"改名"。任何状态都能改（删掉的没有了）；名字空的、和现在一样的、
+ * 和别的没删掉的项目重名的、太长的被拒（projects.ts 的 projectRenameProblem）。不出确认卡、不进待办，马上生效
+ */
+export const RenameProjectParams = Type.Object({ projectId: Type.String({ minLength: 1 }), name: Type.String({ minLength: 1, maxLength: PROJECT_NAME_MAX * 2 }) });
+export type RenameProjectParams = Static<typeof RenameProjectParams>;
+
+/** 改完的名字（同一幂等键重发拿到同一个结果） */
+export const RenameProjectResult = Type.Object({ projectId: Type.String(), name: Type.String() });
+export type RenameProjectResult = Static<typeof RenameProjectResult>;
 
 /** 重置负责人（projects.ts 的 canResetMaintainer）：项目状态不变，负责人新开一段会话 */
 export const ResetMaintainerParams = Type.Object({ projectId: Type.String({ minLength: 1 }) });

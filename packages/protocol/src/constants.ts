@@ -368,6 +368,8 @@ export const METHODS = {
   setVoiceAnnounce: "set_voice_announce",
   /** 开关项目的自动播报：开着时负责人的进展来信，秘书直接念（用负责人的声音），不问 */
   setProjectVoiceAnnounce: "set_project_voice_announce",
+  /** 项目一览卡片的菜单、项目档案里的"改名"：只改名字，编号、工作目录、档案都不动；马上生效（482） */
+  renameProject: "rename_project",
   /** 发起对话框里选了"只提醒我"：建一条简单提醒（不用 agent，到点只发通知），时间表和定时触发的任务同一套 */
   createReminder: "create_reminder",
   /**
@@ -437,6 +439,7 @@ export const METHODS_REQUIRING_IDEMPOTENCY_KEY = [
   METHODS.runJobNow,
   METHODS.setVoiceAnnounce,
   METHODS.setProjectVoiceAnnounce,
+  METHODS.renameProject,
   METHODS.createReminder,
   METHODS.reminderAction,
   METHODS.markRead,

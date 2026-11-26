@@ -947,8 +947,8 @@ const planEvent = (d: Draft, planned: { planId: string; revision: number; plan: 
   d.events.push({ channel: CHANNELS.board, type: EVENT_TYPES.taskPlan, payload });
 };
 
-/** 不算进展的任务变化（无进展的计时不因它们重新开始）：计数本身、拉回；用户开关跑完自动播报 */
-const STALL_NEUTRAL: readonly TaskChange[] = ["nudged", "progressed", "pulled_back", "rejection_counted", "steps_inferred", "voice_announce_set"];
+/** 不算进展的任务变化（无进展的计时不因它们重新开始）：计数本身、拉回；用户开关跑完自动播报；它属于的项目改名了（482） */
+const STALL_NEUTRAL: readonly TaskChange[] = ["nudged", "progressed", "pulled_back", "rejection_counted", "steps_inferred", "voice_announce_set", "project_renamed"];
 
 /** 同一阶段已经通过的脚本检查（交给评审一起看）：标准、命令、结果（输出截短） */
 function scriptChecks(planStage: Plan["stages"][number], results: readonly AcceptanceVerdict[]): string[] {

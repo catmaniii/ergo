@@ -30,7 +30,7 @@ A project goes like this:
 
 **Start**, **Shut down**, **Open “X”** and the expand button on a card work directly without opening the project. Clicking anywhere else on the card opens the project.
 
-**Managing a project:** long-press a card on a phone, or right-click it on a computer. A menu shows what you can do with that project right now: **Start building**, **Put in use…**, **Retire**, **Reactivate**, **Archive**, **Unarchive**, **Delete**. It's the same set as the buttons in the project records and works the same way (see [Archiving and deleting](#archiving-and-deleting)). Releasing a long press doesn't open the project, and pressing **Start**, **Shut down** or **Open “X”** doesn't bring up the menu.
+**Managing a project:** long-press a card on a phone, or right-click it on a computer. A menu shows what you can do with that project right now: **Start building**, **Put in use…**, **Retire**, **Reactivate**, **Archive**, **Unarchive**, **Rename**, **Delete**. It's the same set as the buttons in the project records and works the same way (see [Renaming](#renaming) and [Archiving and deleting](#archiving-and-deleting)). Releasing a long press doesn't open the project, and pressing **Start**, **Shut down** or **Open “X”** doesn't bring up the menu.
 
 ## Starting a project
 
@@ -452,6 +452,35 @@ Each one shows its number, title, status, who it's from and which task it belong
 
 1. Click **Retire**. Services are taken down, entry points are removed and scheduled tasks are paused.
 2. When you need it again, click **Reactivate**. Services go back online, scheduled tasks resume, and it returns to In use.
+
+## Renaming
+
+**What it is:** give a project a different name. Only the name changes; nothing inside the project is touched.
+
+**Where to open it:** **Rename** at the top of the project records, or long-press (phone) / right-click (computer) a project card in the project overview and pick **Rename**. Projects that are being built, in use, retired or archived can all be renamed.
+
+1. Click **Rename**. A box opens with the current name.
+2. Type the new name and click **Rename**. It takes effect right away, and a note says “Renamed to “new name””. There's nothing more to confirm and nothing goes to Inbox.
+   - If the name is empty or unchanged, **Rename** can't be clicked.
+   - If another project already has that name (archived ones count), the box says “There's already a project called “X”; pick another name”.
+   - A name can be at most 40 characters.
+
+**What switches to the new name:**
+
+- The project card in the overview, the title of the project dialog, and the project records;
+- Cards and Inbox items still waiting for you: the project name on them and the line saying where they're from;
+- "Which project it belongs to" on tasks that haven't ended, on scheduled tasks and in the calendar;
+- The project owner: from its next turn it works with the new name and knows what the project used to be called. The assistant finds the project by its new name.
+
+**What stays the same:**
+
+- The project ID and working folder. A folder named after the old name isn't renamed or moved.
+- The charter, the files in the project records, services, history and the owner's conversation.
+- Earlier messages, cards and Inbox items you've already handled, and tasks that have ended still show the name from that time.
+
+The top of the project records lists the renames: when, who did it, and from what to what.
+
+**Asking ergo to do it:** say “rename the photo library to Photo sorting” in the chat. If you named the new name clearly, it renames right away and shows a card saying what it changed. If the new name is its own idea, or you weren't clear, it shows a card first and only renames after you click **Run**.
 
 ## Archiving and deleting
 

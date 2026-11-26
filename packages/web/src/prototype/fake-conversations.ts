@@ -596,6 +596,25 @@ export const FAKE_CARDS: Card[] = [
     categories: [],
     disposition: "ask_first",
   } satisfies QuickActionCardPayload),
+  // 秘书替你改名（482）：你明确说了新名字，直接改、出一张结果卡（假项目 p-travel 的改名记录里也记着这一次）
+  card(
+    "c-qa-rename",
+    "quick_action",
+    {
+      actionId: "qa-fake-rename",
+      conversation: "secretary",
+      action: { type: "rename_project", params: { projectId: "p-travel", name: "旅行攻略本" } },
+      name: "项目改名",
+      title: "把项目 p-travel「出行记录」改名为「旅行攻略本」",
+      target: "p-travel「出行记录」",
+      content: "改名为「旅行攻略本」：只改名字，项目编号、工作目录、档案、服务都不动",
+      explicit: true,
+      categories: [],
+      disposition: "do",
+      result: "已把项目 p-travel「出行记录」改名为「旅行攻略本」",
+    } satisfies QuickActionCardPayload,
+    { version: 1, status: "handled", outcome: { action: "execute" }, handledAt: at("10-07", "22:12") },
+  ),
   card("c-st-1", "suggest_task", { title: "每周自动导出并汇总银行账单", why: "这周你手动导出了三次账单，每次都在晚上 10 点以后。", taskId: "t-bills" } satisfies SuggestTaskPayload, {
     version: 2,
     status: "handled",
@@ -2383,6 +2402,19 @@ const SECRETARY_FOLDER_GRANT: MessageEnvelope[] = [
       toolAs("call-archive-photos", "propose_quick_action", 'type=archive_project params={"project":"相册库"}', { nature: "act", result: "等用户确认：归档项目 p-photos「相册库」。卡片已经放进聊天和待办，用户确认后由运行时执行。" }),
       text("相册库里还有两个任务在做，归档会先把它们停掉。你在卡上确认了我才归档："),
       cardRef("c-qa-archive"),
+    ],
+  },
+  // 秘书替你改名（482）：明确说了新名字的直接改，出一张结果卡
+  { id: "msg-rename-ask", conversation: S, speaker: "user", time: at("10-07", "22:12"), parts: [text("把出行记录改名叫旅行攻略本")] },
+  {
+    id: "msg-rename-reply",
+    conversation: S,
+    speaker: "agent",
+    time: at("10-07", "22:12"),
+    parts: [
+      toolAs("call-rename-travel", "propose_quick_action", 'type=rename_project params={"project":"出行记录","name":"旅行攻略本"}', { nature: "act", result: "已执行：已把项目 p-travel「出行记录」改名为「旅行攻略本」" }),
+      text("改好了，现在叫「旅行攻略本」。只改了名字，里面的档案、文件夹都没动："),
+      cardRef("c-qa-rename"),
     ],
   },
 ];

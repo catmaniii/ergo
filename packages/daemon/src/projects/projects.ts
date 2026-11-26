@@ -121,6 +121,11 @@ import {
   type ResetMaintainerResult,
   type SetProjectVoiceAnnounceParams,
   type SetProjectVoiceAnnounceResult,
+  type RenameProjectParams,
+  type RenameProjectResult,
+  projectNameDraft,
+  projectRenameProblem,
+  projectRenameProblemText,
   type Task,
   type TaskActor,
   toolkitBashWording,
@@ -159,6 +164,7 @@ import type { DeletionParticipants } from "../deletion/participants.ts";
 import { deleteProject, type MaintainerSuspension } from "./deletion.ts";
 import { CHARTER_EVENTS, CHARTERS_CHANNEL, type CharterDecidedPayload, type CharterSubmittedPayload } from "./events.ts";
 import { createProjectDirectory } from "./directory.ts";
+import { renameFollowEvents } from "./rename.ts";
 import { charterForWorkdir, ensureProjectRecords, preservePaths, type ProjectRecordsPaths, projectWorkdir, writeConfirmedCharter } from "./records.ts";
 import { type ChecklistPlan, goLiveChecklist, projectStandardView } from "./standard.ts";
 import { buildTaskNote, charterBuildText, kickoffNote, kickoffOpeningText, nextBuildNote, nextBuildText } from "./texts.ts";
@@ -210,6 +216,17 @@ export interface ProjectService {
   setVoiceAnnounce(params: SetProjectVoiceAnnounceParams, idempotencyKey: string): SetProjectVoiceAnnounceResult;
   /** 开关自动播报的事件（快速动作用，和卡片同一事务）：本来就是这样的没有事件 */
   buildVoiceAnnounce(projectId: string, on: boolean, idempotencyKey?: string): { project: Project; events: NewEvent[] };
+  /**
+   * 改名（rename_project：项目一览卡片的菜单、项目档案里的"改名"，482）：任何状态都能改，马上生效，不出确认卡、不进待办。
+   * 记一条 renamed（by 用户；旧名记进 renames）、负责人会话时间线上一笔；还在等你的卡和事项、没结束的任务上的项目名同一批跟着换
+   * （rename.ts）。同一个幂等键重发拿到同一个结果。没有的、删掉的、名字不行的（空、没变、太长、和别的没删掉的项目重名）抛 RequestRejected
+   */
+  rename(params: RenameProjectParams, idempotencyKey: string): RenameProjectResult;
+  /**
+   * 同 rename，但不追加（秘书的快速动作：和快速动作卡、操作记录同一事务）：by 是谁改的；skipCardId 是正在执行的那张快速动作卡
+   * （快速动作自己更新它，跟着换的时候跳过它和它的事项）
+   */
+  buildRename(projectId: string, name: string, change: { by: Extract<TaskActor, "user" | "secretary">; key?: string; skipCardId?: string }): { project: Project; from: string; events: NewEvent[] };
   /**
    * 从运行时已有的会话接管成项目（接管服务 takeover/ 叫）：不经秘书、直接建出（筹备中，origin takeover），负责人用这个运行时、
    * 接着那个会话，工作目录是会话原来的（外部路径，删项目时不删）；名字和已有的重了加序号。extra 给出和项目一起追加的事件（前情消息）。
@@ -464,6 +481,27 @@ export function createProjectService(options: ProjectServiceOptions): ProjectSer
     if ((project.voiceAnnounce === true) === on) return { project, events: [] };
     const next: Project = { ...project, voiceAnnounce: on, updatedAt: now() };
     return { project: next, events: [{ ...projectEvent(next, "voice_announce_set", project.state, "user"), ...(idempotencyKey === undefined ? {} : { idempotencyKey }) }] };
+  };
+
+  /**
+   * 改名（482）：只改显示的名字，旧名记进 renames；编号、工作目录、档案、服务都不动。名字按协议包的 projectRenameProblem 查
+   * （和项目页的改名框同一份）；同一批：项目事件、负责人会话时间线上一笔、跟着换的那些（还在等你的卡和事项、没结束的任务，rename.ts）
+   */
+  const buildRename = (projectId: string, draft: string, change: { by: Extract<TaskActor, "user" | "secretary">; key?: string; skipCardId?: string }): { project: Project; from: string; events: NewEvent[] } => {
+    const project = mustGet(projectId);
+    const problem = projectRenameProblem(project, draft, listProjects(store.reader));
+    if (problem !== undefined) throw new RequestRejected(problem === "taken" ? "conflict" : "bad_params", projectRenameProblemText(problem, draft));
+    const name = projectNameDraft(draft);
+    const time = now();
+    const next: Project = { ...project, name, renames: [...(project.renames ?? []), { from: project.name, to: name, by: change.by, at: time }], updatedAt: time };
+    const summary = t(change.by === "secretary" ? "projects.renamed.bySecretary" : "projects.renamed.byUser", { from: project.name, to: name });
+    const record = buildTimelineRecord(maintainerChannel(project.maintainerId), { kind: "project_renamed", summary, detail: t("projects.renamed.detail") }, { projectId: project.id });
+    const events: NewEvent[] = [
+      { ...projectEvent(next, "renamed", project.state, change.by), ...(change.key === undefined ? {} : { idempotencyKey: change.key }) },
+      record.event,
+      ...renameFollowEvents({ reader: store.reader, cards, inbox, tasks }, project, name, change.skipCardId),
+    ];
+    return { project: next, from: project.name, events };
   };
 
   /** 新项目（还没追加）：编号接着已有的（删掉的也算），名字不能和没删掉的项目重 */
@@ -1069,6 +1107,20 @@ export function createProjectService(options: ProjectServiceOptions): ProjectSer
     },
 
     buildVoiceAnnounce,
+
+    rename(params, idempotencyKey) {
+      const done = store.eventByIdempotencyKey(idempotencyKey);
+      if (done) {
+        const { project } = done.payload as ProjectEventPayload;
+        return { projectId: project.id, name: project.name };
+      }
+      const built = buildRename(params.projectId, params.name, { by: "user", key: idempotencyKey });
+      store.appendBatch(built.events);
+      log(`项目 ${built.project.id}「${built.from}」改名为「${built.project.name}」`);
+      return { projectId: built.project.id, name: built.project.name };
+    },
+
+    buildRename,
 
     takeOver(input, idempotencyKey, extra) {
       const done = store.eventByIdempotencyKey(idempotencyKey);

@@ -1111,6 +1111,17 @@ export function createScheduledJobs(options: ScheduledJobsOptions): ScheduledJob
       events = archived.flatMap((j) => (project.state === "retired" ? [jobEvent(paused(j, "project_retired"), "paused", "system")] : resumeEvents(j, "system")));
     } else if (change === "deleted") {
       events = jobs.filter((j) => j.state !== "cancelled").flatMap((j) => cancelEvents(j, "system"));
+    } else if (change === "renamed") {
+      // 改名（482）：没取消的触发登记上记着的项目名跟着换（看板、日历、任务详情写"属于哪个项目"用它）；取消了的是当时的样子
+      events = listJobs(store.reader).flatMap((j) => {
+        if (j.state === "cancelled" || (j.projectId !== project.id && j.internal?.projectId !== project.id)) return [];
+        const next: ScheduledJob = {
+          ...j,
+          ...(j.projectId === project.id ? { projectName: project.name } : {}),
+          ...(j.internal?.projectId === project.id ? { internal: { ...j.internal, projectName: project.name } } : {}),
+        };
+        return next.projectName === j.projectName && next.internal?.projectName === j.internal?.projectName ? [] : [jobEvent({ ...next, updatedAt: now() }, "project_renamed", "system")];
+      });
     }
     events = [...events, ...followArchive(project.id, change)];
     if (events.length > 0) store.appendBatch(events);
