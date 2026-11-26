@@ -40,7 +40,7 @@ export type TaskActCondition = "user_decides" | "not_converted" | "stage_awaitin
 
 /**
  * 跟着项目归档的任务状态：运营中（触发登记随之暂停）、等时间（计时器随之撤掉）和结束了的（已完成、失败、已取消）。
- * 进行中的（规划中、排队中、执行中、等我、已暂停……）不跟着走：项目还有在做、排队的工单时本来就不能归档，剩下的照旧留在原来的状态
+ * 进行中的（规划中、排队中、执行中、等我、已暂停……）不跟着走：项目还有在做、排队的工单时，归档要用户确认先停掉它们（481），剩下的照旧留在原来的状态
  */
 export const FOLLOWS_PROJECT_ARCHIVE_STATES = ["operating", "scheduled", "done", "failed", "cancelled"] as const satisfies readonly TaskState[];
 

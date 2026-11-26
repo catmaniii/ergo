@@ -480,7 +480,7 @@ describe("等澄清", () => {
 });
 
 describe("已归档、已停用的项目", () => {
-  it("项目还有正在做或排队的工单时不能归档：归档被拒，写明先完成或取消哪几个任务", async () => {
+  it("项目还有正在做或排队的工单时归档要先确认停掉：没带确认被拒、写明要停哪几个任务；带了确认两个任务都取消，等澄清的提问卡作废、排着的工单退回，项目归档（481）", async () => {
     const td = await startTestDaemon({
       secretary: [say("好的"), say("好的")],
       // 记账本的负责人：起草第一个任务的计划时先问一句（工单等澄清，项目一直忙着）
@@ -494,13 +494,26 @@ describe("已归档、已停用的项目", () => {
     await workOrderWhere(frontend, (e) => e.change === "created" && workOrderTaskId(e.workOrder) === queuedTask, "第二张工单排着");
     expect(await frontend.request(METHODS.projectAction, { projectId: "p-1", action: "archive" }, "k-archive")).toMatchObject({
       ok: false,
-      error: { code: "not_allowed", message: `项目还有正在做或排队的工单：先完成或取消任务 ${busy}「给记账本加周报」、${queuedTask}「给记账本加月报」，再归档` },
+      error: { code: "not_allowed", message: `项目里还有在做的事，要先确认停掉才能归档：会先停掉正在做的任务：${busy}「给记账本加周报」、${queuedTask}「给记账本加月报」` },
     });
     expect(td.daemon.projects.get("p-1")?.state).toBe("in_use");
-    expect(td.daemon.workOrders.openOf("p-1").map((w) => [workOrderTaskId(w), w.state])).toEqual([
+    const open = td.daemon.workOrders.openOf("p-1");
+    expect(open.map((w) => [workOrderTaskId(w), w.state])).toEqual([
       [busy, "clarifying"],
       [queuedTask, "pending"],
     ]);
+    // 只确认了一个：照样被拒（不会悄悄停掉没确认的）
+    expect(await frontend.request(METHODS.projectAction, { projectId: "p-1", action: "archive", stop: [busy] }, "k-archive-1")).toMatchObject({ ok: false, error: { code: "not_allowed" } });
+    const question = open[0]!.questionsCardId!;
+    ok(await frontend.request(METHODS.projectAction, { projectId: "p-1", action: "archive", stop: [busy, queuedTask] }, "k-archive-2"));
+    expect(td.daemon.projects.get("p-1")).toMatchObject({ state: "archived", archivedFrom: "in_use" });
+    expect([busy, queuedTask].map((id) => td.daemon.tasks.get(id)?.state)).toEqual(["cancelled", "cancelled"]);
+    expect(td.daemon.workOrders.openOf("p-1")).toEqual([]);
+    expect(open.map((w) => td.daemon.workOrders.get(w.id))).toEqual([
+      expect.objectContaining({ state: "ended", outcome: "returned", reason: "项目「记账本」归档时停掉了" }),
+      expect.objectContaining({ state: "ended", outcome: "returned", reason: "项目「记账本」归档时停掉了" }),
+    ]);
+    expect(td.daemon.cards.get(question)).toMatchObject({ status: "expired" });
   }, 120_000);
 
   it("发给已归档项目的工单直接以“退回”结束并附原因（同一事务），负责人不被唤起：用户确认计划、秘书写好任务书之后派的都是；取消归档后排着的任务接着做；发给已停用项目的工单照常执行", async () => {

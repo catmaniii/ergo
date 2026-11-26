@@ -544,8 +544,8 @@ describe("项目状态", () => {
     finishTask(test, "t-2");
     await eventually(() => tasksOf(frontend), (e) => e.task.id === "t-2" && e.task.state === "done", "另一个任务完成");
     expect(test.daemon.projects.get("p-1")?.state).toBe("building");
-    // 建设中还不能停用、归档、删除；首个建设任务没结束不能再开工
-    for (const action of ["retire", "archive", "delete", "start_build", "reactivate", "unarchive"]) {
+    // 建设中还不能停用，归档走 abandon 那条（archive 只给使用中、已停用；删除随时能发起，481）；首个建设任务没结束不能再开工
+    for (const action of ["retire", "archive", "start_build", "reactivate", "unarchive"]) {
       expect(await act(frontend, "p-1", action)).toMatchObject({ ok: false, error: { code: "not_allowed" } });
     }
     expect(await act(frontend, "p-1", "retire")).toMatchObject({ error: { message: "建设中的项目不能停用（只有使用中的能）" } });
@@ -598,8 +598,8 @@ describe("项目状态", () => {
     finishTask(test, "t-3");
     await eventually(() => tasksOf(frontend), (e) => e.task.id === "t-3" && e.task.state === "done", "之后的任务完成");
     expect(projectEventsOf(frontend).filter((e) => e.change === "in_use")).toHaveLength(1);
-    // 使用中不能放弃（只能归档），也不能取消归档、重新启用
-    expect(await act(frontend, "p-1", "abandon")).toMatchObject({ ok: false, error: { code: "not_allowed", message: "使用中的项目不能放弃（归档）（只有筹备中、建设中的能）" } });
+    // 使用中的归档是 archive 那条（abandon 只给筹备中、建设中），也不能取消归档、重新启用
+    expect(await act(frontend, "p-1", "abandon")).toMatchObject({ ok: false, error: { code: "not_allowed", message: "使用中的项目不能归档（只有筹备中、建设中的能）" } });
 
     expect(ok(await act(frontend, "p-1", "retire", "k-retire"))).toEqual({ projectId: "p-1", state: "retired" });
     // 同一个幂等键重发不再做一次
@@ -697,7 +697,7 @@ describe("项目状态", () => {
     ok(await act(frontend, "p-1", "abandon"));
     await projectWhere(frontend, (e) => e.change === "abandoned");
     const expired = await cardWhere(frontend, (c) => c.id === done.id && c.status === "expired", "作废的卡");
-    expect(expired.expiredNote).toBe("项目已经放弃（归档）了，这张卡不再生效");
+    expect(expired.expiredNote).toBe("项目已经归档了，这张卡不再生效");
     expect(await frontend.cardAction({ cardId: done.id, action: "put_in_use", expectedVersion: expired.version })).toMatchObject({ ok: false, error: { code: "conflict" } });
     // 取消归档：回到建设中，建设任务已经做完、卡作废了——再出一张（不然永远停在建设中：再开工只认失败、取消了的建设任务）；
     // 同一次取消归档重发不重复出
@@ -722,7 +722,7 @@ describe("项目状态", () => {
     expect(test.daemon.inbox.list().filter((i) => i.kind === "card" && (i.cardId === done.id || i.cardId === again.id))).toEqual([]);
   }, 60_000);
 
-  it("放弃 → 已归档（负责人会话只读，发话被拒并说明原因）→ 取消归档回到原来的状态 → 开工 → 首个建设任务的工单在做时不能放弃→ 取消首个建设任务后放弃 → 删除要在待我处理里二次确认：删掉项目档案和负责人会话、立项书正文、负责人的审批和效果日志里的原话，用户在里面说过的话在素材库里仍在", async () => {
+  it("放弃 → 已归档（负责人会话只读，发话被拒并说明原因）→ 取消归档回到原来的状态 → 开工 → 首个建设任务的工单在做时没带确认不能归档 → 确认先停掉它再归档（任务取消、工单退回） → 删除要在待办里二次确认：删掉项目档案和负责人会话、立项书正文、负责人的审批和效果日志里的原话，用户在里面说过的话在素材库里仍在", async () => {
     const GLOSSARY = "# 术语表\n\n流水：银行导出的交易记录\n";
     const { frontend, card, daemon, records, dataDir, url } = await untilCharter(
       () => otherCharter,
@@ -760,17 +760,17 @@ describe("项目状态", () => {
     expect(await projectWhere(frontend, (e) => e.change === "unarchived")).toMatchObject({ project: { state: "preparing", charterConfirmed: true } });
     ok(await act(frontend, "p-1", "start_build"));
     expect(await projectWhere(frontend, (e) => e.change === "building_started")).toMatchObject({ from: "preparing", project: { state: "building", buildTaskId: "t-1" } });
-    // 首个建设任务起草计划的工单在做：不能放弃（归档），说明先完成或取消哪个任务
+    // 首个建设任务起草计划的工单在做：归档要先确认停掉它（没带确认的被拒，写明要停哪个任务）；带了确认先取消任务、工单退回，再归档
     await eventually(() => workOrdersOf(frontend), (e) => e.change === "started" && workOrderTaskId(e.workOrder) === "t-1", "起草首个建设任务计划的工单开始");
     expect(await act(frontend, "p-1", "abandon")).toMatchObject({
       ok: false,
-      error: { code: "not_allowed", message: "项目还有正在做或排队的工单：先完成或取消任务 t-1「建设「记账本」首版」，再归档" },
+      error: { code: "not_allowed", message: "项目里还有在做的事，要先确认停掉才能归档：会先停掉正在做的任务：t-1「建设「记账本」首版」" },
     });
     await turns(frontend, PM1, 3);
-    ok(await frontend.taskAction({ taskId: "t-1", action: "cancel" }));
-    await eventually(() => workOrdersOf(frontend), (e) => e.change === "ended" && workOrderTaskId(e.workOrder) === "t-1", "工单随任务取消退回");
-    ok(await act(frontend, "p-1", "abandon"));
+    ok(await frontend.request(METHODS.projectAction, { projectId: "p-1", action: "abandon", stop: ["t-1"] }, "k-abandon-stop"));
     await projectWhere(frontend, (e) => e.change === "abandoned" && e.from === "building");
+    await eventually(() => workOrdersOf(frontend), (e) => e.change === "ended" && workOrderTaskId(e.workOrder) === "t-1", "工单随归档退回");
+    expect(daemon.tasks.get("t-1")?.state).toBe("cancelled");
 
     // 删除：先在待我处理里放一条二次确认，还没删
     const asked = ok(await act(frontend, "p-1", "delete", "k-del")) as { confirmItemId: string };

@@ -247,7 +247,7 @@ import { planChangeCardType } from "./tasks/plan-change-card.ts";
 import { runAcceptanceScript } from "./tasks/acceptance.ts";
 import { createTaskExecution, type TaskExecution } from "./tasks/execution.ts";
 import { createExecutionSlots } from "./tasks/slots.ts";
-import { projectAnnounceAction, taskControlActions, taskDeleteAction, taskRunActions } from "./tasks/task-control.ts";
+import { projectAnnounceAction, projectArchiveActions, taskControlActions, taskDeleteAction, taskRunActions } from "./tasks/task-control.ts";
 import { createTaskDeletion, type TaskDeletion } from "./tasks/deletion.ts";
 import { registerTaskDeletion } from "./tasks/deletion-participants.ts";
 import { allAccepted, taskMessageScope } from "./tasks/stages.ts";
@@ -1905,6 +1905,8 @@ export async function startDaemon(options: StartDaemonOptions): Promise<Daemon> 
     for (const executor of taskRunActions({ tasks, scheduledJobs: () => wired("scheduledJobs") })) quickActionRegistry.register(executor);
     // 项目的自动播报：用户说"以后简报站有进展直接念给我"
     quickActionRegistry.register(projectAnnounceAction({ store, projects: () => projectSystem.handles.projects }));
+    // 归档、删除项目（481）：用户说"把相册库归档""把旧作品集删了"；归档有在做的事时总要在卡上确认要停掉哪些，删除只往待办放二次确认
+    for (const executor of projectArchiveActions({ store, projects: () => projectSystem.handles.projects })) quickActionRegistry.register(executor);
     // 删除任务：用户说"把 t-3 删了"，总会先出卡确认；执行走删除任务的模块（先停负责人、等子进程退出，所以要等结果）
     quickActionRegistry.register(taskDeleteAction({ tasks, deletion: () => wired("taskDeletion") }));
     // 秘书转达：按用户的话往已有的任务、项目负责人的会话里插一句，和用户在那里直接说话同一条路（下面 userMessageScopeOf、

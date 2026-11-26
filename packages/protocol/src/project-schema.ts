@@ -298,8 +298,15 @@ export type ConvertTaskParams = Static<typeof ConvertTaskParams>;
 export const ConvertTaskResult = Type.Object({ projectId: Type.String() });
 export type ConvertTaskResult = Static<typeof ConvertTaskResult>;
 
-/** 项目页上的动作（能不能做按 projects.ts 的 projectActions） */
-export const ProjectActionParams = Type.Object({ projectId: Type.String({ minLength: 1 }), action: Type.Enum(PROJECT_ACTIONS) });
+/**
+ * 项目页上的动作（能不能做按 projects.ts 的 projectActions）。stop：归档（abandon、archive）时用户确认了先停掉的那些
+ * （archiveStopKeys：任务编号、定时任务这一次运行的编号）——项目还有在做的事、没带或者没盖住现在要停的，守护进程拒绝并写明要停哪些
+ */
+export const ProjectActionParams = Type.Object({
+  projectId: Type.String({ minLength: 1 }),
+  action: Type.Enum(PROJECT_ACTIONS),
+  stop: Type.Optional(Type.Array(Type.String({ minLength: 1 }), { maxItems: 500 })),
+});
 export type ProjectActionParams = Static<typeof ProjectActionParams>;
 
 /** 动作之后项目的状态；删除时是待我处理里那条二次确认的事项；转入使用时是要用户确认的那张卡（go_live 或"首版做完了"卡） */

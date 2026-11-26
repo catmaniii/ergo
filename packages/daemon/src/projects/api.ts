@@ -112,6 +112,9 @@ export type TakeoverProjects = Pick<ProjectService, "list" | "maintainedBy" | "t
 /** 开关项目的自动播报：秘书的快速动作要的那一样 */
 export type VoiceAnnounceProjects = Pick<ProjectService, "buildVoiceAnnounce">;
 
+/** 归档、删除项目：秘书的快速动作要的几样（要先停掉哪些、照项目页上的归档、只往待办放删除的二次确认） */
+export type ArchiveDeleteProjects = Pick<ProjectService, "archiveStops" | "prepareArchive" | "prepareDelete">;
+
 // —— 4. 运营手段的类型（插件宿主的 ctx.operationMeans 登记口，ADR-0028）——
 export type { OperationMeans } from "../operations/means.ts";
 

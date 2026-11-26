@@ -118,7 +118,7 @@ export { createProjectDirectory, type ProjectDirectory } from "./directory.ts";
 export const PROJECT_SYSTEM_VIEWS = [projectsView, workOrdersView, operationsView, ...OPS_LAYER_VIEWS];
 
 /** 项目系统用到的触发底座的几样（运营方案里的定时、事件触发、project_ops 的通用操作、定时作业的一次运行的工单段） */
-export type ProjectSystemJobs = Pick<ScheduledJobs, "runAssembly" | "cancelTaskEvents" | "rescheduleTaskEvents"> & OpsLayerJobs;
+export type ProjectSystemJobs = Pick<ScheduledJobs, "runAssembly" | "cancelTaskEvents" | "rescheduleTaskEvents" | "stopRunEvents" | "get"> & OpsLayerJobs;
 
 export interface ProjectSystemDeps {
   store: EventStore;
@@ -184,7 +184,7 @@ export interface ProjectSystemDeps {
 /** connect 交进来的、建在项目系统之后的内核模块 */
 export interface ProjectSystemKernel {
   /** 执行控制器：派单器要（项目空出来了看排队的、等澄清、守卫看到的任务……），任务完成回调 */
-  execution: Pick<TaskExecution, "kick" | "awaitAnswer" | "answered" | "countReturn" | "guardTask" | "onCompleted">;
+  execution: Pick<TaskExecution, "kick" | "awaitAnswer" | "answered" | "countReturn" | "guardTask" | "onCompleted" | "prepareAct">;
   /** agent 宿主：项目的负责人是它的一种配置；计划外工单判定时问任务负责人此刻的装配 */
   agentHost: AgentHost;
   /** 全局执行名额：定时作业的运行工单排到了还要有名额才开始 */
@@ -302,8 +302,15 @@ export function createProjectSystem(deps: ProjectSystemDeps): ProjectSystem {
     deletion: deps.deletion,
     // 删除项目时先停负责人（项目的负责人在 start 里建出，删除时现取）
     maintainers: () => wired("projectMaintainers"),
-    // 首个建设任务派工单、重置负责人、负责人会话里的消息属于当前这一段、有工单没结束的不能归档（派单器建在下面）
+    // 首个建设任务派工单、重置负责人、负责人会话里的消息属于当前这一段、归档前要先停掉哪些、归档时结束工单（派单器建在下面）
     workOrders: () => workOrders,
+    // 归档前停掉在做的（481）：任务走执行控制器现有的取消、定时任务这一次运行记成中断、负责人手头这一轮中止（都建在项目系统之后，用到时现取）
+    stopWork: () => ({
+      cancelTask: (taskId, key) => wired("execution").prepareAct({ taskId, action: "cancel" }, key),
+      stopRun: (runId, reason) => deps.scheduledJobs().stopRunEvents(runId, reason),
+      jobTitle: (jobId) => deps.scheduledJobs().get(jobId)?.title,
+      abortTurn: (maintainerId) => late.projectMaintainers?.abortTurn(maintainerId),
+    }),
     // "首版做完了"卡上带的运营方案、确认并转入使用时每一条生效（运营方案建在下面）
     operations: () => operations,
     // 转运营检查清单里运营接口清单那一项照自动验收、转入使用时登记（运营层建在下面）

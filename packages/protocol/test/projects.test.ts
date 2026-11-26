@@ -2,7 +2,13 @@
 import { describe, expect, test } from "vitest";
 import {
   ARCHIVING_ACTIONS,
-  archiveBlockedText,
+  archiveStopKeys,
+  archiveStops,
+  archiveStopsCovered,
+  archiveStopsRefusal,
+  archiveStopsText,
+  archivingAction,
+  hasArchiveStops,
   canResetMaintainer,
   emptyToolkit,
   hasOwnMaintainer,
@@ -20,35 +26,39 @@ const project = (state: ProjectState, charterConfirmed = false) => ({ state, cha
 
 describe("项目页上能做的动作", () => {
   test.each<[ProjectState, boolean, string[]]>([
-    // 筹备中：放弃；立项书确认之后（稍后开工）还能开工
-    ["preparing", false, ["abandon"]],
-    ["preparing", true, ["start_build", "abandon"]],
-    // 建设中：放弃（首个建设任务没失败、没取消时不能再开工）；转入使用（只出确认卡）
-    ["building", true, ["abandon", "go_live"]],
-    // 使用中 ⇄ 已停用，只能用户手动归档（不能"放弃"）
-    ["in_use", true, ["retire", "archive"]],
-    ["retired", true, ["reactivate", "archive"]],
-    // 已归档：取消归档、删除（删除要二次确认）
+    // 没归档的都有归档和删除（481）：筹备中、建设中的归档是 abandon 那条迁移；删除照旧要二次确认
+    // 筹备中：立项书确认之后（稍后开工）还能开工
+    ["preparing", false, ["abandon", "delete"]],
+    ["preparing", true, ["start_build", "abandon", "delete"]],
+    // 建设中：首个建设任务没失败、没取消时不能再开工；转入使用（只出确认卡）
+    ["building", true, ["abandon", "go_live", "delete"]],
+    // 使用中 ⇄ 已停用
+    ["in_use", true, ["retire", "archive", "delete"]],
+    ["retired", true, ["reactivate", "archive", "delete"]],
+    // 已归档：取消归档、删除
     ["archived", true, ["unarchive", "delete"]],
   ])("%s（立项书已确认：%s）→ %j", (state, confirmed, actions) => {
     expect(projectActions(project(state, confirmed))).toEqual(actions);
   });
 
   test("建设中、首个建设任务失败或取消了：可以再开工一次；还在跑、做完了的不行", () => {
-    expect(projectActions(project("building", true), "failed")).toEqual(["start_build", "abandon", "go_live"]);
-    expect(projectActions(project("building", true), "cancelled")).toEqual(["start_build", "abandon", "go_live"]);
-    expect(projectActions(project("building", true), "running")).toEqual(["abandon", "go_live"]);
-    expect(projectActions(project("building", true), "done")).toEqual(["abandon", "go_live"]);
+    expect(projectActions(project("building", true), "failed")).toEqual(["start_build", "abandon", "go_live", "delete"]);
+    // 被归档停掉（取消）的建设任务：取消归档回到建设中后照样能再开工
+    expect(projectActions(project("building", true), "cancelled")).toEqual(["start_build", "abandon", "go_live", "delete"]);
+    expect(projectActions(project("building", true), "running")).toEqual(["abandon", "go_live", "delete"]);
+    expect(projectActions(project("building", true), "done")).toEqual(["abandon", "go_live", "delete"]);
   });
 
-  test("删除只能从已归档发起；转入使用只能从建设中发起", () => {
-    for (const state of PROJECT_STATES) expect(projectActions(project(state, true)).includes("delete")).toBe(state === "archived");
+  test("删除从任何状态都能发起；没归档的都有一个归档；转入使用只能从建设中发起", () => {
+    for (const state of PROJECT_STATES) expect(projectActions(project(state, true)).includes("delete")).toBe(true);
+    for (const state of PROJECT_STATES) expect(projectActions(project(state, true)).filter((a) => ARCHIVING_ACTIONS.includes(a))).toHaveLength(state === "archived" ? 0 : 1);
+    for (const state of PROJECT_STATES) expect(archivingAction({ state })).toBe(state === "archived" ? undefined : state === "preparing" || state === "building" ? "abandon" : "archive");
     for (const state of PROJECT_STATES) expect(projectActions(project(state, true)).includes("go_live")).toBe(state === "building");
   });
 
   test("不能做时说明原因", () => {
-    expect(projectActionRefusal(project("in_use", true), "abandon")).toBe("使用中的项目不能放弃（归档）（只有筹备中、建设中的能）");
-    expect(projectActionRefusal(project("preparing"), "delete")).toBe("筹备中的项目不能删除（只有已归档的能）");
+    expect(projectActionRefusal(project("in_use", true), "abandon")).toBe("使用中的项目不能归档（只有筹备中、建设中的能）");
+    expect(projectActionRefusal(project("archived"), "archive")).toBe("已归档的项目不能归档（只有使用中、已停用的能）");
     expect(projectActionRefusal(project("preparing"), "start_build")).toBe("立项书还没确认，不能开工：先在立项书卡上确认");
     expect(projectActionRefusal(project("building", true), "start_build")).toBe("首个建设任务还没结束（只有它失败或取消了，才能再发起一个建设任务）");
     // 按钮上的"…"不进句子
@@ -64,6 +74,8 @@ describe("做了动作之后", () => {
     ["retired", "reactivate", { state: "in_use", change: "reactivated" }],
     ["retired", "archive", { state: "archived", change: "archived", archivedFrom: "retired" }],
     ["archived", "delete", undefined],
+    // 没归档的删除也不改状态：确认删除时才先归档
+    ["building", "delete", undefined],
     // 转入使用不改状态，等用户在确认卡上确认
     ["building", "go_live", undefined],
   ])("%s 上 %s → %j", (state, action, target) => {
@@ -86,19 +98,51 @@ describe("重置负责人和归档", () => {
     for (const state of PROJECT_STATES) expect(canResetMaintainer({ state })).toBe(state !== "archived");
   });
 
-  test("还有正在做或排队的工单时不能归档：放弃、归档都算归档，说法写明先完成或取消哪几个任务（同一个任务的几张工单只列一次）", () => {
+  test("归档前要先停掉的：按任务列（同一个任务的几张工单只列一次；已经结束、还在写回的不列），跨项目的写明还涉及哪些项目，定时任务按正在跑的这一次运行", () => {
     expect(ARCHIVING_ACTIONS).toEqual(["abandon", "archive"]);
-    expect(
-      archiveBlockedText([
-        { taskId: "t-3", taskTitle: "加周报" },
-        { taskId: "t-3", taskTitle: "加周报" },
-        { taskId: "t-5", taskTitle: "导出账单" },
-      ]),
-    ).toBe("项目还有正在做或排队的工单：先完成或取消任务 t-3「加周报」、t-5「导出账单」，再归档");
-    // 定时作业的一次运行不属于任务：写明等它做完
-    expect(archiveBlockedText([{ taskId: "t-3", taskTitle: "加周报" }, { title: "每天早上出简报" }])).toBe(
-      "项目还有正在做或排队的工单：先完成或取消任务 t-3「加周报」，等定时任务的运行「每天早上出简报」做完，再归档",
+    const stops = archiveStops(
+      [
+        { state: "in_progress", taskId: "t-3", taskTitle: "加周报", title: "执行：加周报" },
+        { state: "pending", taskId: "t-3", taskTitle: "加周报", title: "起草计划：加周报" },
+        { state: "planned", taskId: "t-5", taskTitle: "迁移照片", title: "第 1 阶段：扫描" },
+        { state: "in_progress", taskId: "t-6", taskTitle: "导出账单", title: "执行：导出账单" },
+        { state: "in_progress", title: "定时触发：出简报", scheduledJobId: "j-1", runId: "j-1-r3" },
+        // 还排着的那一次不算在做：归档时照旧一并丢掉
+        { state: "pending", title: "定时触发：出简报", scheduledJobId: "j-1", runId: "j-1-r4" },
+      ],
+      {
+        taskOf: (id) => (id === "t-5" ? { ended: false, otherProjects: ["家庭网盘"] } : { ended: id === "t-6", otherProjects: [] }),
+        jobTitle: (id) => (id === "j-1" ? "每天早上出简报" : undefined),
+      },
     );
+    expect(stops).toEqual({
+      tasks: [
+        { id: "t-3", title: "加周报", otherProjects: [] },
+        { id: "t-5", title: "迁移照片", otherProjects: ["家庭网盘"] },
+      ],
+      runs: [{ runId: "j-1-r3", title: "每天早上出简报" }],
+    });
+    expect(hasArchiveStops(stops)).toBe(true);
+    expect(archiveStopKeys(stops)).toEqual(["t-3", "t-5", "j-1-r3"]);
+    expect(archiveStopsText(stops)).toBe("会先停掉正在做的任务：t-3「加周报」、t-5「迁移照片」（它还涉及项目「家庭网盘」，会整个取消）；定时任务「每天早上出简报」会停掉这一次运行");
+    expect(archiveStopsRefusal(stops)).toBe(`项目里还有在做的事，要先确认停掉才能归档：${archiveStopsText(stops)}`);
+    // 认不出作业的名字时用工单上的说法；没有要停的：空的、不用确认
+    expect(archiveStops([{ state: "clarifying", title: "定时触发：出简报", scheduledJobId: "j-9", runId: "j-9-r1" }]).runs).toEqual([{ runId: "j-9-r1", title: "定时触发：出简报" }]);
+    const none = archiveStops([{ state: "in_progress", taskId: "t-6", taskTitle: "导出账单", title: "执行：导出账单" }], { taskOf: () => ({ ended: true, otherProjects: [] }) });
+    expect(none).toEqual({ tasks: [], runs: [] });
+    expect(hasArchiveStops(none)).toBe(false);
+    expect(archiveStopsText(none)).toBe("");
+  });
+
+  test("确认里带上的要盖住现在要停的每一样：确认之后又开始了新的，要再确认一次", () => {
+    const stops = archiveStops([
+      { state: "pending", taskId: "t-3", taskTitle: "加周报", title: "执行：加周报" },
+      { state: "in_progress", title: "定时触发：出简报", scheduledJobId: "j-1", runId: "j-1-r3" },
+    ]);
+    expect(archiveStopsCovered(stops, undefined)).toBe(false);
+    expect(archiveStopsCovered(stops, ["t-3"])).toBe(false);
+    expect(archiveStopsCovered(stops, ["t-3", "j-1-r3", "t-9"])).toBe(true);
+    expect(archiveStopsCovered({ tasks: [], runs: [] }, undefined)).toBe(true);
   });
 
   test("项目的工具包：立项书确认之后才有，之前什么都不带", () => {

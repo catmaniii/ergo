@@ -725,7 +725,8 @@ describe("回放：项目的一生（project-lifecycle）", () => {
   test("点了“立项”：项目以筹备中出现在项目列表，负责人会话里有一条说明", () => {
     const state = at("created");
     expect(projectViews(state).map((v) => [v.project.name, v.project.state, v.activeTasks])).toEqual([["记账本", "preparing", 0]]);
-    expect(selectProject(state, "p-1")?.actions).toEqual(["abandon"]);
+    // 没归档的都有归档、删除（481）
+    expect(selectProject(state, "p-1")?.actions).toEqual(["abandon", "delete"]);
   });
 
   test("立项书卡：显示项目类型和外部工作目录绑定；确认并开工后已处理，项目转建设中、带首个建设任务，进行中任务 1", () => {
@@ -754,8 +755,8 @@ describe("回放：项目的一生（project-lifecycle）", () => {
     expect(selectProject(before, "p-1")?.project.state).toBe("building");
     // 项目先进入使用中，卡随后记成已处理（同一次点按钮）
     expect(selectCard(at("retired"), card.id)?.card).toMatchObject({ status: "handled", outcome: { action: "put_in_use" }, payload: { decided: { choice: "put_in_use" } } });
-    expect(selectProject(at("in_use"), "p-1")).toMatchObject({ project: { state: "in_use" }, activeTasks: 0, actions: ["retire", "archive"] });
-    expect(selectProject(at("retired"), "p-1")?.actions).toEqual(["reactivate", "archive"]);
+    expect(selectProject(at("in_use"), "p-1")).toMatchObject({ project: { state: "in_use" }, activeTasks: 0, actions: ["retire", "archive", "delete"] });
+    expect(selectProject(at("retired"), "p-1")?.actions).toEqual(["reactivate", "archive", "delete"]);
     expect(selectProject(at("reactivated"), "p-1")?.project.state).toBe("in_use");
   });
 

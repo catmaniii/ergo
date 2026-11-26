@@ -22,7 +22,23 @@
 // 或者"关掉、取消……"和播报在一起。
 // 提出时就看能不能做（上一次还在跑、不是定时触发的、项目内部的……），不能的直接拒、原因交回秘书，不出卡。
 // 照同一套加了 set_project_voice_announce（projectAnnounceAction）：开关项目的自动播报，走 projects.buildVoiceAnnounce。
-import { forModel, isProjectInternal, type Project, t, type Task, type TaskAction, TASK_STATE_LABEL, taskName, Type } from "@ergo/protocol";
+// 照同一套加了 archive_project、delete_project（projectArchiveActions，481）：归档照项目页上的归档——项目里还有在做的事时卡上写明会先停掉哪些，
+// 总要用户在卡上确认（confirmFor 给 always）；没有的照任务控制（点明了直接做，推断出来的先问）。删除只往待办放同一条二次确认，
+// 用户在那里点"确认删除"才删，秘书删不了。项目内部的任务、运营方案里的条目照旧不归秘书管（这里只认项目）。
+import {
+  archiveStopKeys,
+  archiveStopsText,
+  forModel,
+  hasArchiveStops,
+  isProjectInternal,
+  type Project,
+  t,
+  type Task,
+  type TaskAction,
+  TASK_STATE_LABEL,
+  taskName,
+  Type,
+} from "@ergo/protocol";
 import { VIEW_BOARD_TOOL } from "../board/tool-names.ts";
 import {
   bareText,
@@ -41,7 +57,7 @@ import {
 } from "../quick-actions/index.ts";
 import { RequestRejected } from "../errors.ts";
 import type { EventStore } from "../events/event-store.ts";
-import { listProjects, type VoiceAnnounceProjects } from "../projects/api.ts";
+import { type ArchiveDeleteProjects, listProjects, type VoiceAnnounceProjects } from "../projects/api.ts";
 import type { ScheduledJobs } from "../scheduled-jobs/jobs.ts";
 import { findByIdOrName } from "../util/find-by-ref.ts";
 import type { TaskDeletion } from "./deletion.ts";
@@ -335,6 +351,108 @@ export function projectAnnounceAction(deps: { store: Pick<EventStore, "reader">;
       };
     },
   });
+}
+
+// ───────────────────────── 归档、删除项目（481） ─────────────────────────
+
+/** 归档、删除项目的快速动作类型（秘书的系统提示里写：占位符 {{archive_project}}、{{delete_project}}） */
+export const PROJECT_LIFECYCLE_ACTION = { archive: "archive_project", delete: "delete_project" } as const;
+
+// @i18n-ignore-start model：工具参数的说明
+const ProjectRefParams = Type.Object(
+  { project: Type.String({ minLength: 1, description: "哪个项目：项目编号（p-1）或完整的项目名，尽量照抄用户的说法" }) },
+  { additionalProperties: false },
+);
+// @i18n-ignore-end
+
+/** 归档的说法：分句里有"归档"，前面没有否定词，也不是"取消归档" */
+const saysArchive = (clause: string): boolean => {
+  for (let at = clause.indexOf("归档"); at >= 0; at = clause.indexOf("归档", at + 1)) { // @i18n-ignore data：认用户的中文输入
+    const before = clause.slice(0, at);
+    if (before.endsWith("取消") || NEGATIONS.some((n) => before.includes(n))) continue; // @i18n-ignore data
+    return true;
+  }
+  return false;
+};
+
+/**
+ * 归档项目、删除项目两个快速动作（见文件开头）。归档的参数里带着提出时算好的"先停掉哪些"（卡上写明的就是它们）：
+ * 执行时照它核对，又有新的开始了被拒（卡片保持待处理），不会悄悄停掉卡上没写的
+ */
+export function projectArchiveActions(deps: { store: Pick<EventStore, "reader">; projects: () => ArchiveDeleteProjects }): QuickActionExecutor[] {
+  const all = () => listProjects(deps.store.reader);
+  const findProject = (ref: string) => findByIdOrName(all(), ref, { nameOf: (p) => p.name, what: "项目", hint: "写项目编号（p-1）或完整的项目名" }); // @i18n-ignore model：认不出交回秘书
+  return [
+    defineQuickAction({
+      type: PROJECT_LIFECYCLE_ACTION.archive,
+      // @i18n-ignore-start model：快速动作的名字、用法写进秘书的工具说明
+      title: "归档项目",
+      usage:
+        "用户要把某个项目归档（“把相册库归档”）：项目里还有在做的任务、定时任务正在跑的一次时，卡上写明会先停掉哪些（跨项目的任务整个取消），总要用户在卡上确认后才做；没有在做的，用户点明了直接归档、推断出来的先问。归档之后负责人会话只读，能在项目里取消归档。已归档的会被拒",
+      // @i18n-ignore-end
+      params: ProjectRefParams,
+      watch: { categories: [] },
+      confirm: "ask_when_inferred",
+      confirmFor: (action) => ((action.params as { stop: string[] }).stop.length > 0 ? "always" : "ask_when_inferred"),
+      normalize({ project: ref }): NormalizedQuickAction {
+        const project = findProject(ref);
+        if (project.state === "archived") throw new RequestRejected("not_allowed", t("projects.errors.alreadyArchived", { name: project.name }));
+        const stops = deps.projects().archiveStops(project.id);
+        return {
+          params: { projectId: project.id, stop: archiveStopKeys(stops) },
+          title: t("tasks.control.archiveProject", { project: projectNameOf(project) }),
+          target: projectNameOf(project),
+          ...(hasArchiveStops(stops) ? { content: archiveStopsText(stops) } : {}),
+        };
+      },
+      explicit(action, turn) {
+        const { projectId } = action.params as { projectId: string };
+        const project = all().find((p) => p.id === projectId);
+        if (!project) return undefined;
+        const others = all().flatMap((p) => (p.id === project.id ? [] : [{ id: p.id, name: p.name }]));
+        for (const { text, source } of ownWords(turn)) {
+          for (const sentence of sentencesOf(text)) {
+            if (isQuestion(sentence)) continue;
+            if (clausesOf(sentence).some((clause) => mentionsRef(clause, { id: project.id, name: project.name }, others) && saysArchive(clause))) return { source };
+          }
+        }
+        return undefined;
+      },
+      execute(params, context) {
+        const { projectId, stop } = params as { projectId: string; stop: string[] };
+        const archived = deps.projects().prepareArchive(projectId, stop, `archive-project:${context.actionId}`);
+        return {
+          events: archived.events,
+          summary: t(stop.length > 0 ? "tasks.control.projectArchivedStopped" : "tasks.control.projectArchived", { project: projectNameOf(archived.project) }),
+          afterCommit: archived.afterCommit,
+        };
+      },
+    }),
+    defineQuickAction({
+      type: PROJECT_LIFECYCLE_ACTION.delete,
+      // @i18n-ignore-start model：快速动作的名字、用法写进秘书的工具说明
+      title: "删除项目",
+      usage:
+        "用户要删掉某个项目（“把旧作品集网站删了”）：只往待办放一条删除的二次确认（没归档的写明确认时会先停掉在做的、把项目归档，再删除），用户在那里点“确认删除”才删——你删不了，也不要说已经删了；只是不想再看到它的，请他归档",
+      // @i18n-ignore-end
+      params: ProjectRefParams,
+      watch: { categories: [] },
+      normalize({ project: ref }): NormalizedQuickAction {
+        const project = findProject(ref);
+        return {
+          params: { projectId: project.id },
+          title: t("tasks.control.deleteProject", { project: projectNameOf(project) }),
+          target: projectNameOf(project),
+          content: t("tasks.control.deleteProjectContent"),
+        };
+      },
+      execute(params, context) {
+        const { projectId } = params as { projectId: string };
+        const asked = deps.projects().prepareDelete(projectId, `delete-project:${context.actionId}`);
+        return { events: asked.events, summary: t(asked.created ? "tasks.control.deleteProjectAsked" : "tasks.control.deleteProjectPending", { project: projectNameOf(asked.project) }) };
+      },
+    }),
+  ];
 }
 
 /** 三个任务控制快速动作（execution 现取：执行控制器在快速动作登记之后才建） */

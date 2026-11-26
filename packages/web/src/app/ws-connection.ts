@@ -284,7 +284,7 @@ export class WebSocketConnection implements Connection {
   }
 
   projectAction(req: ProjectActionRequest): void {
-    const params: ProjectActionParams = { projectId: req.projectId, action: req.action };
+    const params: ProjectActionParams = { projectId: req.projectId, action: req.action, ...(req.stop === undefined ? {} : { stop: [...req.stop] }) };
     this.request(METHODS.projectAction, params, req.idempotencyKey);
   }
 

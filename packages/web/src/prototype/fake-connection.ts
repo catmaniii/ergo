@@ -169,8 +169,19 @@ import {
   type ProjectChange,
   type ProjectEventPayload,
   type ProjectServiceView,
+  type QuickActionCardPayload,
   projectActionRefusal,
   projectActions,
+  ARCHIVING_ACTIONS,
+  type ArchiveStops,
+  archiveStops,
+  archiveStopsCovered,
+  archiveStopsRefusal,
+  archiveStopsText,
+  archivingAction,
+  hasArchiveStops,
+  type WorkOrder,
+  type WorkOrderEventPayload,
   canResetMaintainer,
   projectActionTarget,
   type SuggestProjectCardPayload,
@@ -266,6 +277,9 @@ export class FakeConnection implements Connection {
   /** 项目的服务（临时事件 project_services）：点"启动""关闭"会变，整份推一次 */
   private services: ProjectServiceView[] = FAKE_PROJECT_SERVICES.map((v) => ({ ...v }));
   private readonly tasks = new Map<string, Task>();
+  /** 假项目里的工单、项目内部任务（FAKE_PROJECT_EVENTS 推的）：归档前要先停掉哪些照它们算，停掉时跟着变 */
+  private readonly workOrders = new Map<string, WorkOrder>();
+  private readonly projectTasks = new Map<string, Task>();
   /** 定时触发的任务的触发登记：按任务 id */
   private readonly triggers = new Map<string, ScheduledJob>();
   private reminderNo = 0;
@@ -317,7 +331,16 @@ export class FakeConnection implements Connection {
       this.projects.set(project.id, project);
       this.append(CHANNELS.projects, EVENT_TYPES.project, { project, change: "created", from: null, by: "user" } satisfies ProjectEventPayload);
     }
-    for (const e of FAKE_PROJECT_EVENTS) this.append(e.channel, e.type, e.payload);
+    for (const e of FAKE_PROJECT_EVENTS) {
+      this.append(e.channel, e.type, e.payload);
+      if (e.type === EVENT_TYPES.workOrder) {
+        const { workOrder } = e.payload as WorkOrderEventPayload;
+        this.workOrders.set(workOrder.id, workOrder);
+      } else if (e.type === EVENT_TYPES.task) {
+        const { task } = e.payload as TaskEventPayload;
+        this.projectTasks.set(task.id, task);
+      }
+    }
     for (const device of FAKE_DEVICES) {
       this.devices.set(device.id, device);
       this.append(CHANNELS.devices, EVENT_TYPES.device, { device, change: device.revoked ? "revoked" : "paired" } satisfies DeviceEventPayload);
@@ -1157,6 +1180,15 @@ export class FakeConnection implements Connection {
         this.deliver?.({ kind: "request_failed", idempotencyKey: req.idempotencyKey, error: project ? projectActionRefusal(project, req.action) : "没有这个项目" });
         return;
       }
+      // 归档：还有在做的事要带上"先停掉"的确认（照守护进程：没盖住的拒绝，写明要停哪些）；确认了先停掉再归档
+      if (ARCHIVING_ACTIONS.includes(req.action)) {
+        const stops = this.archiveStopsOf(project);
+        if (!archiveStopsCovered(stops, req.stop)) {
+          this.deliver?.({ kind: "request_failed", idempotencyKey: req.idempotencyKey, error: archiveStopsRefusal(stops) });
+          return;
+        }
+        this.stopWork(project);
+      }
       // 转入使用不马上转：出一张"转入使用"确认卡（还在等的就用那一张）
       if (req.action === "go_live") return this.askGoLive(project);
       // 迁移和守护进程用同一张表（共享协议包的 projectActionTarget）；删除不马上删
@@ -1257,6 +1289,49 @@ export class FakeConnection implements Connection {
   }
 
   /** 删除项目不马上删：在待我处理里放一条二次确认 */
+  /** 秘书替你归档的快速动作卡上点了执行（481）：照项目页上的归档，先停掉在做的；别的快速动作卡照旧只记成处理过 */
+  private archiveFromCard(payload: QuickActionCardPayload): QuickActionCardPayload | undefined {
+    if (payload.action.type !== "archive_project") return undefined;
+    const { projectId } = payload.action.params as { projectId: string };
+    const project = this.projects.get(projectId);
+    const action = project && archivingAction(project);
+    if (!project || !action) return undefined;
+    this.stopWork(project);
+    const target = projectActionTarget(project, action)!;
+    const next = this.updateProject(project, { state: target.state, archivedFrom: target.archivedFrom }, target.change);
+    return { ...payload, result: `先停掉了在做的事，项目 ${next.id}「${next.name}」已归档` };
+  }
+
+  /** 归档前要先停掉的（和守护进程同一份算法：按项目还没结束的工单） */
+  private archiveStopsOf(project: Project): ArchiveStops {
+    if (project.state === "archived") return { tasks: [], runs: [] };
+    const open = [...this.workOrders.values()].filter((w) => w.projectId === project.id && w.state !== "ended");
+    return archiveStops(open, {
+      taskOf: (taskId) => {
+        const task = this.projectTasks.get(taskId) ?? this.tasks.get(taskId);
+        return task && { ended: ENDED_TASK_STATES.includes(task.state), otherProjects: (task.projectIds ?? []).flatMap((id) => (id === project.id ? [] : [this.projects.get(id)?.name ?? id])) };
+      },
+    });
+  }
+
+  /** 归档时停掉在做的：要停的任务取消，项目还没结束的工单退回（原因同守护进程） */
+  private stopWork(project: Project): void {
+    const reason = `项目「${project.name}」归档时停掉了`;
+    for (const { id } of this.archiveStopsOf(project).tasks) {
+      const task = this.projectTasks.get(id) ?? this.tasks.get(id);
+      if (!task) continue;
+      const cancelled: Task = { ...task, state: "cancelled", updatedAt: nowIso() };
+      if (this.projectTasks.has(id)) this.projectTasks.set(id, cancelled);
+      else this.tasks.set(id, cancelled);
+      this.emit(CHANNELS.board, EVENT_TYPES.task, { task: cancelled, change: "cancelled", from: task.state, by: "user" } satisfies TaskEventPayload);
+    }
+    for (const wo of [...this.workOrders.values()].filter((w) => w.projectId === project.id && w.state !== "ended")) {
+      const ended = { ...wo, state: "ended", outcome: "returned", reason, endedAt: nowIso(), updatedAt: nowIso() } as WorkOrder;
+      this.workOrders.set(ended.id, ended);
+      this.emit(CHANNELS.projects, EVENT_TYPES.workOrder, { workOrder: ended, change: "ended", from: wo.state, by: "user" } satisfies WorkOrderEventPayload);
+    }
+  }
+
   private askDelete(project: Project): void {
     this.itemNo += 1;
     const item: InboxItem = {
@@ -1265,7 +1340,8 @@ export class FakeConnection implements Connection {
       notice: "project_delete",
       version: 1,
       title: `删除项目「${project.name}」？`,
-      body: "项目档案和负责人会话都会删掉，不可恢复；你在负责人会话里说过的话作为素材保留。",
+      // 没归档的写明确认时先停掉在做的、归档（照守护进程）
+      body: this.deleteFirstText(project) + "项目档案和负责人会话都会删掉，不可恢复；你在负责人会话里说过的话作为素材保留。",
       source: `项目「${project.name}」`,
       urgency: "non_blocking",
       actions: [PROJECT_DELETE_CONFIRM, PROJECT_DELETE_CANCEL],
@@ -1314,6 +1390,7 @@ export class FakeConnection implements Connection {
    * （不相干的卡返回 undefined）
    */
   private projectCardEffect(card: Card, action: CardAction, note?: string): unknown {
+    if (card.type === "quick_action" && action === "execute") return this.archiveFromCard(card.payload as QuickActionCardPayload);
     if (card.type === "build_done") return this.buildDoneEffect(card.payload as BuildDoneCardPayload, action, note);
     if (card.type === "go_live") return this.goLiveEffect(card.payload as GoLiveCardPayload, action);
     if (card.type === "standard_backfill") return this.standardBackfillEffect(card.payload as StandardBackfillCardPayload, action);
@@ -1794,11 +1871,25 @@ export class FakeConnection implements Connection {
     });
   }
 
-  /** 删除项目的二次确认点了"确认删除"：还在已归档的才删 */
+  /** 删除的二次确认里没归档的那一句（照守护进程的 projects.delete.archiveFirst） */
+  private deleteFirstText(project: Project): string {
+    if (project.state === "archived") return "";
+    const stops = this.archiveStopsOf(project);
+    return hasArchiveStops(stops) ? `项目还没归档：确认删除时${archiveStopsText(stops)}，把项目归档，再删除。` : "项目还没归档：确认删除时会先把项目归档，再删除。";
+  }
+
+  /** 删除项目的二次确认点了"确认删除"：没归档的先停掉在做的、归档（照守护进程），再删 */
   private deleteProject(item: NoticeInboxItem): void {
     const projectId = inboxItemProjectId(item);
-    const project = projectId === undefined ? undefined : this.projects.get(projectId);
-    if (project?.state !== "archived") return;
+    const found = projectId === undefined ? undefined : this.projects.get(projectId);
+    if (!found) return;
+    const action = archivingAction(found);
+    let project = found;
+    if (action) {
+      this.stopWork(found);
+      const target = projectActionTarget(found, action)!;
+      project = this.updateProject(found, { state: target.state, archivedFrom: target.archivedFrom }, target.change);
+    }
     this.projects.delete(project.id);
     this.emit(CHANNELS.projects, EVENT_TYPES.project, { project, change: "deleted", from: "archived", by: "user" } satisfies ProjectEventPayload);
   }

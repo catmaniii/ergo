@@ -19,9 +19,12 @@
 // 负责人建设期间交了运营方案的（operations/），卡上带着它（buildDonePayload 取 pendingBuildPlan），主按钮是"确认并转入使用"：
 // 转入使用的同一事务里方案里每一条生效（建成项目的内部任务），项目上记下现在生效的运营方案（同一条 in_use 的 project 事件）。
 // 之后的任务、服务在不在线都不改项目状态。
-// 删除只能从已归档发起：先在待我处理里放一条二次确认，用户选"确认删除"才删（deletion.ts，ADR-0010）。
+// 删除从任何状态都能发起（481）：先在待办里放一条二次确认，用户选"确认删除"才删（deletion.ts，ADR-0010）；没归档的确认时先照下面
+// 停掉在做的、归档（同一事务，服务撤出、定时任务跟着归档这些归档本来做的都照做），再走删除。
 // - 只涉及一个项目的任务由这个项目的负责人执行：projectOf(task) 是"任务属于哪个项目"唯一的一处；
-// - 项目还有正在做或排队的工单时不能归档（放弃、归档都被拒，说明先完成或取消哪几个任务）；
+// - 随时能归档（481）：项目还有在做的事（正在做、排队的任务，定时任务正在跑的一次）时，请求里要带上用户确认了的"先停掉哪些"
+//   （archiveStops；没带、没盖住现在要停的拒绝，写明要停哪些）。确认了的同一事务做完：任务走执行控制器现有的取消（跨项目的整个取消），
+//   这一次运行记成中断，还没结束的工单退回、手上的工单段直接结束，再归档；落盘之后中止负责人手头这一轮；
 // - 重置负责人（resetMaintainer）不改项目状态，不在状态机里；
 // - 开发类项目用默认工作目录的，立项书确认时把工作目录初始化成 git 仓库（子 agent 并行要各用一个 git worktree）；
 // - 起草计划的工单段里进展文档经 writeProgress 写回（整份重写前留旧版本，同守卫接入的自动留旧版本）。
@@ -90,7 +93,16 @@ import {
   PROJECT_STATE_LABEL,
   type ProjectStandardView,
   ARCHIVING_ACTIONS,
-  archiveBlockedText,
+  type ArchiveStops,
+  archiveStops,
+  archiveStopsCovered,
+  archiveStopsRefusal,
+  archiveStopsText,
+  archivingAction,
+  hasArchiveStops,
+  ENDED_TASK_STATES,
+  isJobRunWorkOrder,
+  type ProjectAction,
   canResetMaintainer,
   canSetProjectVoiceAnnounce,
   type ProjectActionParams,
@@ -228,8 +240,22 @@ export interface ProjectService {
     /** 卡上带着运营方案时：流程审查要你逐项确认的事项勾了哪些，和这张卡的编号 */
     operations?: { input: OperationsConfirmInput; cardId: string },
   ): CardActionEffect<BuildDoneCardPayload>;
-  /** 项目页上的动作（转入使用 go_live 只出确认卡，结果里是那张卡） */
+  /**
+   * 项目页上的动作（转入使用 go_live 只出确认卡，结果里是那张卡；删除只往待办放二次确认）。归档时项目还有在做的事，
+   * params.stop 要盖住现在要停的（archiveStops），没盖住的抛 RequestRejected、写明要停哪些
+   */
   act(params: ProjectActionParams, idempotencyKey: string): ProjectActionResult;
+  /** 归档前要先停掉的（项目页、秘书的快速动作、删除的确认里写明）：已归档的、没有在做的事的是空的 */
+  archiveStops(projectId: string): ArchiveStops;
+  /**
+   * 秘书的快速动作"归档项目"：照项目页上的归档（stop 是确认卡上写明、用户确认了的那些），不追加——和快速动作卡、操作记录同一事务，
+   * 落盘之后叫 afterCommit。已归档的、有在做的事又没盖住的抛 RequestRejected
+   */
+  prepareArchive(projectId: string, stop: readonly string[], key: string): { project: Project; events: NewEvent[]; afterCommit: () => void };
+  /**
+   * 秘书的快速动作"删除项目"：同项目页上的删除，只往待办放二次确认（不追加）；已有没处理的就用它（没有事件，created 为 false）
+   */
+  prepareDelete(projectId: string, key: string): { project: Project; itemId: string; created: boolean; events: NewEvent[] };
   /**
    * 建设中 → 使用中的检查清单：项目现在的样子；plan 不给就用负责人建设期间交的那份运营方案。没有这个项目的是空的
    */
@@ -287,6 +313,19 @@ export interface ProjectWorkOrders {
   reset(project: Project, key: string): { segmentId: string };
   scopeOf(maintainerId: string): MessageScope | undefined;
   openOf(projectId: string): WorkOrder[];
+  stopAll(project: Project, reason: string): NewEvent[];
+}
+
+/**
+ * 归档前停掉项目里在做的事要的几样（481；执行控制器、触发底座、项目的负责人都建在项目模块之后，用到时现取）：
+ * 任务走执行控制器现有的取消（cancelTask，同 prepareAct 的 cancel，不落盘）、定时任务这一次运行记成中断（stopRun，不落盘）、
+ * 作业的名字（确认里写它）、负责人手头这一轮中止（abortTurn，落盘之后叫）
+ */
+export interface ProjectStopWork {
+  cancelTask(taskId: string, key: string): { events: NewEvent[]; afterCommit(): void };
+  stopRun(runId: string, reason: string): NewEvent[];
+  jobTitle(jobId: string): string | undefined;
+  abortTurn(maintainerId: string): void;
 }
 
 /**
@@ -310,9 +349,11 @@ export interface ProjectServiceOptions {
   /**
    * 派单器（建在项目模块之后，用到时现取；直接给它，不再一样样转手）：首个建设任务派一张起草计划的工单给项目的负责人
    * （dispatchPlan）；重置负责人（reset）；负责人会话里的消息属于当前这一段（scopeOf：项目，做工单时还有任务）；项目还没结束的工单
-   * （openOf：有就不能归档）
+   * （openOf：归档前要先停掉的从它算）；归档时停掉还没结束的工单、手上的工单段（stopAll）
    */
   workOrders?: () => ProjectWorkOrders;
+  /** 归档前停掉在做的任务、这一次运行（ProjectStopWork）。不给就停不了：有在做的事时归档照旧被拒 */
+  stopWork?: () => ProjectStopWork;
   /**
    * 运营方案（运营方案模块建在项目模块之后，用到时现取）："首版做完了"卡上带的负责人建设期间交的那一份（pendingBuildPlan）、
    * 卡上确认并转入使用时方案里每一条生效（putInUse）。不给就没有运营方案（卡）
@@ -517,9 +558,117 @@ export function createProjectService(options: ProjectServiceOptions): ProjectSer
       .filter((item): item is NoticeInboxItem => item.kind === "notice" && item.notice === "project_delete" && item.handled === undefined && !item.archived)
       .filter((item) => inboxItemProjectId(item) === projectId);
 
-  /** 确认删除之后（deletion.ts）：同一个项目同时只删一次 */
-  const confirmDeletion = (projectId: string) => {
+  /**
+   * 归档前要先停掉的：按项目还没结束的工单算（protocol 的 archiveStops）——任务结没结束、还涉及哪些别的项目，定时任务的名字
+   */
+  const stopsOf = (project: Project): ArchiveStops => {
+    if (project.state === "archived") return { tasks: [], runs: [] };
+    const others = (ids: readonly string[]) => ids.flatMap((id) => (id === project.id ? [] : [getProjectRow(store.reader, id)?.project.name ?? id]));
+    return archiveStops(options.workOrders?.().openOf(project.id) ?? [], {
+      taskOf: (taskId) => {
+        const task = tasks.get(taskId);
+        return task && { ended: ENDED_TASK_STATES.includes(task.state), otherProjects: others(task.projectIds ?? []) };
+      },
+      jobTitle: (jobId) => options.stopWork?.().jobTitle(jobId),
+    });
+  };
+
+  /** 有在做的事、确认里没盖住（或者停不了）：拒绝，写明要停哪些 */
+  const assertStopsConfirmed = (stops: ArchiveStops, confirmed: readonly string[] | undefined) => {
+    if (!archiveStopsCovered(stops, confirmed) || (hasArchiveStops(stops) && !options.stopWork)) throw new RequestRejected("not_allowed", archiveStopsRefusal(stops));
+  };
+
+  /**
+   * 归档时停掉在做的（不追加，和归档同一事务）：先取消任务（执行控制器现有的取消，跨项目的整个取消；项目现在的运营方案里的条目不取消，
+   * 它们跟着项目归档，ADR-0028），定时任务这一次运行记成中断，再结束还没结束的工单、手上的工单段（派单器的 stopAll）。
+   * afterCommit：任务的取消落盘之后的事、中止负责人手头这一轮
+   */
+  const stopWorkEvents = (project: Project, key: string): { events: NewEvent[]; afterCommit: () => void } => {
+    const open = options.workOrders?.().openOf(project.id) ?? [];
+    if (open.length === 0) return { events: [], afterCommit: () => {} };
+    const stop = options.stopWork?.();
+    const reason = t("projects.archive.stoppedReason", { name: project.name });
+    const events: NewEvent[] = [];
+    const after: Array<() => void> = [];
+    const planned = new Set((project.operations?.items ?? []).flatMap((i) => (i.taskId === undefined ? [] : [i.taskId])));
+    for (const { id } of stopsOf(project).tasks) {
+      const task = tasks.get(id);
+      if (!stop || !task || planned.has(id) || !availableTaskActions(task, "user").includes("cancel")) continue;
+      const cancelled = stop.cancelTask(id, `${key}#stop:${id}`);
+      events.push(...cancelled.events);
+      after.push(() => cancelled.afterCommit());
+    }
+    if (stop) for (const wo of open) if (isJobRunWorkOrder(wo)) events.push(...stop.stopRun(wo.runId, reason));
+    events.push(...options.workOrders!().stopAll(project, reason));
+    return {
+      events,
+      afterCommit: () => {
+        for (const step of after) step();
+        stop?.abortTurn(project.maintainerId);
+      },
+    };
+  };
+
+  /**
+   * 归档（项目页上的归档、确认删除时先归档、秘书的快速动作）要追加的事件（不追加）：先停掉在做的，再是项目的 abandoned / archived
+   * （带幂等键），还没选的"首版做完了"卡、还没确认的"转入使用"卡作废。action 是 abandon 或 archive；落盘之后叫 afterCommit
+   */
+  const archiveEvents = (project: Project, action: ProjectAction, key: string): { next: Project; events: NewEvent[]; afterCommit: () => void } => {
+    const target = projectActionTarget(project, action)!;
+    const { archivedFrom: _from, ...rest } = project;
+    const next = patched({ ...rest, ...(target.archivedFrom === undefined ? {} : { archivedFrom: target.archivedFrom }) }, { state: target.state });
+    const stopped = stopWorkEvents(project, key);
+    const events: NewEvent[] = [...stopped.events, { ...projectEvent(next, target.change, project.state, "user"), idempotencyKey: key }];
+    for (const card of pendingGoLive(project.id)) events.push(cards.buildUpdate(card.id, { status: "expired", expiredNote: t("projects.build.cardExpired", { action: PROJECT_ACTION_LABEL[action] }) }).event);
+    return { next, events, afterCommit: stopped.afterCommit };
+  };
+
+  /**
+   * 删除的二次确认（不追加）：待办里一条 project_delete（同一个项目已有没处理的就用它）。没归档的写明确认时会先停掉哪些、
+   * 把项目归档，再删除（481）
+   */
+  const deleteConfirmEvents = (project: Project, key: string): { itemId: string; created: boolean; events: NewEvent[] } => {
+    const existing = pendingDeleteItems(project.id)[0];
+    if (existing) return { itemId: existing.id, created: false, events: [] };
+    const stops = stopsOf(project);
+    const first = project.state === "archived" ? "" : hasArchiveStops(stops) ? t("projects.delete.archiveFirst", { stops: archiveStopsText(stops) }) : t("projects.delete.archiveFirstIdle");
+    const item = inbox.buildAdd({
+      kind: "notice",
+      notice: "project_delete",
+      title: oneLine(t("projects.delete.title", { name: project.name }), 60),
+      // 删不掉的如实写上
+      body:
+        first +
+        t("projects.delete.body", { name: ASSISTANT_NAME_MARK }) +
+        (project.workdir.external ? t("projects.delete.externalKept", { path: project.workdir.path ?? "" }) : "") +
+        PROJECT_DELETE_LIMITS,
+      source: t("projects.source.project", { name: project.name }),
+      origin: { projectId: project.id },
+      urgency: "non_blocking",
+      actions: [PROJECT_DELETE_CONFIRM, PROJECT_DELETE_CANCEL],
+      data: { projectId: project.id },
+    });
+    return { itemId: item.item.id, created: true, events: [{ ...item.event, idempotencyKey: key }] };
+  };
+
+  /**
+   * 确认删除之后（deletion.ts）：同一个项目同时只删一次。没归档的（从任何状态发起的删除）先照归档停掉在做的、归档，
+   * 和项目页上的归档同一份（服务撤出、定时任务跟着归档都在归档的订阅者里），再删；删的过程中取消了归档照旧中止
+   */
+  const confirmDeletion = (projectId: string, itemId: string) => {
     if (deleting.has(projectId)) return;
+    const row = getProjectRow(store.reader, projectId);
+    const action = row && !row.deleted ? archivingAction(row.project) : undefined;
+    if (row && action) {
+      try {
+        const archived = archiveEvents(row.project, action, `project-delete:${itemId}#archive`);
+        store.appendBatch(archived.events);
+        archived.afterCommit();
+      } catch (err) {
+        log(`删除项目 ${projectId} 之前先归档没做成，没有删：${err instanceof Error ? (err.stack ?? err.message) : String(err)}`);
+        return;
+      }
+    }
     deleting.add(projectId);
     const job = deleteProject(
       {
@@ -1102,9 +1251,11 @@ export function createProjectService(options: ProjectServiceOptions): ProjectSer
         };
       }
       if (choice === "abandon") {
-        // 照项目页上的放弃：还有正在做或排队的工单时不能
-        const open = options.workOrders?.().openOf(project.id) ?? [];
-        if (open.length > 0) throw new RequestRejected("not_allowed", archiveBlockedText(open));
+        // 照项目页上的归档；卡上没法确认要先停掉哪些：还有在做的事时拒绝并写明（到项目档案里点"归档"确认）。只剩已经结束、
+        // 还在写回的那一段的，和归档一起结束
+        const stops = stopsOf(project);
+        if (hasArchiveStops(stops)) throw new RequestRejected("not_allowed", archiveStopsRefusal(stops));
+        const stopped = stopWorkEvents(project, idempotencyKey);
         const target = projectActionTarget(project, "abandon")!;
         const next = patched({ ...project, ...(target.archivedFrom === undefined ? {} : { archivedFrom: target.archivedFrom }) }, { state: target.state });
         // 还在等的"转入使用"卡作废
@@ -1112,7 +1263,8 @@ export function createProjectService(options: ProjectServiceOptions): ProjectSer
         return {
           status: "handled",
           payload: { ...payload, decided: { choice } },
-          events: [projectEvent(next, target.change, project.state, "user"), maintainerNote(next, t("projects.build.abandonedNote", { chose, name: project.name }), `${idempotencyKey}#note`), ...expired],
+          events: [...stopped.events, projectEvent(next, target.change, project.state, "user"), maintainerNote(next, t("projects.build.abandonedNote", { chose, name: project.name }), `${idempotencyKey}#note`), ...expired],
+          afterCommit: stopped.afterCommit,
         };
       }
       const request = note?.trim();
@@ -1138,9 +1290,8 @@ export function createProjectService(options: ProjectServiceOptions): ProjectSer
       if (done) return { projectId: project.id, state: project.state, ...confirmItem(done.payload) };
       const buildState = project.buildTaskId === undefined ? undefined : tasks.get(project.buildTaskId)?.state;
       if (!projectActions(project, buildState).includes(params.action)) throw new RequestRejected("not_allowed", projectActionRefusal(project, params.action));
-      // 还有正在做或排队的工单：不能归档，说明先完成或取消哪几个任务
-      const open = ARCHIVING_ACTIONS.includes(params.action) ? (options.workOrders?.().openOf(project.id) ?? []) : [];
-      if (open.length > 0) throw new RequestRejected("not_allowed", archiveBlockedText(open));
+      // 归档：还有在做的事要带上"先停掉"的确认（盖住现在要停的每一样），没带的拒绝并写明要停哪些——别的入口不会悄悄停掉任务
+      if (ARCHIVING_ACTIONS.includes(params.action)) assertStopsConfirmed(stopsOf(project), params.stop);
       // 转入使用：不马上转，出确认卡（还在等的就用那一张），用户在卡上确认才转
       if (params.action === "go_live") {
         const requested = requestGoLive(project.id, { by: "user", key: idempotencyKey });
@@ -1148,26 +1299,17 @@ export function createProjectService(options: ProjectServiceOptions): ProjectSer
       }
       const target = projectActionTarget(project, params.action);
       if (!target) {
-        // 删除：不马上删，在待我处理里放一条二次确认（同一个项目已有没处理的就用它）
-        const existing = pendingDeleteItems(project.id)[0];
-        if (existing) return { projectId: project.id, state: project.state, confirmItemId: existing.id };
-        const item = inbox.buildAdd({
-          kind: "notice",
-          notice: "project_delete",
-          title: oneLine(t("projects.delete.title", { name: project.name }), 60),
-          // 删不掉的如实写上
-          body:
-            t("projects.delete.body", { name: ASSISTANT_NAME_MARK }) +
-            (project.workdir.external ? t("projects.delete.externalKept", { path: project.workdir.path ?? "" }) : "") +
-            PROJECT_DELETE_LIMITS,
-          source: t("projects.source.project", { name: project.name }),
-          origin: { projectId: project.id },
-          urgency: "non_blocking",
-          actions: [PROJECT_DELETE_CONFIRM, PROJECT_DELETE_CANCEL],
-          data: { projectId: project.id },
-        });
-        store.append({ ...item.event, idempotencyKey });
-        return { projectId: project.id, state: project.state, confirmItemId: item.item.id };
+        // 删除：不马上删，在待办里放一条二次确认（同一个项目已有没处理的就用它；没归档的写明确认时先停掉在做的、归档）
+        const asked = deleteConfirmEvents(project, idempotencyKey);
+        if (asked.events.length > 0) store.appendBatch(asked.events);
+        return { projectId: project.id, state: project.state, confirmItemId: asked.itemId };
+      }
+      // 归档（放弃、归档）：先停掉在做的，再归档，同一事务
+      if (target.state === "archived") {
+        const archived = archiveEvents(project, params.action, idempotencyKey);
+        store.appendBatch(archived.events);
+        archived.afterCommit();
+        return { projectId: project.id, state: archived.next.state };
       }
       const { archivedFrom: _from, ...rest } = project;
       let next = patched({ ...rest, ...(target.archivedFrom === undefined ? {} : { archivedFrom: target.archivedFrom }) }, { state: target.state });
@@ -1179,10 +1321,6 @@ export function createProjectService(options: ProjectServiceOptions): ProjectSer
         events.push(...built.events);
       }
       events.push({ ...projectEvent(next, target.change, project.state, "user"), idempotencyKey });
-      // 放弃了：还没选的"首版做完了"卡、还没确认的"转入使用"卡作废
-      if (target.state === "archived") {
-        for (const card of pendingGoLive(project.id)) events.push(cards.buildUpdate(card.id, { status: "expired", expiredNote: t("projects.build.cardExpired", { action: PROJECT_ACTION_LABEL[params.action] }) }).event);
-      }
       // 取消归档：还没处理的删除确认收进归档（不再是"待处理"）
       if (params.action === "unarchive") for (const item of pendingDeleteItems(project.id)) events.push(inbox.buildUpdate(item, { archived: true }).event);
       // 取消归档回到建设中、建设任务已经做完了（放弃时那张"首版做完了"卡作废了，或者就是在卡上选的放弃）：再出一张，
@@ -1193,6 +1331,25 @@ export function createProjectService(options: ProjectServiceOptions): ProjectSer
       store.appendBatch(events);
       if (again) inbox.alert(again.item);
       return { projectId: project.id, state: next.state };
+    },
+
+    archiveStops(projectId) {
+      const row = getProjectRow(store.reader, projectId);
+      return row && !row.deleted ? stopsOf(row.project) : { tasks: [], runs: [] };
+    },
+
+    prepareArchive(projectId, stop, key) {
+      const project = mustGet(projectId);
+      const action = archivingAction(project);
+      if (!action) throw new RequestRejected("not_allowed", t("projects.errors.alreadyArchived", { name: project.name }));
+      assertStopsConfirmed(stopsOf(project), stop);
+      const archived = archiveEvents(project, action, key);
+      return { project: archived.next, events: archived.events, afterCommit: archived.afterCommit };
+    },
+
+    prepareDelete(projectId, key) {
+      const project = mustGet(projectId);
+      return { project, ...deleteConfirmEvents(project, key) };
     },
 
     goLiveChecklist(projectId, plan) {
@@ -1301,7 +1458,7 @@ export function createProjectService(options: ProjectServiceOptions): ProjectSer
         }),
         inbox.onNoticeHandled("project_delete", PROJECT_DELETE_CONFIRM, (item) => {
           const projectId = inboxItemProjectId(item);
-          if (projectId !== undefined) confirmDeletion(projectId);
+          if (projectId !== undefined) confirmDeletion(projectId, item.id);
         }),
       );
       // 停着的时候建设任务做完了（追加了任务事件、还没来得及出卡）：补上"首版做完了"卡（出过的不重复）

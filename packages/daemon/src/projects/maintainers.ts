@@ -200,6 +200,11 @@ export interface ProjectMaintainers extends MaintainerSuspension {
    * notice 是告诉它的那句话。没有会话（还没唤起过）时什么都不用做
    */
   reassemble(maintainerId: string, notice: string): void;
+  /**
+   * 中止它手头这一轮（项目归档时先停掉了在做的任务、这一次运行，工单段同一事务结束了：481）；排着的输入留在队里，
+   * 没在处理、没有会话时什么都不做
+   */
+  abortTurn(maintainerId: string): void;
   stop(): Promise<void>;
 }
 
@@ -478,6 +483,9 @@ export function createProjectMaintainers(options: ProjectMaintainersOptions): Pr
     skillsOf(maintainerId) {
       const project = projects.maintainedBy(maintainerId);
       return project && segmentToolkit(options, project).skills;
+    },
+    abortTurn(maintainerId) {
+      sessions.get(maintainerId)?.abortTurn();
     },
     reassemble(maintainerId, notice) {
       sessions.get(maintainerId)?.reassemble(notice);

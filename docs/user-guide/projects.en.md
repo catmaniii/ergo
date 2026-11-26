@@ -30,6 +30,8 @@ A project goes like this:
 
 **Start**, **Shut down**, **Open “X”** and the expand button on a card work directly without opening the project. Clicking anywhere else on the card opens the project.
 
+**Managing a project:** long-press a card on a phone, or right-click it on a computer. A menu shows what you can do with that project right now: **Start building**, **Put in use…**, **Retire**, **Reactivate**, **Archive**, **Unarchive**, **Delete**. It's the same set as the buttons in the project records and works the same way (see [Archiving and deleting](#archiving-and-deleting)). Releasing a long press doesn't open the project, and pressing **Start**, **Shut down** or **Open “X”** doesn't bring up the menu.
+
 ## Starting a project
 
 **What it is:** getting something long-term off the ground. A project begins as a **Suggested project** card, and only comes into being when you click it.
@@ -408,7 +410,7 @@ Each one shows its number, title, status, who it's from and which task it belong
 
 - Talking directly to the owner isn't a work order. With no work order in hand it's a chat segment; with one in hand, your words slip in before its next step.
 - The owner must write back its progress before a work order ends. If it still doesn't after being reminded, a **Stuck, needs help** item arrives in Inbox.
-- A project can't be archived while it has work orders in progress or queued.
+- A project with work orders in progress or queued can still be archived: you confirm stopping them first. See [Archiving and deleting](#archiving-and-deleting).
 
 ## Project services reporting events
 
@@ -453,18 +455,32 @@ Each one shows its number, title, status, who it's from and which task it belong
 
 ## Archiving and deleting
 
+**Where to open it:** the buttons at the top of the project records, or long-press (phone) / right-click (computer) a project card in the project overview.
+
 | Button | When it appears | What happens |
 |---|---|---|
-| Abandon (archive) | Preparing, Building | The project moves to Archived and the owner's session becomes read-only |
-| Archive | In use, Retired | Same as above. Services are taken down and scheduled tasks are paused |
+| Archive | Any project that isn't archived | The project moves to Archived and the owner's session becomes read-only. A project in use has its services taken down and scheduled tasks paused |
 | Unarchive | Archived | Returns to its state before archiving |
-| Delete | Only on archived projects | You confirm once more in Inbox |
+| Delete | Always | You confirm once more in Inbox |
+
+**Archiving:**
+
+1. Click **Archive**.
+2. If nothing is in progress in the project, it's archived right away.
+3. If tasks are still in progress, a confirmation box first says what will be stopped:
+   - “The tasks in progress will be stopped first: t-3 “…””;
+   - a task that also involves other projects says “it also involves project “Y”, so it will be cancelled entirely”;
+   - a scheduled task that's running says “The current run … will be stopped”.
+4. Click **Stop and archive**. The tasks are cancelled, the run stops, and the project is archived. Click **Not now** to change nothing.
+
+After you unarchive, stopped tasks don't come back on their own; start them again if you need them. If the build task was stopped by archiving, you can click **Start building** again once the project is back in Building.
 
 **Deleting:**
 
-1. Archive it first.
-2. Open the project records and click **Delete**. A message says: **Confirm deleting “X” once more in Inbox**.
-3. Open Inbox and find the **Confirm project deletion** item. Read what it says carefully, then click **Delete**. To keep the project, click **Keep it**.
+1. Click **Delete**. You don't need to archive first. A message says: **Confirm deleting “X” once more in Inbox**.
+2. Open Inbox and find the **Confirm project deletion** item. Read what it says carefully. For a project that isn't archived yet, it says which tasks will be stopped and that the project is archived first, then deleted.
+3. Click **Delete**. A project that isn't archived yet has its work stopped and is archived first (services taken down, scheduled tasks paused), then deleted. To keep the project, click **Keep it**; nothing changes.
+4. If you unarchive the project while it's being deleted, the deletion stops and nothing is deleted.
 
 **What gets deleted:** the project records, the owner's session, the charter, the project's internal tasks, and the records in memory automatically made from them. What the secretary and cross-project tasks have read about this project is erased too. **This can't be undone.**
 
@@ -472,9 +488,10 @@ Each one shows its number, title, status, who it's from and which task it belong
 
 **Good to know:**
 
-- While a project has work orders in progress or queued, **Abandon (archive)** and **Archive** are grayed out, with a note below saying which tasks to finish or cancel first.
 - An archived project's input box doesn't work, and its toolkit can't be changed. To keep talking, unarchive it in the project records first. On a phone, tap the title to open the records.
-- The secretary won't retire or archive a project for you. You have to click yourself.
+- You can ask ergo to archive or delete a project for you: “archive the photo library”, “delete the old portfolio site”. If tasks are still in progress, a card in the chat says what will be stopped first, and it's archived only when you click **Run**. Deleting only puts the delete confirmation in Inbox; it's deleted only when you click **Delete** there.
+- You still retire a project yourself.
+- **Abandon and archive** on the “First version is done” card can't be used while tasks are still in progress in the project: click **Archive** in the project records and confirm stopping them.
 
 ## Troubleshooting
 

@@ -141,15 +141,19 @@ export interface ConvertTaskRequest {
   idempotencyKey: string;
 }
 
-/** 项目页上的动作：开工、放弃、停用、重新启用、归档、取消归档、删除（删除在待我处理里二次确认） */
 export interface ResetMaintainerRequest {
   projectId: string;
   idempotencyKey: string;
 }
 
+/**
+ * 项目页上的动作：开工、停用、重新启用、归档、取消归档、删除（删除在待办里二次确认）、转入使用（只出确认卡）。
+ * stop：归档时用户在确认框里确认了先停掉的那些（archiveStopKeys）
+ */
 export interface ProjectActionRequest {
   projectId: string;
   action: ProjectAction;
+  stop?: readonly string[] | undefined;
   idempotencyKey: string;
 }
 

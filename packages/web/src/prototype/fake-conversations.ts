@@ -583,6 +583,19 @@ export const FAKE_CARDS: Card[] = [
     categories: [],
     disposition: "ask_first",
   } satisfies QuickActionCardPayload),
+  // 秘书替你归档（481）：相册库还有在做的任务，卡上写明会先停掉哪个，确认了才做（推断的、点明的都要确认）
+  card("c-qa-archive", "quick_action", {
+    actionId: "qa-fake-archive",
+    conversation: "secretary",
+    action: { type: "archive_project", params: { projectId: "p-photos", stop: ["t-photos", "t-photos-faces"] } },
+    name: "归档项目",
+    title: "归档项目 p-photos「相册库」",
+    target: "p-photos「相册库」",
+    content: "会先停掉正在做的任务：t-photos「家庭照片整理与去重」、t-photos-faces「按人脸分相册」",
+    explicit: false,
+    categories: [],
+    disposition: "ask_first",
+  } satisfies QuickActionCardPayload),
   card("c-st-1", "suggest_task", { title: "每周自动导出并汇总银行账单", why: "这周你手动导出了三次账单，每次都在晚上 10 点以后。", taskId: "t-bills" } satisfies SuggestTaskPayload, {
     version: 2,
     status: "handled",
@@ -2359,6 +2372,19 @@ const SECRETARY_FOLDER_GRANT: MessageEnvelope[] = [
     ],
   },
   { id: "msg-fgr-notes-card", conversation: S, speaker: "agent", time: at("10-07", "22:06"), parts: [cardRef("c-fgr-notes")] },
+  // 秘书替你归档（481）：项目里还有在做的任务，出确认卡写明会先停掉哪个
+  { id: "msg-archive-ask", conversation: S, speaker: "user", time: at("10-07", "22:10"), parts: [text("把相册库归档")] },
+  {
+    id: "msg-archive-reply",
+    conversation: S,
+    speaker: "agent",
+    time: at("10-07", "22:10"),
+    parts: [
+      toolAs("call-archive-photos", "propose_quick_action", 'type=archive_project params={"project":"相册库"}', { nature: "act", result: "等用户确认：归档项目 p-photos「相册库」。卡片已经放进聊天和待办，用户确认后由运行时执行。" }),
+      text("相册库里还有两个任务在做，归档会先把它们停掉。你在卡上确认了我才归档："),
+      cardRef("c-qa-archive"),
+    ],
+  },
 ];
 RECORDS_BEFORE.set("msg-mcp-reply", [
   {

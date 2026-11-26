@@ -132,6 +132,7 @@ function projectSystemWithFakeKernel() {
       answered: unexpected("执行控制器的 answered"),
       countReturn: unexpected("执行控制器的 countReturn"),
       guardTask: () => null,
+      prepareAct: unexpected("执行控制器的 prepareAct"),
       onCompleted: (fn) => {
         calls.completedListeners.push(fn);
         return () => {};

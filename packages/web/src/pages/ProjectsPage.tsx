@@ -17,7 +17,10 @@
 // 项目头下面先是"现在"一节（pages/ProjectNow.tsx：按项目状态说最要紧的事，使用中的就是放大的运营概况），再往下是原来的各节；
 // 对话框档案里的项目头用窄版。
 // 立项书下面一块"规范"（pages/ProjectStandard.tsx）：用的哪一版规范、必须有的几份文档写了、只有模板还是缺。
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+// 项目状态动作（481，pages/ProjectActs.tsx）：项目档案里的按钮、项目一览卡片上长按（手机）/ 右键（电脑）弹出的菜单走同一条路——
+// 没归档的都有归档、删除；归档时还有在做的事先弹确认写明要停掉哪些，删除进待办二次确认。卡片上服务的入口自己能点，按在上面不弹菜单；
+// 长按后松手不顺手打开项目（ui/long-press.ts 吞掉补来的那次点）。
+import { type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { pageProjectFold, useProjectFolded } from "../app/page-project-wall.ts";
 import { goBackFromProject, type Navigate, replaceRoute, toHash } from "../app/route.ts";
 import { useStore } from "../app/store.tsx";
@@ -26,7 +29,6 @@ import {
   ASSISTANT_NAME_MARK,
   activityJump,
   activityNote,
-  ARCHIVING_ACTIONS,
   PI_RUNTIME_ID,
   projectRuntime,
   isJobRunWorkOrder,
@@ -75,6 +77,8 @@ import { timeLabel } from "../util/time.ts";
 import type { ScheduledJobSummary, WorkOrder } from "../model/types.ts";
 import { type ProjectDetail, projectDetailOf } from "../prototype/fake-data.ts";
 import { useToast } from "../ui/toast.tsx";
+import { useLongPress } from "../ui/long-press.ts";
+import { ProjectCardMenu, useProjectActs } from "./ProjectActs.tsx";
 import { RemoteBadge, RuntimeChip, RuntimePicker, useRuntimes } from "../ui/runtimes.tsx";
 import { TakeoverLink, TakeoverSheet } from "../ui/takeover.tsx";
 import { WorkFolderPicker } from "../ui/work-folder.tsx";
@@ -126,6 +130,8 @@ function ProjectWall({ layout, savedScroll, onScrolled, onOpen }: { layout: "gri
   const folded = useProjectFolded();
   const wall = projectWall(ui);
   const ref = useRef<HTMLDivElement>(null);
+  // 卡片长按 / 右键菜单里的动作（归档的确认框画在一览这一层，不挂在卡片里）
+  const acts = useProjectActs();
   // 挂上时（从项目回来）滚回离开时的位置，只滚一次
   const restored = useRef(false);
   useLayoutEffect(() => {
@@ -158,7 +164,7 @@ function ProjectWall({ layout, savedScroll, onScrolled, onOpen }: { layout: "gri
               {!collapsed && (
                 <div className="pgroup-cards">
                   {g.cards.map((c) => (
-                    <ProjectFileCard key={c.view.project.id} card={c} onOpen={() => onOpen(c.view.project.id)} />
+                    <ProjectFileCard key={c.view.project.id} card={c} onOpen={() => onOpen(c.view.project.id)} onAct={(action) => acts.act(c.view, action)} />
                   ))}
                 </div>
               )}
@@ -171,6 +177,7 @@ function ProjectWall({ layout, savedScroll, onScrolled, onOpen }: { layout: "gri
         </div>
       </div>
       {creating && <NewProjectDialog onClose={() => setCreating(false)} />}
+      {acts.dialog}
     </div>
   );
 }
@@ -207,14 +214,22 @@ function WallStat({ n, label, className }: { n: number; label: string; className
  * 一张项目卡（一份档案）：上沿页签写种类和状态，正文是名字（大）和一句话目标，底下一行是现在的动静。
  * 整张卡是一个铺满的按钮（打开项目），项目的服务的入口压在它上面（按钮里不能套按钮）。
  * 入口换成运营概况（缩略图小、定时任务默认收起）：缩略图、入口、展开钮、展开后的一行行压在铺满的按钮上面自己能点，
- * 别处（那一行字）点下去还是打开项目
+ * 别处（那一行字）点下去还是打开项目。在铺满的按钮上长按（手机）/ 右键（电脑）弹出项目管理菜单（这个项目现在能做的动作，
+ * 和项目档案里的按钮同一条路）；长按后松手不打开项目；按在入口这些自己能点的东西上不弹
  */
-function ProjectFileCard({ card, onOpen }: { card: ProjectCard; onOpen(): void }) {
+function ProjectFileCard({ card, onOpen, onAct }: { card: ProjectCard; onOpen(): void; onAct(action: ProjectAction): void }) {
   const { ui } = useStore();
   const p = card.view.project;
+  const hit = useRef<HTMLButtonElement>(null);
+  const [menu, setMenu] = useState(false);
+  const press = useLongPress(() => setMenu(true));
+  let popup: ReactNode = null;
+  if (menu) popup = <ProjectCardMenu view={card.view} anchor={hit} onAct={onAct} onClose={() => setMenu(false)} />;
   return (
     <div className={`pfile pf-${p.state}`}>
-      <button type="button" className="pfile-hit" onClick={onOpen} aria-label={t("pages.projects.open", { name: p.name })} />
+      <button ref={hit} type="button" className="pfile-hit" onClick={onOpen} aria-label={t("pages.projects.open", { name: p.name })} aria-haspopup="menu" {...press}>
+        {popup}
+      </button>
       <span className="pfile-tab">
         <span className="pfile-kind">{card.kindLabel}</span>
         <span className="pfile-st">{card.stateLabel}</span>
@@ -460,8 +475,10 @@ function ProjectDialog({ view, wide, job, focus, at }: { view: ProjectView; wide
  * 下面紧跟"现在"一节（服务入口、定时任务在它的运营概况里）；narrow：档案里用窄版；onChat："现在"一节让你去说话时（手机上档案盖着会话，点了滑回去）
  */
 function ProjectHead({ view, onChat, narrow = false }: { view: ProjectView; onChat?: (() => void) | undefined; narrow?: boolean }) {
-  const { projectAction, setProjectVoiceAnnounce, ui } = useStore();
+  const { setProjectVoiceAnnounce, ui } = useStore();
   const toast = useToast();
+  // 归档（有在做的事时先确认要停掉哪些）、删除（待办里二次确认）、转入使用（确认卡）：和项目一览卡片的菜单同一条路
+  const acts = useProjectActs();
   const p = view.project;
   // 自动播报（默认关）：负责人的进展来信直接念，不先问
   const announce = (on: boolean) => {
@@ -470,13 +487,7 @@ function ProjectHead({ view, onChat, narrow = false }: { view: ProjectView; onCh
       (err: unknown) => toast(err instanceof Error ? err.message : String(err)),
     );
   };
-  const act = (action: ProjectAction) => {
-    projectAction(p.id, action);
-    // 删除不马上删：二次确认在待我处理里
-    if (action === "delete") toast(t("pages.projects.deleteToast", { name: p.name }));
-    // 转入使用不马上转：确认卡出在"现在"里和待办里
-    if (action === "go_live") toast(t("pages.projects.goLiveToast"));
-  };
+
   return (
     <>
       <div className="card proj-head">
@@ -503,15 +514,14 @@ function ProjectHead({ view, onChat, narrow = false }: { view: ProjectView; onCh
                 key={action}
                 type="button"
                 className={`btn ${action === "delete" ? "danger" : "ghost"}`}
-                disabled={view.archiveBlocked !== undefined && ARCHIVING_ACTIONS.includes(action)}
-                onClick={() => act(action)}
+                onClick={() => acts.act(view, action)}
               >
                 {PROJECT_ACTION_LABEL[action]}
               </button>
             ))}
           </div>
         )}
-        {view.archiveBlocked && view.actions.some((a) => ARCHIVING_ACTIONS.includes(a)) && <div className="muted">{view.archiveBlocked}</div>}
+        {acts.dialog}
         {view.announce !== undefined && (
           <label className="check-row announce-row">
             <input type="checkbox" checked={view.announce} onChange={(e) => announce(e.target.checked)} />

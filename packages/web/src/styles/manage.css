@@ -176,6 +176,15 @@
 .menu-empty {
   padding: 8px 10px;
 }
+/* 项目一览卡片的长按 / 右键菜单：顶上一行小字写是哪个项目 */
+.project-menu .menu-head {
+  max-width: 240px;
+  padding: 6px 10px 2px;
+  overflow: hidden;
+  font-size: var(--fs-s);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
 /* 运营方案里的一条，取消、归档换成的那行说明（字小、能折行，点了进项目负责人的会话） */
 .task-menu button.menu-note {
   max-width: 240px;
