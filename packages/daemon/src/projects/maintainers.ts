@@ -500,9 +500,9 @@ export function createProjectMaintainers(options: ProjectMaintainersOptions): Pr
       // 这一段（派单器交来的）的归属：项目、任务和工单
       return host.reviewSegment(session, segmentOwner(workOrders, project, segment));
     },
-    removeSession(maintainerId) {
-      // 项目已删除、子进程已经结束：会话也删掉
-      fs.rmSync(agentSessionDir(options.layout, maintainerId), { recursive: true, force: true });
+    async removeSession(maintainerId) {
+      // 项目已删除、子进程已经结束：会话也删掉（会话文件可能有几十 MB，不同步删，免得占住事件循环）
+      await fs.promises.rm(agentSessionDir(options.layout, maintainerId), { recursive: true, force: true });
     },
     async stop() {
       stopped = true;

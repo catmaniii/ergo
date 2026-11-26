@@ -72,7 +72,9 @@ import {
   type OperationResult,
   type OperationsPlanView,
   type InboxItem,
+  type InboxItemEventPayload,
   inboxItemProjectId,
+  isDeletedEventPayload,
   MAINTAINER_CHANNEL_PREFIX,
   maintainerChannel,
   type MessageEventPayload,
@@ -161,7 +163,7 @@ import { realPathOf } from "../util/real-path.ts";
 import { oneLine } from "../util/text.ts";
 import { listPendingCards } from "../cards/views.ts";
 import type { DeletionParticipants } from "../deletion/participants.ts";
-import { deleteProject, type MaintainerSuspension } from "./deletion.ts";
+import { deleteProject, type MaintainerSuspension, removeProjectFiles } from "./deletion.ts";
 import { CHARTER_EVENTS, CHARTERS_CHANNEL, type CharterDecidedPayload, type CharterSubmittedPayload } from "./events.ts";
 import { createProjectDirectory } from "./directory.ts";
 import { renameFollowEvents } from "./rename.ts";
@@ -169,7 +171,7 @@ import { charterForWorkdir, ensureProjectRecords, preservePaths, type ProjectRec
 import { type ChecklistPlan, goLiveChecklist, projectStandardView } from "./standard.ts";
 import { buildTaskNote, charterBuildText, kickoffNote, kickoffOpeningText, nextBuildNote, nextBuildText } from "./texts.ts";
 import { SUBMIT_CHARTER_TOOL, SUGGEST_PROJECT_TOOL } from "./tool-names.ts";
-import { countProjects, getProjectRow, latestCharter, listProjects, projectNamed, projectOfMaintainer, standardOverrides } from "./views.ts";
+import { countProjects, getProjectRow, latestCharter, listDeletedProjects, listProjects, projectNamed, projectOfMaintainer, standardOverrides } from "./views.ts";
 
 /** 负责人交出的立项书：工具包里没写的按默认补上（开发类带 bash） */
 export interface CharterSubmission {
@@ -321,6 +323,11 @@ export interface ProjectService {
   taskCompleted(task: Task): void;
   /** 开始：建好各项目的档案，接上立项书确认、删除的二次确认；停着的时候建设任务做完了的补上"首版做完了"卡 */
   start(): void;
+  /**
+   * 删到一半守护进程停了（LSM 重启、断电）的接着做完（483）：确认删除了、还没提交的接着删（确认之后又取消了归档的不算：
+   * 用户取消了）；提交了、文件还没删完的接着删文件。别的模块都开始之后再叫（删除要的订阅者都接上了）
+   */
+  resumeDeletions(): void;
   stop(): Promise<void>;
 }
 
@@ -360,7 +367,7 @@ export interface ProjectServiceOptions {
   inbox: InboxService;
   tasks: TaskService;
   /** 删除项目时改写属于它的事件："删除参与方"登记表（拥有属于项目的事件的模块各自登记，deletion.ts） */
-  deletion: Pick<DeletionParticipants, "plan">;
+  deletion: Pick<DeletionParticipants, "plan" | "planAsync">;
   /** 删除项目时先停负责人（项目负责人模块，建在项目模块之后，删除时现取；直接给它，不再一样样转手） */
   maintainers: () => MaintainerSuspension;
   /**
@@ -707,8 +714,7 @@ export function createProjectService(options: ProjectServiceOptions): ProjectSer
         return;
       }
     }
-    deleting.add(projectId);
-    const job = deleteProject(
+    track(projectId, () => deleteProject(
       {
         store,
         participants: options.deletion,
@@ -720,7 +726,13 @@ export function createProjectService(options: ProjectServiceOptions): ProjectSer
         log,
       },
       projectId,
-    )
+    ));
+  };
+
+  /** 删除这件事（删项目、接着删文件）在后台做：同一个项目同时只做一件，出错记日志，停的时候等它做完 */
+  const track = (projectId: string, work: () => Promise<void>) => {
+    deleting.add(projectId);
+    const job = work()
       .catch((err: unknown) => log(`删除项目 ${projectId} 出错：${err instanceof Error ? (err.stack ?? err.message) : String(err)}`))
       .finally(() => {
         deleting.delete(projectId);
@@ -728,6 +740,30 @@ export function createProjectService(options: ProjectServiceOptions): ProjectSer
       });
     pending.add(job);
   };
+
+  /** 删除的二次确认上选了"确认删除"的（按项目，取最后一次确认的）：事项编号和那一版事项事件的全局序号 */
+  const confirmedDeletes = (): Map<string, { itemId: string; globalSeq: number }> => {
+    const confirmed = new Map<string, { itemId: string; globalSeq: number }>();
+    const seen = new Set<string>();
+    for (const event of store.read(CHANNELS.inbox, 0, EVENT_TYPES.inboxItem)) {
+      if (isDeletedEventPayload(event.payload)) continue;
+      const { item } = event.payload as InboxItemEventPayload;
+      if (item.kind !== "notice" || item.notice !== "project_delete" || item.handled !== PROJECT_DELETE_CONFIRM || seen.has(item.id)) continue;
+      seen.add(item.id);
+      const projectId = inboxItemProjectId(item);
+      if (projectId !== undefined) confirmed.set(projectId, { itemId: item.id, globalSeq: event.globalSeq });
+    }
+    return confirmed;
+  };
+
+  /** 确认删除之后项目又离开过已归档（取消了归档：用户不删了；删除中止就是这样） */
+  const leftArchivedSince = (projectId: string, globalSeq: number): boolean =>
+    store
+      .read(CHANNELS.projects, 0, EVENT_TYPES.project)
+      .some((e) => {
+        const p = e.payload as ProjectEventPayload;
+        return e.globalSeq > globalSeq && p.project.id === projectId && p.from === "archived" && p.project.state !== "archived";
+      });
 
   /** 还在等的某几种卡（这个项目的） */
   const pendingCardsOf = (projectId: string, types: Array<"build_done" | "go_live">) => listPendingCards(store.reader, types).filter((c) => (c.payload as { projectId?: string }).projectId === projectId);
@@ -1518,6 +1554,25 @@ export function createProjectService(options: ProjectServiceOptions): ProjectSer
         if (project.state !== "building" || project.buildTaskId === undefined) continue;
         const task = tasks.get(project.buildTaskId);
         if (task) taskCompleted(task);
+      }
+    },
+
+    resumeDeletions() {
+      // 提交了、文件还没删完就停了：接着删项目档案目录和负责人的会话目录（没有的不管）
+      for (const project of listDeletedProjects(store.reader)) {
+        if (deleting.has(project.id)) continue;
+        const leftover = fs.existsSync(records(project.id).root);
+        track(project.id, async () => {
+          await removeProjectFiles({ records, maintainers: options.maintainers() }, project);
+          if (leftover) log(`项目 ${project.id}「${project.name}」删掉之后项目档案还没删完守护进程就停了：这次接着删完了`);
+        });
+      }
+      // 确认删除了、还没删就停了：确认之后没取消过归档的接着删（没归档的照确认删除时一样先归档）
+      for (const [projectId, { itemId, globalSeq }] of confirmedDeletes()) {
+        const row = getProjectRow(store.reader, projectId);
+        if (!row || row.deleted || leftArchivedSince(projectId, globalSeq)) continue;
+        log(`确认删除项目 ${projectId}「${row.project.name}」之后守护进程停了，没删完：接着删`);
+        confirmDeletion(projectId, itemId);
       }
     },
 

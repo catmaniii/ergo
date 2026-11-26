@@ -510,6 +510,7 @@ After you unarchive, stopped tasks don't come back on their own; start them agai
 2. Open Inbox and find the **Confirm project deletion** item. Read what it says carefully. For a project that isn't archived yet, it says which tasks will be stopped and that the project is archived first, then deleted.
 3. Click **Delete**. A project that isn't archived yet has its work stopped and is archived first (services taken down, scheduled tasks paused), then deleted. To keep the project, click **Keep it**; nothing changes.
 4. If you unarchive the project while it's being deleted, the deletion stops and nothing is deleted.
+5. You can keep using ergo while it deletes: a big project takes a little longer, and the page stays connected. If ergo is restarted halfway (the service manager restarts it, the computer loses power), it finishes the deletion once it's back up — unless you unarchived the project after confirming.
 
 **What gets deleted:** the project records, the owner's session, the charter, the project's internal tasks, and the records in memory automatically made from them. What the secretary and cross-project tasks have read about this project is erased too. **This can't be undone.**
 

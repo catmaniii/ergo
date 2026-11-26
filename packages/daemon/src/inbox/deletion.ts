@@ -24,7 +24,7 @@ export function registerInboxDeletion(participants: Pick<DeletionParticipants, "
     participants.register(PROJECT_DELETION, {
       owner: "inbox",
       join: ({ project }, plan) => ({
-        follow() {
+        *follow() {
           const { store } = plan;
           const mineTask = (taskId: unknown) => typeof taskId === "string" && plan.tasks.has(taskId);
           // 项目内部的事项：它们的卡也整张换成标记
@@ -36,6 +36,7 @@ export function registerInboxDeletion(participants: Pick<DeletionParticipants, "
             internal.add(item.id);
             if (item.cardId !== undefined) plan.dropCard(item.cardId);
           }
+          yield;
           // 属于这个项目的事项：照彻底删除的改写函数换掉文字
           for (const event of liveEvents(store.read(CHANNELS.inbox, 0, EVENT_TYPES.inboxItem))) {
             const { item } = event.payload as InboxItemEventPayload;
@@ -48,6 +49,7 @@ export function registerInboxDeletion(participants: Pick<DeletionParticipants, "
               plan.rewrite(event);
             }
           }
+          yield;
           // 项目内部的事项：再追加一版删掉的
           for (const item of listInboxItems(store.reader)) {
             if (internal.has(item.id)) plan.append("inbox", { channel: CHANNELS.inbox, type: EVENT_TYPES.inboxItem, payload: { item: { ...purgedInboxItem(item), deleted: true, version: item.version + 1 } } satisfies InboxItemEventPayload });

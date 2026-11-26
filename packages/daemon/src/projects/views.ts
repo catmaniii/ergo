@@ -123,6 +123,11 @@ export function listProjects(db: ReadonlyDatabase): Project[] {
   return db.all<ProjectRow>("SELECT project, deleted FROM projects WHERE deleted = 0 ORDER BY created_seq").map((r) => JSON.parse(r.project) as Project);
 }
 
+/** 删掉了的项目，按建出的先后（启动时看它们的文件删完了没有） */
+export function listDeletedProjects(db: ReadonlyDatabase): Project[] {
+  return db.all<ProjectRow>("SELECT project, deleted FROM projects WHERE deleted = 1 ORDER BY created_seq").map((r) => JSON.parse(r.project) as Project);
+}
+
 /** 建出过的项目数（删掉的也算：编号不重用） */
 export function countProjects(db: ReadonlyDatabase): number {
   return Number(db.get<{ n: number }>("SELECT COUNT(*) AS n FROM projects")?.n ?? 0);

@@ -14,6 +14,7 @@ import { describe, expect, it, onTestFinished } from "vitest";
 import { appendMessage } from "../../src/conversation/messages.ts";
 import { conversationViews, listMessages } from "../../src/conversation/views.ts";
 import { type EventStore, openEventStore, type StoredEvent } from "../../src/events/event-store.ts";
+import { effectLogView } from "../../src/guard-runtime/effect-log.ts";
 import { recordToolCallDetail, TOOL_CALLS_CHANNEL, toolCallDetailsView } from "../../src/guard-runtime/tool-call-details.ts";
 import { askMemoryTool } from "../../src/memory/ask-tool.ts";
 import { memoryCommandEvent } from "../../src/memory/deletion.ts";
@@ -88,7 +89,7 @@ function purgeInRg(file: string, clock: ManualClock, materialId: string): string
 }
 
 function eventStore(): EventStore {
-  const store = openEventStore({ file: path.join(makeTempDir("ergo-backfill-log-"), "ergo.db"), views: [...conversationViews, toolCallDetailsView] });
+  const store = openEventStore({ file: path.join(makeTempDir("ergo-backfill-log-"), "ergo.db"), views: [...conversationViews, toolCallDetailsView, effectLogView] });
   onTestFinished(() => store.close());
   return store;
 }

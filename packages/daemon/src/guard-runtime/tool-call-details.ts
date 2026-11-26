@@ -195,18 +195,18 @@ export function detailEventsOfCall(store: EventStore, callId: string): StoredEve
  * 属于一个项目的调用的完整内容的事件（删除项目时找）：项目负责人会话里的（含子 agent 的）、负责人自己的、
  * 归属这个项目的（评审子 agent 的调用不在任何会话里，靠归属找）
  */
-export function detailEventsOfProject(store: EventStore, project: { maintainerConversation: string; maintainerId: string; projectId: string }): StoredEvent[] {
-  return detailEventsWhere(store, "conversation = ? OR agent_id = ? OR project_id = ?", project.maintainerConversation, project.maintainerId, project.projectId);
+export function detailEventsOfProject(store: EventStore, project: { maintainerConversation: string; maintainerId: string; projectId: string }): Iterable<StoredEvent> {
+  return eachDetailEventWhere(store, "conversation = ? OR agent_id = ? OR project_id = ?", project.maintainerConversation, project.maintainerId, project.projectId);
 }
 
 /**
  * 属于一个任务的调用的完整内容的事件（删除任务时找）：它的负责人会话里的（含子 agent 的；任务转为项目、项目删掉了的
  * 不给会话）、这几个 agent（负责人、子 agent）自己的、归属这个任务又不在任何会话里的（评审子 agent 的）。秘书会话里归属这个任务的调用不算
  */
-export function detailEventsOfTask(store: EventStore, task: { conversation?: string | undefined; agentIds: readonly string[]; taskId: string }): StoredEvent[] {
+export function detailEventsOfTask(store: EventStore, task: { conversation?: string | undefined; agentIds: readonly string[]; taskId: string }): Iterable<StoredEvent> {
   const agents = task.agentIds.length > 0 ? ` OR agent_id IN (${task.agentIds.map(() => "?").join(", ")})` : "";
   const conversation = task.conversation === undefined ? "" : " OR conversation = ?";
-  return detailEventsWhere(
+  return eachDetailEventWhere(
     store,
     `(task_id = ? AND conversation IS NULL)${conversation}${agents}`,
     task.taskId,
@@ -252,10 +252,13 @@ export function detailEventsOfTool(store: EventStore, tool: string): StoredEvent
  * 先按视图筛出这个工具的调用，只看这些的负载
  */
 export function detailEventsOfToolMentioning(store: EventStore, tool: string, text: string): StoredEvent[] {
-  return detailEventsWhere(store, "tool = ?", tool).filter((e) => {
-    const d = e.payload as ToolCallDetail;
-    return d.result.includes(text) || JSON.stringify(d.args).includes(text);
-  });
+  return detailEventsWhere(store, "tool = ?", tool).filter((e) => detailMentions(e, text));
+}
+
+/** 这条完整内容的参数或返回提到这段文字（detailEventsOfToolMentioning 的核对；几段文字要对同一批调用核对时先取 detailEventsOfTool 再逐段用它） */
+export function detailMentions(event: StoredEvent, text: string): boolean {
+  const d = event.payload as ToolCallDetail;
+  return d.result.includes(text) || JSON.stringify(d.args).includes(text);
 }
 
 /**
@@ -272,9 +275,19 @@ export function detailEventsMentioning(store: EventStore, text: string, tools?: 
 }
 
 function detailEventsWhere(store: EventStore, where: string, ...params: string[]): StoredEvent[] {
-  return store.reader
-    .all<{ global_seq: number }>(`SELECT global_seq FROM tool_call_details WHERE ${where} ORDER BY global_seq`, ...params)
-    .flatMap((row) => detailEventAt(store, Number(row.global_seq)) ?? []);
+  return [...eachDetailEventWhere(store, where, ...params)];
+}
+
+/**
+ * 同 detailEventsWhere，但边取边交出（删除项目、删除任务时一个负责人可能有几千次调用，完整内容一条可能几百 KB：
+ * 不一次全读进内存，算改写单时也能在每条之间让出事件循环）。先按视图定下是哪几条，再逐条读
+ */
+function* eachDetailEventWhere(store: EventStore, where: string, ...params: string[]): Generator<StoredEvent, void, undefined> {
+  const rows = store.reader.all<{ global_seq: number }>(`SELECT global_seq FROM tool_call_details WHERE ${where} ORDER BY global_seq`, ...params);
+  for (const row of rows) {
+    const event = detailEventAt(store, Number(row.global_seq));
+    if (event) yield event;
+  }
 }
 
 /** 按全局序号读回一次调用的完整内容的事件；不是完整内容的事件为 undefined */

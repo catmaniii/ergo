@@ -12,6 +12,7 @@
 //    交进这些建在项目系统之后的内核模块；任务完成回调、运营方案跟着项目停用启用、派单器开始；
 // 3. start(stops)：执行控制器开始之后，原来项目负责人建出、项目开始的那一刻：建出项目的负责人，项目、立项要求变更、规范改写、补齐规范、项目负责人开始；
 // 4. startServices(link)：接入 LSM 之后：运营层（项目的服务）开始。它的收尾（stopServices）组合根在建出之后就排上（停的时候在插件之后）。
+//    这时别的模块都开始了：删到一半守护进程停了的项目接着删（projects.resumeDeletions，483）。
 // 为什么不合成一步：同一条事件按订阅的先后交给各订阅者，订阅者在里面追加的事件按这个先后编号；订阅、开始的先后挪了，事件的顺序就可能变
 // （录制要重录）。只把能说清不影响先后的合到了一处（connect、start 里写着），别的照原来的位置。
 //
@@ -133,7 +134,7 @@ export interface ProjectSystemDeps {
    * "删除参与方"登记表：项目、工单、运营方案的参与方登记进去；删项目时按整张表算改写单（内核模块的参与方组合根登记，
    * 素材库那一份带着随项目彻底删除的素材）
    */
-  deletion: Pick<DeletionParticipants, "register" | "plan">;
+  deletion: Pick<DeletionParticipants, "register" | "plan" | "planAsync">;
   /** 运行时核实用户原话：立项要求变更、规范改写、运营方案里负责人引用的；建议立项卡上也带 */
   userWords: UserWordsDeps;
   /** 立项后叫醒负责人先开口：默认开 */
@@ -640,6 +641,8 @@ export function createProjectSystem(deps: ProjectSystemDeps): ProjectSystem {
     startServices(link) {
       // 接入层建好了，开始做（上线了的先登记转发、没做完的接着做、接 LSM 推来的状态）；之后按网关实际监听的端口
       ops.start(link);
+      // 删到一半守护进程停了的接着删：要等删除要的订阅者都接上，放在启动的最后
+      projects.resumeDeletions();
     },
 
     stopServices: () => ops.stop(),

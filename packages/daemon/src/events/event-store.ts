@@ -173,6 +173,7 @@ interface EventRow {
 /** 整体重放、补视图时一次读多少条事件（工具调用的完整内容一条可能几百 KB，不一次全读进内存） */
 const REPLAY_BATCH = 200;
 
+// events_by_type（483）：按类型找（mentioning、ofType：彻底删除、删除项目时找提到某个编号的记录）只看这一类的行，不扫整个事件日志
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS events (
   global_seq INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -184,6 +185,7 @@ CREATE TABLE IF NOT EXISTS events (
   idempotency_key TEXT UNIQUE,
   UNIQUE (channel, seq)
 );
+CREATE INDEX IF NOT EXISTS events_by_type ON events (type, global_seq);
 CREATE TABLE IF NOT EXISTS dormant_views (
   name TEXT PRIMARY KEY,
   since_global_seq INTEGER NOT NULL
@@ -394,18 +396,19 @@ export function openEventStore(options: OpenEventStoreOptions): EventStore {
         return n;
       });
     },
+    // 按频道读的走 (channel, seq) 那个索引：类型写成 +type，不让查询规划改用按类型的索引（events_by_type）
     read(channel, afterSeq = 0, type) {
       const rows =
         type === undefined
           ? db.all<EventRow>("SELECT * FROM events WHERE channel = ? AND seq > ? ORDER BY seq", channel, afterSeq)
-          : db.all<EventRow>("SELECT * FROM events WHERE channel = ? AND seq > ? AND type = ? ORDER BY seq", channel, afterSeq, type);
+          : db.all<EventRow>("SELECT * FROM events WHERE channel = ? AND seq > ? AND +type = ? ORDER BY seq", channel, afterSeq, type);
       return rows.map(toEvent);
     },
     readBefore(channel, beforeSeq, limit, type) {
       const rows =
         type === undefined
           ? db.all<EventRow>("SELECT * FROM events WHERE channel = ? AND seq < ? ORDER BY seq DESC LIMIT ?", channel, beforeSeq, limit)
-          : db.all<EventRow>("SELECT * FROM events WHERE channel = ? AND seq < ? AND type = ? ORDER BY seq DESC LIMIT ?", channel, beforeSeq, type, limit);
+          : db.all<EventRow>("SELECT * FROM events WHERE channel = ? AND seq < ? AND +type = ? ORDER BY seq DESC LIMIT ?", channel, beforeSeq, type, limit);
       return rows.map(toEvent).toReversed();
     },
     lastSeq,
