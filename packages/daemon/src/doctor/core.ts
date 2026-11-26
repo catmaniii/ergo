@@ -6,12 +6,14 @@
 // - context 对话长度：秘书和活着的负责人、任务 agent 的上下文用量（context.ts，带"现在压缩"）；
 // - services 托管的服务：服务管家那一项拿到的快照里和二狗有关的服务（services.ts，cost local：等服务管家的命令行）；
 // - plugins 插件：启用着却没装上的插件汇一句（详情在各插件自己那一块）→ 注意；
-// - web 网页文件：网页的构建产物（index.html）在不在（网关的健康检查也看它）→ 不在算坏了；
+// - web 网页文件：网页的构建产物（index.html）在不在（网关的健康检查也看它）→ 不在算坏了；在、但它是按另一套协议构建的
+//   （<head> 里协议的指纹和守护进程自己的对不上，484：协议改了还没重启，或者重启了还没重新构建）→ 注意：网关照旧发启动时那一版，
+//   或者发的这份页面上有的操作守护进程不认；
 // - memory-use 二狗占的内存（439，memory-use.ts）：守护进程自己占的超过 3 GB 算注意，带上向量模型、它拉起的程序各占多少；
 // - ego-browser ego 浏览器（466，ego-browser.ts）：找不找得到 ego-browser 命令（路径、版本），ego lite 开没开。
 // 句子里提到秘书用用户给它起的名字（参数 name），不写"秘书"。
 import fs from "node:fs";
-import { formatList, type PluginInfo, type ProviderBalanceView, t } from "@ergo/protocol";
+import { formatList, type PluginInfo, protocolFingerprint, protocolFingerprintInHtml, type ProviderBalanceView, t } from "@ergo/protocol";
 import type { TurnRecord } from "../agent-manager/turn-log.ts";
 import type { SecretaryHealth } from "../secretary/secretary.ts";
 import { judgeBalance } from "./balance.ts";
@@ -86,9 +88,31 @@ export function judgePlugins(plugins: readonly PluginInfo[]): DoctorFinding {
   };
 }
 
-/** 网页文件：构建产物的入口在不在 */
-export function judgeWeb(indexFile: string, exists: (file: string) => boolean = fs.existsSync): DoctorFinding {
-  return exists(indexFile) ? { level: "ok", fact: { key: "doctor.web.fine" } } : { level: "error", fact: { key: "doctor.web.missing", params: { path: indexFile } }, fix: { key: "doctor.fix.web" } };
+/** 读网页的开头多少字节找协议的指纹（构建时写在 <head> 开头，几百字节以内） */
+const WEB_HEAD_BYTES = 64 * 1024;
+
+/** 网页文件开头的一段；不在、读不了是 undefined */
+function readWebHead(file: string): string | undefined {
+  let fd: number | undefined;
+  try {
+    fd = fs.openSync(file, "r");
+    const buffer = Buffer.alloc(WEB_HEAD_BYTES);
+    const read = fs.readSync(fd, buffer, 0, WEB_HEAD_BYTES, 0);
+    return buffer.subarray(0, read).toString("utf8");
+  } catch {
+    return undefined;
+  } finally {
+    if (fd !== undefined) fs.closeSync(fd);
+  }
+}
+
+/** 网页文件：构建产物的入口在不在，是不是和正在运行的守护进程按同一套协议构建的（没写指纹的以前的构建不算对不上） */
+export function judgeWeb(indexFile: string, fingerprint: string = protocolFingerprint()): DoctorFinding {
+  const head = readWebHead(indexFile);
+  if (head === undefined) return { level: "error", fact: { key: "doctor.web.missing", params: { path: indexFile } }, fix: { key: "doctor.fix.web" } };
+  const built = protocolFingerprintInHtml(head);
+  if (built !== undefined && built !== fingerprint) return { level: "warn", fact: { key: "doctor.web.otherProtocol" }, fix: { key: "doctor.fix.webProtocol" } };
+  return { level: "ok", fact: { key: "doctor.web.fine" } };
 }
 
 /** 登记内核这几项（不带插件名，进"二狗本身"）；返回撤销 */

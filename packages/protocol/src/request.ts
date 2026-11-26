@@ -32,9 +32,10 @@ import { RescheduleJobParams, RunJobNowParams, ScheduledJobActionParams } from "
 import { DaemonInfoParams } from "./debug-schema.ts";
 import { BrowserReplyParams, BrowserStatusParams } from "./browsing.ts";
 import { RequestEffectUndoParams, RollbackSessionParams, SwitchBranchParams } from "./session-branches.ts";
+import { paramsRejectedMessage } from "./request-rejection.ts";
 
-/** 每个方法的参数 schema */
-const PARAM_SCHEMAS = {
+/** 每个方法的参数 schema（协议的指纹也按它算，protocol-fingerprint.ts） */
+export const PARAM_SCHEMAS = {
   [METHODS.subscribe]: SubscribeParams,
   [METHODS.sendMessage]: SendMessageParams,
   [METHODS.cardAction]: CardActionParams,
@@ -110,7 +111,8 @@ export function parseRequest(raw: string): ParseRequestResult {
   const { id, method, params, idempotencyKey } = value;
   if (!isMethod(method)) return fail(id, "unknown_method", `不认识的方法：${method}`); // @i18n-ignore log
   const validator = paramValidators[method];
-  if (!validator.Check(params)) return fail(id, "bad_params", `${method} 的参数不对：${describe(validator.Errors(params))}`); // @i18n-ignore log
+  // 原话的格式在 request-rejection.ts：网页据此认出是协议层的拒绝（和业务上的 bad_params 分开），换成人话
+  if (!validator.Check(params)) return fail(id, "bad_params", paramsRejectedMessage(method, describe(validator.Errors(params))));
   if (idempotencyKey === undefined && requiresIdempotencyKey(method)) {
     return fail(id, "idempotency_key_required", `${method} 有副作用，请求必须带幂等键`); // @i18n-ignore log
   }

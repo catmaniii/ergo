@@ -9,14 +9,14 @@
 // -风格清单生成的 token 和每套风格的规则进了页面，内联脚本里填好了风格表，页面不请求外部地址；
 //   设置里的风格预览：页面样式复制给预览后每套风格的规则都换到了预览上，预览容器按 data-theme 切深浅。
 // -页面带着版本号（<head> 开头的 <meta name="ergo-web-version">，构建产物内容的哈希），守护进程取得出来，
-//   开着的页面据此知道服务端的页面更新了。
+//   开着的页面据此知道服务端的页面更新了；紧跟着是按哪套协议构建的（<meta name="ergo-protocol">，和协议包算的一样，484）。
 // -关于页的二狗版本和更新日志进了页面。更新日志原文照领域术语写着"秘书"，构建时换成名字占位、页面上填名字
 //   界面上照字面写着"秘书"的两处不换，所以按 base64 写进去，不在上面"页面里没有秘书"的检查之列。
 // -安装版一条假数据都不带（0.4.1 的真页面里显示过假内容）：演示页假数据里特有的字（哨兵）安装版一个都没有，
 //   演示页那份构建（--mode demo）每个都有，免得哪个字从假数据里改没了，这里还在假装查着。npm run release 也查同一份哨兵。
 import fs from "node:fs";
 import { fileURLToPath } from "node:url";
-import { ASSISTANT_NAME_MARK, LEGACY_WORDING, webVersionInHtml, webVersionMeta } from "@ergo/protocol";
+import { ASSISTANT_NAME_MARK, LEGACY_WORDING, protocolFingerprint, protocolFingerprintInHtml, protocolFingerprintMeta, webVersionInHtml, webVersionMeta } from "@ergo/protocol";
 import { build, type Rolldown } from "vite";
 import { beforeAll, describe, expect, test, vi } from "vitest";
 import { DEMO_SENTINELS, demoDataIn } from "../../daemon/build/demo-sentinels.ts";
@@ -174,6 +174,15 @@ describe("构建产物", () => {
     expect(at).toBeLessThan(html.indexOf('<style rel="stylesheet"'));
     // 只有一个（页面脚本里查它用的是选择器，不是整个标签）
     expect(html.split('<meta name="ergo-web-version"')).toHaveLength(2);
+  });
+
+  test("页面带着协议的指纹（484）：紧跟在版本号后面，和守护进程用协议包算的一样（守护进程据此决定发不发这一版）", () => {
+    const fingerprint = protocolFingerprintInHtml(html);
+    expect(fingerprint).toBe(protocolFingerprint());
+    const at = html.indexOf(protocolFingerprintMeta(fingerprint!));
+    expect(at).toBeGreaterThan(html.indexOf(webVersionMeta(webVersionInHtml(html)!)));
+    expect(at).toBeLessThan(html.indexOf("<script"));
+    expect(html.split('<meta name="ergo-protocol"')).toHaveLength(2);
   });
 
   test("关于页：二狗的版本（根 package.json）和更新日志（根 CHANGELOG.md 的 base64，解出来是“秘书”换成名字占位的原文）进了页面", () => {

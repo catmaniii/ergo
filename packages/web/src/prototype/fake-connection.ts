@@ -21,10 +21,13 @@
 //   一次性的提醒（只提醒我、测试提醒）一小时内到点的照守护进程那样到点：待办里置顶一条、推一条 notify。
 // - 流程撤回之后等你：一次性的流程撤回之后停在那里，一分钟内没在它的会话里说话，待办里一条"流程在等你"（卡着它）、
 //   推一条 notify；说了话这条记成处理过。
+// - ?demo-old-daemon（484）：演网页比守护进程新——改名时假的守护进程回 unknown_method，界面上显示的是那句人话
+//   （和真连接同一份换法，app/request-error.ts）。
 // 只有演示页用它（prototype/demo-wiring.ts）；安装版只有真连接（app/ws-connection.ts）。
 import { APP_VERSION } from "../app/build-info.ts";
 import { prototypeLanguage } from "../app/locale.ts";
 import { BUNDLED_LOCALES } from "../app/locale-bundle.ts";
+import { requestErrorText } from "../app/request-error.ts";
 import type {
   CardActionRequest,
   Connection,
@@ -123,6 +126,7 @@ import {
   type CardEventPayload,
   CARD_TYPE_VERSIONS,
   CHANNELS,
+  METHODS,
   type BuildDoneCardPayload,
   type GoLiveCardPayload,
   type StandardBackfillCardPayload,
@@ -1650,6 +1654,12 @@ export class FakeConnection implements Connection {
   renameProject(req: RenameProjectRequest): Promise<RenameProjectResult> {
     return new Promise((resolve, reject) =>
       later(300, () => {
+        if (demoParam("demo-old-daemon") !== null) {
+          const error = requestErrorText({ code: "unknown_method", message: METHODS.renameProject });
+          this.deliver?.({ kind: "request_failed", idempotencyKey: req.idempotencyKey, error });
+          reject(new Error(error));
+          return;
+        }
         const project = this.projects.get(req.projectId);
         const problem = project && projectRenameProblem(project, req.name, [...this.projects.values()]);
         if (!project || problem !== undefined) {

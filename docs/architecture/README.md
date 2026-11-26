@@ -558,7 +558,8 @@ Gmail 可以连几个账号（`google/gmail-accounts.ts`）。密钥区 `secrets
 
 ### 页面从哪里来、原型和在线演示页
 
-- **由守护进程提供**：`npm run build:web` 之后，守护进程在 `http://127.0.0.1:8810/` 提供 `packages/web/dist/index.html`（Vite + `vite-plugin-singlefile`，JS、CSS 全内联；每次请求重新读，不用重启守护进程）。开着的页面几秒内会提示"二狗有新版本"，点"刷新"就是新版。
+- **由守护进程提供**：`npm run build:web` 之后，守护进程在 `http://127.0.0.1:8810/` 提供 `packages/web/dist/index.html`（Vite + `vite-plugin-singlefile`，JS、CSS 全内联；每次请求看一眼换没换，不用重启守护进程）。开着的页面几秒内会提示"二狗有新版本"，点"刷新"就是新版。
+  **协议有改动时，网页要等守护进程重启后才换新**（484）：构建时 `<head>` 里除了网页的版本号，还写着这一版是按哪套协议构建的（协议的指纹：方法名和参数 schema、要幂等键的方法、事件类型、协议版本号的哈希，`packages/protocol/src/protocol-fingerprint.ts`；只改 `packages/web` 不变）。守护进程启动时算出自己的、记下启动时那份网页（`gateway/web-page.ts`）：盘上换了一版、指纹一样（只改了界面）照常换上；指纹不一样（协议改了还没重启，比如两份二狗共用一份构建产物、忙的那份排队重启）照旧发启动时那份，日志里写一句，重启后才用新版。启动时盘上那份就对不上的照发，日志里写清楚。体检的"网页文件"一项对不上时标"注意"。万一还是碰上了（手机 App 里缓存着旧页面），网页把"不认识的方法"、参数没过 schema 这几种协议层的拒绝换成一句人话（`app/request-error.ts`，认法在协议包的 `request-rejection.ts`）。
 - **在线演示页（原型）**：`npm run build:demo`（`vite build --mode demo --outDir dist-demo`）再构建一份，页面按 `import.meta.env.MODE` 认出是演示页、一律用原型自带的编的数据（`src/prototype/`：假连接、假数据，名字和路径都是虚构的；`src/app/prototype-mode.ts`），不连守护进程。整个 `dist-demo/` 放 GitHub Pages（`.github/workflows/pages.yml`），不装、不填 Key 就能点着看。评审界面用 `file://` 打开它，页面测试（`test/page-opens.test.ts`）也开它。地址的 `?lang=en` 换英文。
 - **安装版不带假数据**：`build:web` 的产物里没有 `src/prototype/` 的任何东西，不是运行时不显示。真页面里用到原型的地方都写在 `import.meta.env.MODE === "demo"` 字面的分支里，构建时摇掉，`vite.config.ts` 再声明 `src/prototype/` 没有副作用。`test/build.test.ts` 用一组哨兵比对两份产物，摆版本目录时（`npm run release`，`packages/daemon/build/stage.ts`）也查同一组（`packages/daemon/build/demo-sentinels.ts`）。直接打开安装版的 `index.html`（`file://`）只显示一句这个页面要经二狗打开、怎么打开，语言跟系统（`src/pages/OpenThroughErgo.tsx`）。
 

@@ -73,7 +73,7 @@ From the repository root:
 | Lint | `npm run lint` (oxlint, configured in `.oxlintrc.json`) |
 | The full pre-merge set | `npm run check` (typecheck + lint + all tests + service manager) |
 | i18n check | `npm run i18n:check` ([Internationalization](README.en.md#internationalization)) |
-| Build the web UI | `npm run build:web` (the installed page, no sample data; a single file, `packages/web/dist/index.html`) |
+| Build the web UI | `npm run build:web` (the installed page, no sample data; a single file, `packages/web/dist/index.html`). If only the UI changed, a running daemon switches to it within seconds; if the protocol changed (methods, parameters or event types in `packages/protocol`), the new page waits until the daemon restarts, and until then the daemon keeps serving the page it started with |
 | Build the online demo | `npm run build:demo` (into `packages/web/dist-demo/`; when changing the UI, build this and open it over `file://`, [Where pages come from](README.en.md#where-pages-come-from-prototype-and-online-demo)) |
 | Open the real page after deploying | `npm run smoke:page` (headless Chrome on `http://127.0.0.1:8810/`; `-- <url>` for another address; when that copy has "Require pairing on this computer too" on, it sends that copy's local program token, found by `ERGO_DATA_DIR`) |
 | Build the HarmonyOS app | `npm run build:harmony` ([Phone apps](#phone-apps)) |
