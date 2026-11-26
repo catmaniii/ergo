@@ -2,8 +2,10 @@
 // 项目页上的入口按协议包的 projectActions；删掉的项目连同它的负责人会话从界面上拿掉。
 import { describe, expect, test } from "vitest";
 import {
+  archiveStopsText,
   availableTaskActions,
   boardGroups,
+  hasArchiveStops,
   maintainerChannel,
   type Project,
   type ProjectEventPayload,
@@ -62,7 +64,7 @@ describe("项目列表", () => {
       ["p-3", "archived", 0],
     ]);
     // 项目页上的入口按状态给出
-    expect(selectProject(state, "p-1")?.actions).toEqual(["retire", "archive"]);
+    expect(selectProject(state, "p-1")?.actions).toEqual(["retire", "archive", "delete"]);
     // 自动播报：默认关；已归档的不能开关
     expect(selectProject(state, "p-1")?.announce).toBe(false);
     expect(selectProject(state, "p-3")?.announce).toBeUndefined();
@@ -83,24 +85,24 @@ describe("项目列表", () => {
 
   test("首个建设任务失败了：建设中的项目可以再开工", () => {
     const state = replay([projectFrame(1, project("p-1", { name: "记账本", state: "building", charterConfirmed: true, buildTaskId: "t-1" })), taskFrame(1, task("t-1", "failed", ["p-1"]))]);
-    expect(selectProject(state, "p-1")?.actions).toEqual(["start_build", "abandon", "go_live"]);
+    expect(selectProject(state, "p-1")?.actions).toEqual(["start_build", "abandon", "go_live", "delete"]);
   });
 
   test("建设中有“转入使用…”（只出确认卡）；已经有一张转入使用的确认卡在等（“首版做完了”卡、“转入使用”卡）时不再给，卡处理了又给", () => {
     const building = projectFrame(1, project("p-1", { name: "记账本", state: "building", charterConfirmed: true, buildTaskId: "t-1" }));
     const running = taskFrame(1, task("t-1", "running", ["p-1"]));
-    expect(selectProject(replay([building, running]), "p-1")?.actions).toEqual(["abandon", "go_live"]);
+    expect(selectProject(replay([building, running]), "p-1")?.actions).toEqual(["abandon", "go_live", "delete"]);
     for (const type of ["go_live", "build_done"] as const) {
       const pending = card("c-1", 1, { type, payload: { projectId: "p-1" } });
       const state = replay([building, running, frame("cards", 1, "card", { card: pending })]);
-      expect(selectProject(state, "p-1")?.actions).toEqual(["abandon"]);
+      expect(selectProject(state, "p-1")?.actions).toEqual(["abandon", "delete"]);
       expect(pendingGoLiveCard(state, "p-1")).toBe("c-1");
       const handled = replay([building, running, frame("cards", 1, "card", { card: pending }), frame("cards", 2, "card", { card: { ...pending, version: 2, status: "handled" } })]);
-      expect(selectProject(handled, "p-1")?.actions).toEqual(["abandon", "go_live"]);
+      expect(selectProject(handled, "p-1")?.actions).toEqual(["abandon", "go_live", "delete"]);
     }
     // 别的项目的卡不算
     const other = replay([building, running, frame("cards", 1, "card", { card: card("c-2", 1, { type: "go_live", payload: { projectId: "p-2" } }) })]);
-    expect(selectProject(other, "p-1")?.actions).toEqual(["abandon", "go_live"]);
+    expect(selectProject(other, "p-1")?.actions).toEqual(["abandon", "go_live", "delete"]);
   });
 
   test("删掉的项目：从列表里拿掉，它的负责人会话也从界面上拿掉（游标归零）", () => {
@@ -133,23 +135,38 @@ const orderFrame = (seq: number, w: WorkOrder, change: WorkOrderEventPayload["ch
 describe("工单", () => {
   test("重置负责人是项目页上单独的入口（不和项目状态动作排在一起）：已归档的不能重置", () => {
     const state = replay([projectFrame(1, project("p-1", { state: "in_use" })), projectFrame(2, project("p-2", { state: "archived" }))]);
-    expect(selectProject(state, "p-1")).toMatchObject({ actions: ["retire", "archive"], canResetMaintainer: true, archiveBlocked: undefined });
+    expect(selectProject(state, "p-1")).toMatchObject({ actions: ["retire", "archive", "delete"], canResetMaintainer: true, archiveStops: { tasks: [], runs: [] } });
     expect(selectProject(state, "p-2")).toMatchObject({ actions: ["unarchive", "delete"], canResetMaintainer: false });
   });
 
-  test("还有正在做或排队的工单时不能归档：项目页写明先完成或取消哪几个任务（守护进程按同一句拒绝）；工单都结束了就能归档", () => {
+  test("还有在做的事时归档要先确认停掉：按任务列（跨项目的写明还涉及哪些项目），定时任务正在跑的这一次运行；工单都结束了就不用确认", () => {
     const frames = [
       projectFrame(1, project("p-1", { state: "in_use", name: "记账本" })),
-      orderFrame(2, order("wo-1", "p-1", "in_progress", { taskId: "t-1", taskTitle: "加周报" })),
-      orderFrame(3, order("wo-2", "p-1", "pending", { taskId: "t-2", taskTitle: "加月报" })),
+      projectFrame(2, project("p-2", { state: "in_use", name: "家庭网盘" })),
+      taskFrame(1, task("t-1", "running", ["p-1"])),
+      taskFrame(2, task("t-2", "running", ["p-1", "p-2"])),
+      orderFrame(3, order("wo-1", "p-1", "in_progress", { taskId: "t-1", taskTitle: "加周报" })),
+      orderFrame(4, order("wo-2", "p-1", "pending", { taskId: "t-2", taskTitle: "迁移账单" })),
+      orderFrame(5, { id: "wo-3", projectId: "p-1", maintainerId: "pm-p-1", source: "scheduled_job", kind: "run", scheduledJobId: "j-1", runId: "j-1-r2", instructions: "", title: "定时触发：出月报", state: "in_progress", createdAt: T, updatedAt: T }),
     ];
-    expect(selectProject(replay(frames), "p-1")?.archiveBlocked).toBe("项目还有正在做或排队的工单：先完成或取消任务 t-1「加周报」、t-2「加月报」，再归档");
+    const view = selectProject(replay(frames), "p-1")!;
+    // 删除、归档照常能点（不再灰）
+    expect(view.actions).toEqual(["retire", "archive", "delete"]);
+    expect(view.archiveStops).toEqual({
+      tasks: [
+        { id: "t-1", title: "加周报", otherProjects: [] },
+        { id: "t-2", title: "迁移账单", otherProjects: ["家庭网盘"] },
+      ],
+      runs: [{ runId: "j-1-r2", title: "定时触发：出月报" }],
+    });
+    expect(archiveStopsText(view.archiveStops)).toBe("会先停掉正在做的任务：t-1「加周报」、t-2「迁移账单」（它还涉及项目「家庭网盘」，会整个取消）；定时任务「定时触发：出月报」会停掉这一次运行");
     const done = replay([
       ...frames,
-      orderFrame(4, order("wo-1", "p-1", "ended", { taskId: "t-1", taskTitle: "加周报", outcome: "done" }), "ended"),
-      orderFrame(5, order("wo-2", "p-1", "ended", { taskId: "t-2", taskTitle: "加月报", outcome: "returned" }), "ended"),
+      orderFrame(6, order("wo-1", "p-1", "ended", { taskId: "t-1", taskTitle: "加周报", outcome: "done" }), "ended"),
+      orderFrame(7, order("wo-2", "p-1", "ended", { taskId: "t-2", taskTitle: "迁移账单", outcome: "returned" }), "ended"),
+      orderFrame(8, { id: "wo-3", projectId: "p-1", maintainerId: "pm-p-1", source: "scheduled_job", kind: "run", scheduledJobId: "j-1", runId: "j-1-r2", instructions: "", title: "定时触发：出月报", state: "ended", outcome: "done", createdAt: T, updatedAt: T }, "ended"),
     ]);
-    expect(selectProject(done, "p-1")?.archiveBlocked).toBeUndefined();
+    expect(hasArchiveStops(selectProject(done, "p-1")!.archiveStops)).toBe(false);
   });
 
   test("“等项目 X”只在真被项目挡住时标：任务正等着这张排着的工单、项目的负责人手上有别的工单；全局执行名额满了、任务暂停了都不算", () => {

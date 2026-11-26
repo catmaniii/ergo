@@ -9488,6 +9488,10 @@ button.progress:active {
   border-radius: var(--radius-xl);
   background: none;
   cursor: pointer;
+  /* 长按出项目管理菜单：不选字、不弹系统菜单 */
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
 }
 .pfile-hit:focus-visible {
   outline: 2px solid var(--primary);

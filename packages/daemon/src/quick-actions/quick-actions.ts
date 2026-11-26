@@ -182,7 +182,9 @@ export function createQuickActionService(options: QuickActionServiceOptions): Qu
     }
     // 卡上的动作名按用户的语言；交给秘书的结果里写中文的那份（规范化不改东西，再算一遍）
     const agentTitle = forModel(() => executor.normalizeChecked(request.params).title);
-    const explicit: ExplicitFinding | undefined = executor.confirm === "always" || request.alwaysAsk === true ? undefined : executor.explicit?.(action, turnOf(request.inputMessageId));
+    // 确认规则：按这一个动作给的优先（归档项目时有在做的事要先停掉的总要核对）
+    const confirm = executor.confirmFor?.(action) ?? executor.confirm;
+    const explicit: ExplicitFinding | undefined = confirm === "always" || request.alwaysAsk === true ? undefined : executor.explicit?.(action, turnOf(request.inputMessageId));
     if (request.claimedExplicit === true && !explicit) log(`秘书说用户点明了「${action.title}」，但运行时核对用户的原话不算点明：按推断处理`);
     const judged = judgeQuickAction(options.guard, executor, action, explicit !== undefined);
     // 守卫的说法（拒绝的原因、类别名）按用户的语言；交给秘书的按中文再判一遍（判定不改东西）
@@ -191,7 +193,7 @@ export function createQuickActionService(options: QuickActionServiceOptions): Qu
     if (judgedForAgent.refused !== undefined) return { text: `「${agentTitle}」不能作为快速动作执行：${judgedForAgent.refused}`, isError: true };
     if (judged.refused !== undefined) return { text: `「${agentTitle}」不能作为快速动作执行：${judged.refused}`, isError: true };
     let { disposition } = judged;
-    if (!explicit && (executor.confirm === "ask_when_inferred" || executor.confirm === "always")) disposition = strictest(disposition, "ask_first");
+    if (!explicit && (confirm === "ask_when_inferred" || confirm === "always")) disposition = strictest(disposition, "ask_first");
     if (disposition === "never" || disposition === "hand_over") {
       const info = disposition;
       return { text: forModel(() => `「${agentTitle}」不能作为快速动作执行：${DISPOSITION_INFO[info].label}。${DISPOSITION_INFO[info].explain?.nextStep ?? ""}`), isError: true };
@@ -224,7 +226,7 @@ export function createQuickActionService(options: QuickActionServiceOptions): Qu
       ...(request.toolCallId === undefined ? {} : { toolCallId: request.toolCallId }),
     };
 
-    if (executes(disposition) && executor.confirm !== "always") {
+    if (executes(disposition) && confirm !== "always") {
       if (isAsyncQuickAction(executor)) {
         // 要等外面回话的：等结果回来再出"已执行"卡（带结果），和操作记录同一事务
         return executor.perform(action.params, context).then(({ summary, ok }) => {

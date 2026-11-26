@@ -139,7 +139,7 @@ Each row below is something it can do for you. Click the text on the left to see
 |---|---|
 | [Talk to it and send it things](chat.en.md) | Type or hold to talk; send it images and files; if the chat goes off track, you can roll back and start over |
 | [Hand off jobs that take time](tasks.en.md) | Look things up, sort the Downloads folder; do it automatically every Monday morning |
-| [Build something for the long term](projects.en.md) | A ledger, records of your home appliances, a small website |
+| [Build something for the long term](projects.en.md) | A ledger, records of your home appliances, a small website; when you're done, say "archive the photo library", and confirm deletions once more in Inbox |
 | [Have it remember you, and forget](memory.en.md) | "Remember: I'm allergic to mango"; "Forget what I said about changing jobs" |
 | [Speak to it and listen to it](voice.en.md) | Hold to talk; "Read that last part to me"; give it a different voice |
 | [Use it on your phone](mobile.en.md) | Connect back to the computer at home from a phone browser or the app |

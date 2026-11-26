@@ -6,8 +6,9 @@ import type { TaskState } from "./tasks.ts";
 
 /**
  * 项目状态：筹备中 →（确认并开工）建设中 →（建设任务做完，用户在"首版做完了"卡上选转入使用）使用中 ⇄ 已停用；
- * 筹备中、建设中可以放弃 → 已归档；使用中、已停用 →（用户手动）已归档；取消归档回到归档前的状态。
- * 删除只能从已归档发起，要二次确认；删掉的项目不在这里（项目列表频道上一条 deleted 的变化）。
+ * 没归档的项目随时能归档（筹备中、建设中的是 abandon 那条迁移，按钮也叫"归档"；使用中、已停用的是 archive）；取消归档回到归档前的状态。
+ * 项目还有在做的事（正在做、排队的任务，定时任务正在跑的一次）时归档要用户先确认停掉它们（ArchiveStops，481）。
+ * 删除从任何状态都能发起，要二次确认（没归档的确认删除时先停掉在做的、归档，再删）；删掉的项目不在这里（项目列表频道上一条 deleted 的变化）。
  * 项目状态变更时找用户——建设任务做完不再自动进入使用中，给用户一张"首版做完了"卡
  * （BUILD_DONE_CHOICES），不选就一直停在建设中。
  */
@@ -40,15 +41,17 @@ export type ProjectOrigin = (typeof PROJECT_ORIGINS)[number];
  * 项目页上用户能做的动作（project_action 请求）：
  * - start_build 开工：立项书已确认、还在筹备中的（"只确认，稍后开工"之后）；或者建设中、首个建设任务失败或取消了，
  *   再发起一个建设任务（它接替成为首个建设任务，做完时出"首版做完了"卡）；
- * - abandon 放弃（筹备中、建设中 → 已归档）、retire 停用、reactivate 重新启用、archive 归档（使用中、已停用 → 已归档）、
- *   unarchive 取消归档（回到归档前的状态）；
- * - delete 删除：只能从已归档发起，不马上删，在待我处理里放一条二次确认（PROJECT_DELETE_CONFIRM）；
+ * - abandon 归档（筹备中、建设中 → 已归档；按钮叫"归档"，"首版做完了"卡上叫"放弃并归档"）、retire 停用、reactivate 重新启用、
+ *   archive 归档（使用中、已停用 → 已归档）、unarchive 取消归档（回到归档前的状态）。项目还有在做的事时，两种归档都要带上
+ *   "先停掉"的确认（ProjectActionParams.stop，见 archiveStops）；
+ * - delete 删除：任何状态都能发起，不马上删，在待办里放一条二次确认（PROJECT_DELETE_CONFIRM）；没归档的确认删除时先停掉在做的、
+ *   归档，再走删除；
  * - go_live 转入使用：建设中的，不马上转，出一张"转入使用"确认卡（go_live，卡上列转运营检查清单），用户在卡上确认才转——
  *   转运营不管谁发起（用户自己在项目页点、负责人提、秘书代办）都要用户确认，没有绕过的路（GO_LIVE_BY）。
  *   "首版做完了"卡已经在等的就用那一张（它的"转入使用"同样是这道确认）。
  * 重置负责人不改项目状态，不在这里：单独的 reset_maintainer 请求（canResetMaintainer）
  */
-export const PROJECT_ACTIONS = ["start_build", "abandon", "retire", "reactivate", "archive", "unarchive", "delete", "go_live"] as const;
+export const PROJECT_ACTIONS = ["start_build", "abandon", "retire", "reactivate", "archive", "unarchive", "go_live", "delete"] as const;
 export type ProjectAction = (typeof PROJECT_ACTIONS)[number];
 
 export const PROJECT_ACTION_LABEL: Readonly<Record<ProjectAction, string>> = tTable({
@@ -58,8 +61,8 @@ export const PROJECT_ACTION_LABEL: Readonly<Record<ProjectAction, string>> = tTa
   reactivate: "protocol.projects.action.reactivate",
   archive: "protocol.projects.action.archive",
   unarchive: "protocol.projects.action.unarchive",
-  delete: "protocol.projects.action.delete",
   go_live: "protocol.projects.action.goLive",
+  delete: "protocol.projects.action.delete",
 });
 
 /**
@@ -114,12 +117,18 @@ export const PROJECT_ACTION_RULES: Readonly<
   reactivate: { from: ["retired"], to: "in_use", change: "reactivated" },
   archive: { from: ["in_use", "retired"], to: "archived", change: "archived" },
   unarchive: { from: ["archived"], to: "archived_from", change: "unarchived" },
-  delete: { from: ["archived"], to: "unchanged" },
   go_live: { from: ["building"], to: "unchanged" },
+  // 任何状态都能发起（481）：没归档的确认删除时先归档
+  delete: { from: PROJECT_STATES, to: "unchanged" },
 };
 
-/** 这两个动作让项目进入已归档：项目还有正在做或排队的工单时不能做 */
+/** 这两个动作让项目进入已归档：项目还有在做的事时要带上"先停掉"的确认（archiveStops） */
 export const ARCHIVING_ACTIONS: readonly ProjectAction[] = ["abandon", "archive"];
+
+/** 没归档的项目归档用哪个动作：筹备中、建设中是 abandon，使用中、已停用是 archive；已归档的没有 */
+export function archivingAction(project: { state: ProjectState }): ProjectAction | undefined {
+  return ARCHIVING_ACTIONS.find((action) => PROJECT_ACTION_RULES[action].from.includes(project.state));
+}
 
 /**
  * 重置负责人（reset_maintainer 请求）：不改项目状态，负责人新开一段会话、只凭项目档案重建理解（没有上一段的摘要），
@@ -136,21 +145,105 @@ export function canSetProjectVoiceAnnounce(project: { state: ProjectState }): bo
   return project.state !== "archived";
 }
 
+// ───────────────────────── 归档前先停掉在做的（481） ─────────────────────────
+
+/** 归档前要先停掉的一个任务（走任务现有的取消）：涉及别的项目的（跨项目任务）写明还涉及哪几个，会整个取消 */
+export interface ArchiveStopTask {
+  id: string;
+  title: string;
+  /** 它还涉及的别的项目（名字）：跨项目任务取消是整个取消 */
+  otherProjects: string[];
+}
+
+/** 归档前要停掉的定时任务的一次运行（工单不属于任务）：这一次运行停掉，记成中断 */
+export interface ArchiveStopRun {
+  runId: string;
+  /** 定时任务的名字 */
+  title: string;
+}
+
+/** 项目归档前要先停掉的：正在做、排队的任务，定时任务正在跑（或排着）的那一次运行。两样都空的不用确认 */
+export interface ArchiveStops {
+  tasks: ArchiveStopTask[];
+  runs: ArchiveStopRun[];
+}
+
+/** 工单里认得出要停哪样的几项：属于任务的有任务，定时任务的运行有作业和这一次运行；工单的状态（排着的运行不算在做） */
+export interface ArchiveStopOrder {
+  state: string;
+  taskId?: string | undefined;
+  taskTitle?: string | undefined;
+  title: string;
+  scheduledJobId?: string | undefined;
+  runId?: string | undefined;
+}
+
 /**
- * 项目还有没结束的工单（正在做、排队）时归档被拒的说法：先完成或取消哪几个任务；定时作业的运行（工单不属于任务）
- * 写明等它这次做完
+ * 项目还没结束的工单 → 归档前要先停掉的（守护进程、项目页、原型、秘书的快速动作共用这一份）：
+ * - 属于任务的按任务列（同一个任务的几张工单只列一次）；任务已经结束了的（做完了、工单还在写回）不列——归档时那一段直接结束；
+ *   taskOf 给出任务结没结束、还涉及哪些别的项目（不给、认不出的当没结束、只涉及这个项目）；
+ * - 定时任务的运行按这一次运行列，名字用作业的名字（jobTitle 认不出时用工单上的说法）；还排着、没开始的不列——归档时触发登记暂停，
+ *   排着的那一次照旧一并丢掉（不算停掉在做的）
  */
-export function archiveBlockedText(orders: ReadonlyArray<{ taskId?: string | undefined; taskTitle?: string | undefined; title?: string | undefined }>): string {
+export function archiveStops(
+  orders: readonly ArchiveStopOrder[],
+  lookup: { taskOf?: (taskId: string) => { ended: boolean; otherProjects: readonly string[] } | undefined; jobTitle?: (jobId: string) => string | undefined } = {},
+): ArchiveStops {
+  const tasks = new Map<string, ArchiveStopTask>();
+  const runs = new Map<string, ArchiveStopRun>();
+  for (const order of orders) {
+    if (order.taskId !== undefined) {
+      const task = lookup.taskOf?.(order.taskId);
+      if (task?.ended === true || tasks.has(order.taskId)) continue;
+      tasks.set(order.taskId, { id: order.taskId, title: order.taskTitle ?? "", otherProjects: [...(task?.otherProjects ?? [])] });
+    } else if (order.runId !== undefined && order.state !== "pending" && !runs.has(order.runId)) {
+      runs.set(order.runId, { runId: order.runId, title: (order.scheduledJobId === undefined ? undefined : lookup.jobTitle?.(order.scheduledJobId)) ?? order.title });
+    }
+  }
+  return { tasks: [...tasks.values()], runs: [...runs.values()] };
+}
+
+/** 有没有要先停掉的（没有的归档不用确认） */
+export function hasArchiveStops(stops: ArchiveStops): boolean {
+  return stops.tasks.length > 0 || stops.runs.length > 0;
+}
+
+/** 确认里带上的"先停掉哪些"：任务编号、这一次运行的编号（ProjectActionParams.stop） */
+export function archiveStopKeys(stops: ArchiveStops): string[] {
+  return [...stops.tasks.map((x) => x.id), ...stops.runs.map((x) => x.runId)];
+}
+
+/**
+ * 确认里带上的覆盖了现在要停的每一样（确认之后又有新的任务开始了，要再确认一次，免得悄悄停掉用户没看到的）。
+ * 没有要停的总是覆盖
+ */
+export function archiveStopsCovered(stops: ArchiveStops, confirmed: readonly string[] | undefined): boolean {
+  const ok = new Set(confirmed ?? []);
+  return archiveStopKeys(stops).every((key) => ok.has(key));
+}
+
+/**
+ * 要先停掉的说成一句（确认框、待办里删除的确认、秘书的确认卡、被拒的原因共用）：
+ * "会先停掉正在做的任务：t-3「加周报」、t-5「迁移照片」（它还涉及项目「家庭网盘」，会整个取消）；定时任务「出简报」会停掉这一次运行"。
+ * 没有要停的是空的
+ */
+export function archiveStopsText(stops: ArchiveStops): string {
   const sep = t("protocol.common.listSep");
-  const tasks = [
-    ...new Map(orders.flatMap((o) => (o.taskId === undefined ? [] : [[o.taskId, t("protocol.readableIds.label", { id: o.taskId, name: o.taskTitle ?? "" })] as const]))).values(),
-  ];
-  const runs = [...new Set(orders.flatMap((o) => (o.taskId === undefined ? [t("protocol.projects.archiveBlocked.quoted", { title: o.title ?? "" })] : [])))];
+  const quote = (title: string) => t("protocol.projects.quoted", { title });
+  const tasks = stops.tasks.map((task) => {
+    const label = t("protocol.readableIds.label", { id: task.id, name: task.title });
+    return task.otherProjects.length === 0 ? label : t("protocol.projects.archiveStops.crossProject", { task: label, projects: task.otherProjects.map(quote).join(sep) });
+  });
   const parts = [
-    ...(tasks.length > 0 ? [t("protocol.projects.archiveBlocked.tasks", { tasks: tasks.join(sep) })] : []),
-    ...(runs.length > 0 ? [t("protocol.projects.archiveBlocked.runs", { runs: runs.join(sep) })] : []),
+    ...(tasks.length > 0 ? [t("protocol.projects.archiveStops.tasks", { tasks: tasks.join(sep) })] : []),
+    ...(stops.runs.length > 0 ? [t("protocol.projects.archiveStops.runs", { runs: stops.runs.map((r) => quote(r.title)).join(sep) })] : []),
   ];
-  return t("protocol.projects.archiveBlocked.text", { parts: parts.join(t("protocol.plan.scope.sep")) });
+  return parts.join(t("protocol.common.semiSep"));
+}
+
+/** 有在做的事、请求里没带"先停掉"的确认（或者没盖住现在要停的）时被拒的说法：写明要停哪些 */
+export function archiveStopsRefusal(stops: ArchiveStops): string {
+  return t("protocol.projects.archiveStops.refusal", { stops: archiveStopsText(stops) });
 }
 
 /** 取消归档时归档前的状态没记下（不该发生）：回到筹备中 */
@@ -286,7 +379,7 @@ export function charterChangeItems(before: CharterRequirements, after: CharterRe
   return items;
 }
 
-const quoted = (s: string) => t("protocol.projects.archiveBlocked.quoted", { title: s });
+const quoted = (s: string) => t("protocol.projects.quoted", { title: s });
 
 /** 一处改动写成一句（卡的纯文本降级、交给负责人的通知、立项书末尾的变更记录）："首版：「…」→「…」"；"范围：去掉「…」；加上「…」" */
 export function charterChangeItemText(item: CharterChangeItem): string {
@@ -328,14 +421,14 @@ export function toolkitBashWording(bash: boolean): string {
   return `工具包${bash ? "带" : "不带"} bash`; // @i18n-ignore model：负责人的系统提示、工具结果里用
 }
 
-/** 待我处理里属于某个项目的事项（删除的二次确认）：事项数据里记着的项目编号 */
+/** 待办里属于某个项目的事项（删除的二次确认）：事项数据里记着的项目编号 */
 export function inboxItemProjectId(item: object): string | undefined {
   const data: unknown = "data" in item ? item.data : undefined;
   if (typeof data !== "object" || data === null || !("projectId" in data)) return undefined;
   return typeof data.projectId === "string" ? data.projectId : undefined;
 }
 
-/** 删除项目的二次确认（待我处理里的通知 project_delete）上的两个动作 */
+/** 删除项目的二次确认（待办里的通知 project_delete）上的两个动作 */
 export const PROJECT_DELETE_CONFIRM = "确认删除"; // @i18n-ignore fixed：事项的动作按字认
 export const PROJECT_DELETE_CANCEL = "不删了"; // @i18n-ignore fixed：事项的动作按字认
 

@@ -259,6 +259,12 @@ export interface ScheduledJobs {
    */
   cancelTaskEvents(taskId: string, by: TaskActor): NewEvent[];
   /**
+   * 项目归档时停掉属于它的这一次运行要追加的事件（不追加，和归档同一事务；481）：正在跑的记成中断、还排着的记成没运行
+   * （都不算进连续失败、不触发自动暂停），原因写明；它的工单由派单器的 stopAll 结束（之后工单结束的事件不再改这次运行的结局）。
+   * 已经有结局的什么都不追加
+   */
+  stopRunEvents(runId: string, reason: string): NewEvent[];
+  /**
    * 就地改一个定时触发的任务的时间表（运营方案里只改了时间）要追加的事件（不追加）：同"改时间"，记成 by 做的。
    * 改不了（没有触发登记、已取消、事件触发的、时间不对）返回 undefined，调用方撤了重建
    */
@@ -1072,7 +1078,7 @@ export function createScheduledJobs(options: ScheduledJobsOptions): ScheduledJob
   /**
    * 运营方案建的内部任务跟着项目走：项目归档（放弃）时运营中、等时间的和结束了的跟着归档
    * （系统做的，记下原来的状态 archivedFrom；运营中的触发登记照下面暂停，等时间的计时器随之撤掉），取消归档时回到原来的状态
-   * （运营中的触发登记照下面恢复，等时间的重新登记计时器）。进行中的不动：项目还有在做、排队的工单时本来就不能归档。
+   * （运营中的触发登记照下面恢复，等时间的重新登记计时器）。进行中的不动：项目还有在做、排队的工单时，归档要用户确认先停掉（481：运营方案里的条目不取消，正在跑的那一次运行停掉）。
    * 用户自己归档的没有 archivedFrom，取消归档时照旧留在已归档
    */
   const followArchive = (projectId: string, change: ProjectEventPayload["change"]): NewEvent[] => {
@@ -1396,6 +1402,16 @@ export function createScheduledJobs(options: ScheduledJobsOptions): ScheduledJob
       const task = tasks.get(taskId);
       if (!task || ENDED_TASK_STATES.includes(task.state)) return [];
       return [tasks.buildChange(task, { ...task, state: "cancelled" }, { by, change: "cancelled" }).event];
+    },
+    stopRunEvents(runId, reason) {
+      const run = getRun(store.reader, runId);
+      const job = run && getJob(store.reader, run.jobId);
+      if (!run || !job || (run.state !== "queued" && run.state !== "running")) return [];
+      const time = now();
+      const summary = summaries.get(run.runId);
+      const ended: JobRun = { ...run, state: run.state === "queued" ? "dropped" : "interrupted", endedAt: time, reason, ...(summary === undefined ? {} : { summary }) };
+      for (const pending of [reported, blockedSteps, nudged, summaries, bindings]) pending.delete(run.runId);
+      return [jobEvent({ ...job, ...(job.lastRun?.runId === run.runId ? { lastRun: ended } : {}), updatedAt: time }, "run_finished", "system", ended, jobKeys.runEnd(run.runId))];
     },
     rescheduleTaskEvents(taskId, schedule, by) {
       const job = jobOfTask(store.reader, taskId);

@@ -501,6 +501,8 @@ export const PHOTOS_BUILD_EVENTS: { channel: string; type: string; payload: unkn
 PHOTOS_BUILD_EVENTS.push(
   ...[
     photosOrder("W-25", { title: "执行：按事件新建目录", taskId: "t-photos", taskTitle: "家庭照片整理与去重", updatedAt: at("10-07", "09:20") }),
+    // 排在后面的：归档前要先停掉的也算它（481）
+    photosOrder("W-27", { title: "执行：按人脸分相册", taskId: "t-photos-faces", taskTitle: "按人脸分相册", state: "pending", updatedAt: at("10-07", "08:40") }),
     photosOrder("W-26", { title: "执行：补全照片的拍摄时间", taskId: "t-photos-exif", taskTitle: "补全照片的拍摄时间", state: "ended", outcome: "unable", reason: "有 37 张照片没有 EXIF，读不出拍摄时间", endedAt: at("10-07", "08:10"), updatedAt: at("10-07", "08:10") }),
   ].map((workOrder) => ({ channel: CHANNELS.projects, type: EVENT_TYPES.workOrder, payload: { workOrder, change: "created", from: null, by: "user" } satisfies WorkOrderEventPayload })),
 );

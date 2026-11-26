@@ -80,6 +80,7 @@ export const EN_OPERATIONS: Phrases = {
   "人脸识别要 GPU，项目的工具包里没开 bash": "Face recognition needs a GPU, and bash isn't on in the project's toolkit",
   "补全照片的拍摄时间": "Fill in missing capture times",
   "执行：按事件新建目录": "Run: create folders by event",
+  "执行：按人脸分相册": "Run: sort albums by face",
   "执行：补全照片的拍摄时间": "Run: fill in missing capture times",
   "有 37 张照片没有 EXIF，读不出拍摄时间": "37 photos have no EXIF, so their capture time can't be read",
 };

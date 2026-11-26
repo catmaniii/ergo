@@ -95,9 +95,16 @@ export {
   inboxItemProjectId,
   ownMaintainerId,
   projectActionTarget,
-  // 项目还有没结束的工单时不能归档、重置负责人
+  // 归档前要先停掉的（项目还有在做的事时先弹确认）、重置负责人
   ARCHIVING_ACTIONS,
-  archiveBlockedText,
+  type ArchiveStops,
+  archiveStopKeys,
+  archiveStops,
+  archiveStopsCovered,
+  archiveStopsRefusal,
+  archiveStopsText,
+  archivingAction,
+  hasArchiveStops,
   canResetMaintainer,
   RESET_MAINTAINER_LABEL,
   isActiveWorkOrder,

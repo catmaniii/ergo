@@ -98,8 +98,8 @@ interface Store {
   newProject(request: string, runtime?: string, folder?: WorkFolderChoice): void;
   /** 把一个任务转为项目（项目名由用户定）：项目出现在项目列表，原任务以"已完成 · 已转为项目"结束；重名时原因出现在 ui.failures 里 */
   convertTaskToProject(taskId: string, name: string): void;
-  /** 项目页上的动作（删除在待我处理里二次确认）；被拒时原因出现在 ui.failures 里 */
-  projectAction(projectId: string, action: ProjectAction): void;
+  /** 项目页上的动作（删除在待办里二次确认；stop 是归档时确认了先停掉的那些）；被拒时原因出现在 ui.failures 里 */
+  projectAction(projectId: string, action: ProjectAction, stop?: readonly string[]): void;
   /** 项目卡片、项目页上的"启动""关闭"：做到哪了随后经 project_services 推来；被拒时原因出现在 ui.failures 里 */
   projectServicesAction(projectId: string, action: ProjectServicesAction): void;
   /** 项目页上的"重置负责人" */
@@ -377,7 +377,10 @@ export function StoreProvider({ connection, http, snapshots, chatCache, children
     [connection],
   );
   const convertTaskToProject = useCallback((taskId: string, name: string) => connection.convertTaskToProject({ taskId, name, idempotencyKey: newKey() }), [connection]);
-  const projectAction = useCallback((projectId: string, action: ProjectAction) => connection.projectAction({ projectId, action, idempotencyKey: newKey() }), [connection]);
+  const projectAction = useCallback(
+    (projectId: string, action: ProjectAction, stop?: readonly string[]) => connection.projectAction({ projectId, action, ...(stop === undefined ? {} : { stop }), idempotencyKey: newKey() }),
+    [connection],
+  );
   const projectServicesAction = useCallback((projectId: string, action: ProjectServicesAction) => connection.projectServicesAction({ projectId, action, idempotencyKey: newKey() }), [connection]);
   const resetMaintainer = useCallback((projectId: string) => connection.resetMaintainer({ projectId, idempotencyKey: newKey() }), [connection]);
   const watchChannels = useCallback((channels: readonly string[]) => connection.watchChannels(channels), [connection]);

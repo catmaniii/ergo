@@ -81,6 +81,9 @@ export interface QuickActionWatch {
   outbound?: boolean;
 }
 
+/** 确认规则（见 confirm） */
+export type QuickActionConfirm = "by_category" | "ask_when_inferred" | "always";
+
 /** 两种执行器共有的：参数、规范化、点明的判定、关注、确认规则、出什么卡 */
 interface QuickActionExecutorBase<S extends TSchema> {
   /** 动作类型（唯一，秘书在工具里写的就是它） */
@@ -105,7 +108,12 @@ interface QuickActionExecutorBase<S extends TSchema> {
    * - ask_when_inferred：推断出来的一律先问（不看类别），明确点了直接执行；
    * - always：总要用户核对后执行（记忆删除：要删哪些素材是秘书检索出来的，不是用户点明的）
    */
-  confirm?: "by_category" | "ask_when_inferred" | "always";
+  confirm?: QuickActionConfirm;
+  /**
+   * 按这一个动作给的确认规则（不给就用 confirm）：归档项目时项目里还有在做的事要先停掉，总要用户在卡上核对（always），
+   * 没有的照 confirm
+   */
+  confirmFor?(action: NormalizedQuickAction): QuickActionConfirm;
   /** 规范化（参数已按 params 校验过）；参数不对就抛错，错误的说明原样回给秘书 */
   normalize(params: Static<S>): NormalizedQuickAction;
   /** 用户这一轮有没有明确点了对象和内容（运行时判定，用 explicit.ts 的辅助函数）；不写就永远算推断 */

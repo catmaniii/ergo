@@ -1,13 +1,16 @@
 // 项目列表和项目页的视图（纯函数）：项目列表频道上的项目，带上进行中的任务数（看板频道上未结束、涉及它的任务，
 // 按项目编号认：同名的项目删掉之后再立，旧任务不算到新项目头上）、
 // 负责人的活动状态，以及项目页上现在能做的动作（按协议包的 projectActions：守护进程按同一份校验）。
-// 项目还有正在做或排队的工单时不能归档（放弃、归档的按钮不能点，写明先完成或取消哪几个任务）；
+// 随时能归档、能删（481）：项目还有在做的事（正在做、排队的任务，定时任务正在跑的一次）时，点归档先在页面上弹确认写明要先停掉哪些
+// （archiveStops，和守护进程同一份算法：确认之后把它们的编号带进请求）；删除任何状态都有，二次确认在待办里。
 // 重置负责人是单独的入口（不在项目状态动作里），已归档的不能。
 // 项目页的"内部任务"一栏（projectInternalTasks：项目内部任务不上全局看板，在这里列出状态和进度）。
 // 转入使用（go_live）只出确认卡；已经有一张在等（"首版做完了"卡、"转入使用"卡）时项目页上不再给这个按钮（卡就在"现在"里）。
 import {
-  archiveBlockedText,
+  type ArchiveStops,
+  archiveStops,
   canResetMaintainer,
+  ENDED_TASK_STATES,
   canSetProjectVoiceAnnounce,
   type Project,
   type ProjectAction,
@@ -20,6 +23,7 @@ import {
   taskKind,
   type TaskState,
   UNFINISHED_TASK_STATES,
+  type WorkOrder,
 } from "./protocol.ts";
 import { taskStatusText } from "./board.ts";
 import { taskOperationsLock } from "./operations-lock.ts";
@@ -41,8 +45,8 @@ export interface ProjectView {
   announce: boolean | undefined;
   /** 现在能不能重置负责人（项目页上单独的入口；已归档的不能） */
   canResetMaintainer: boolean;
-  /** 不能归档的原因：还有正在做或排队的工单时，写明先完成或取消哪几个任务；能归档时没有 */
-  archiveBlocked: string | undefined;
+  /** 归档前要先停掉的（有的话点归档先弹确认，写明这些；确认时把它们的编号带进请求）；已归档的、没有在做的事的是空的 */
+  archiveStops: ArchiveStops;
 }
 
 /** 列表里的先后：使用中、建设中、筹备中、已停用、已归档（也是项目一览的分组） */
@@ -71,8 +75,19 @@ function viewOf(state: UiState, project: Project): ProjectView {
     // 自动播报：能开关的给现在开没开，已归档的没有这一项
     announce: canSetProjectVoiceAnnounce(project) ? project.voiceAnnounce === true : undefined,
     canResetMaintainer: canResetMaintainer(project),
-    archiveBlocked: open.length > 0 ? archiveBlockedText(open) : undefined,
+    archiveStops: project.state === "archived" ? { tasks: [], runs: [] } : stopsOf(state, project.id, open),
   };
+}
+
+/** 归档前要先停掉的：项目还没结束的工单按任务、这一次运行列（任务结没结束、还涉及哪些别的项目，定时任务的名字从状态里取） */
+function stopsOf(state: UiState, projectId: string, open: readonly WorkOrder[]): ArchiveStops {
+  return archiveStops(open, {
+    taskOf: (taskId) => {
+      const task = state.tasks[taskId];
+      return task && { ended: ENDED_TASK_STATES.includes(task.state), otherProjects: (task.projectIds ?? []).flatMap((id) => (id === projectId ? [] : [state.projects[id]?.name ?? id])) };
+    },
+    jobTitle: (jobId) => state.scheduledJobs[jobId]?.title,
+  });
 }
 
 /** 项目列表：按状态排，同一状态里先建的在前 */

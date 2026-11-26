@@ -54,7 +54,7 @@ import type { TaskExecution } from "../tasks/execution.ts";
 import type { ExecutionSlots } from "../tasks/slots.ts";
 import type { TaskService } from "../tasks/tasks.ts";
 import { type Clarifications, createClarifications } from "./clarifications.ts";
-import { endedEvent, workOrderEvent } from "./events.ts";
+import { endedEvent, segmentEvent, workOrderEvent } from "./events.ts";
 import { createSegments, type Segments } from "./segments.ts";
 import { createMultiProject, type MultiProject, type MultiProjectOptions } from "./multi-project.ts";
 import { changeStartText } from "./multi-project-texts.ts";
@@ -105,8 +105,14 @@ export interface WorkOrders extends Pick<Segments, "current" | "previous" | "cur
    */
   admit(task: Task): { admit: boolean; events: NewEvent[] };
   get(workOrderId: string): WorkOrder | undefined;
-  /** 项目还没结束的工单（有就不能归档） */
+  /** 项目还没结束的工单（归档前要先停掉的从这里算：projects.ts 的 archiveStops） */
   openOf(projectId: string): WorkOrder[];
+  /**
+   * 项目归档时停掉它手上的活（不追加，和归档同一事务；481）：还没结束的工单一律以"退回"结束（附原因），待你确认的工单卡、
+   * 等回答的提问卡作废；负责人手上的工单段直接结束（不催写回、不做范围审视：项目归档了，负责人会话只读）。
+   * 任务怎么停（取消）、定时任务的这一次运行怎么记由调用方另给，和这些同一事务
+   */
+  stopAll(project: Project, reason: string): NewEvent[];
   /** 负责人干活中遇到要问派单方的（ask_clarification）：工单转等澄清，提问卡进待我处理 */
   askClarification: Clarifications["ask"];
   /** 提问卡上用户回答了项目负责人为工单问的：交回它的通知 */
@@ -275,7 +281,7 @@ export function createWorkOrders(options: WorkOrderServiceOptions): WorkOrders {
         if (head && segment.kind === "chat" && segment.state === "open") segments.requestClose(segment);
         return;
       }
-      // 已归档的项目没有排着的工单（派出时就退回，还有工单没结束的不能归档）。没有工单要做：做工单时排着的、
+      // 已归档的项目没有排着的工单（派出时就退回；归档时还没结束的经 stopAll 一律退回）。没有工单要做：做工单时排着的、
       // 在对话段里处理的输入（刚建好的项目内部任务的通知）开一个对话段交给它
       if (!head) return segments.idleWithWaiting(maintainerId);
       // 执行的交给执行控制器（全局名额、任务进入执行中同一事务）；起草计划的、改动、定时作业的运行直接开始
@@ -311,7 +317,7 @@ export function createWorkOrders(options: WorkOrderServiceOptions): WorkOrders {
     tryStart(maintainerId);
   };
 
-  /** 取消归档了：排着的任务看看能不能开始（还有工单没结束的项目不能归档，归档时没有要退回的） */
+  /** 取消归档了：排着的任务看看能不能开始（归档时还没结束的工单已经经 stopAll 退回了） */
   const onProject = ({ change }: ProjectEventPayload) => {
     if (change === "unarchived") options.execution.kick();
   };
@@ -424,6 +430,21 @@ export function createWorkOrders(options: WorkOrderServiceOptions): WorkOrders {
 
     get: (id) => getWorkOrder(store.reader, id),
     openOf: (projectId) => openWorkOrdersOfProject(store.reader, projectId),
+
+    stopAll(project, reason) {
+      const time = now();
+      const events: NewEvent[] = [];
+      // 手上的工单段：直接结束（对话段不动，项目归档了它也不会再接输入）
+      const segment = segments.current(project.maintainerId);
+      if (segment?.kind === "work_order") events.push(segmentEvent({ ...segment, state: "closed", closedAt: time }, "closed"));
+      for (const wo of openWorkOrdersOfProject(store.reader, project.id)) {
+        events.push(ended(wo, "returned", reason));
+        for (const cardId of [wo.questionsCardId, wo.source === "task_maintainer" ? wo.cardId : undefined]) {
+          if (cardId !== undefined && options.cards.get(cardId)?.status === "pending") events.push(options.cards.buildUpdate(cardId, { status: "expired", expiredNote: reason }).event);
+        }
+      }
+      return events;
+    },
 
     current: segments.current,
     previous: segments.previous,

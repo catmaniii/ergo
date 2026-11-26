@@ -3022,6 +3022,103 @@ describe.skipIf(!CHROME)("打开页面不崩（构建产物在真的 Chrome 里�
     }
   }, 60_000);
 
+  // 481：项目随时能归档、能删。原型里的相册库建设中、首个建设任务的工单在做
+  test("481 电脑宽：建设中有任务在跑的项目，档案里归档、删除都能点；点归档弹确认写明会先停掉的任务，确认后归档（只剩取消归档、删除）", async () => {
+    const { page, errors } = await open({ width: 1280, height: 800 });
+    try {
+      await page.evaluate(`window.location.hash = "#/projects/p-photos"`);
+      await page.locator(".proj-side-chip").click();
+      const buttons = page.locator(".proj-side .proj-head .auth-actions button");
+      await buttons.first().waitFor({ timeout: 5000 });
+      expect(await buttons.allInnerTexts()).toEqual(["归档", "删除"]);
+      for (const text of ["归档", "删除"]) expect(await page.locator(`.proj-side .proj-head .auth-actions button:text-is("${text}")`).isDisabled()).toBe(false);
+      await page.locator('.proj-side .proj-head .auth-actions button:text-is("归档")').click();
+      const dialog = page.locator(".modal:has(.project-archive-confirm)");
+      await dialog.waitFor({ timeout: 5000 });
+      expect(await dialog.locator(".modal-title").innerText()).toBe("归档项目「相册库」？");
+      expect(await dialog.locator(".project-archive-confirm").innerText()).toContain("会先停掉正在做的任务：t-photos「家庭照片整理与去重」、t-photos-faces「按人脸分相册」，再归档。");
+      await dialog.locator('button:text-is("停掉并归档")').click();
+      await expect.poll(() => buttons.allInnerTexts(), { timeout: 5000 }).toEqual(["取消归档", "删除"]);
+      expect(await page.locator(".pst.pst-archived").count()).toBeGreaterThan(0);
+      expect(errors).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  }, 60_000);
+
+  test("481 项目一览：电脑宽右键卡片出项目管理菜单，动作按状态给，点删除进待办确认（没归档的写着会先归档）；手机宽长按出菜单、松手不打开项目", async () => {
+    const wide = await open({ width: 1280, height: 800 });
+    try {
+      const { page } = wide;
+      await page.evaluate(`window.location.hash = "#/projects"`);
+      const card = (name: string) => page.locator(".pfile", { hasText: name }).locator(".pfile-hit");
+      const menu = page.locator(".popup.project-menu");
+      const menuOf = async (name: string) => {
+        // 先滚到看得见（滚动会关掉弹出的菜单：等滚完再右键）
+        await card(name).scrollIntoViewIfNeeded();
+        await page.waitForTimeout(200);
+        await card(name).click({ button: "right" });
+        await menu.waitFor({ timeout: 5000 });
+        const items = await menu.locator('button[role="menuitem"]').allInnerTexts();
+        return items;
+      };
+      // 在菜单外面按一下就收起
+      const closeMenu = async () => {
+        await page.locator(".pwall-sum").click();
+        await menu.waitFor({ state: "detached", timeout: 5000 });
+      };
+      await card("相册库").waitFor({ timeout: 5000 });
+      // "首版做完了"卡在等：转入使用不在这里（卡就在"现在"里）
+      expect(await menuOf("相册库")).toEqual(["归档", "删除"]);
+      await closeMenu();
+      expect(await menuOf("个人博客")).toEqual(["停用", "归档", "删除"]);
+      await closeMenu();
+      // 已归档的一组默认收起：展开了再看
+      await page.locator(".pgroup.pg-archived .pgroup-h").click();
+      expect(await menuOf("英语学习")).toEqual(["取消归档", "删除"]);
+      await closeMenu();
+      // 右键没打开项目
+      expect(await page.evaluate("window.location.hash")).toBe("#/projects");
+      // 已停用的点删除：二次确认进待办，写着会先归档
+      await menuOf("旧作品集网站");
+      await menu.locator('button:text-is("删除")').click();
+      await page.evaluate(`window.location.hash = "#/inbox"`);
+      const item = page.locator(".inbox-row, .irow", { hasText: "删除项目「旧作品集网站」？" }).first();
+      await item.waitFor({ timeout: 5000 });
+      await item.click();
+      await expect.poll(() => bodyText(page), { timeout: 5000 }).toContain("项目还没归档：确认删除时会先把项目归档，再删除。");
+      expect(wide.errors).toEqual([]);
+    } finally {
+      await wide.page.close();
+    }
+
+    const phone = await open({ width: 390, height: 844 });
+    try {
+      const { page } = phone;
+      await page.evaluate(`window.location.hash = "#/projects"`);
+      const hit = page.locator(".pfile", { hasText: "相册库" }).locator(".pfile-hit");
+      await hit.waitFor({ timeout: 5000 });
+      await hit.scrollIntoViewIfNeeded();
+      const box = (await hit.boundingBox())!;
+      await page.mouse.move(box.x + box.width / 2, box.y + 12);
+      await page.mouse.down();
+      await page.waitForTimeout(700);
+      await page.mouse.up();
+      const menu = page.locator(".popup.project-menu");
+      await menu.waitFor({ timeout: 5000 });
+      expect(await menu.locator('button[role="menuitem"]').allInnerTexts()).toEqual(["归档", "删除"]);
+      await page.waitForTimeout(300);
+      // 长按后松手没打开项目
+      expect(await page.evaluate("window.location.hash")).toBe("#/projects");
+      // 菜单里点归档：有任务在做，先弹确认
+      await menu.locator('button:text-is("归档")').click();
+      await page.locator(".modal:has(.project-archive-confirm)").waitFor({ timeout: 5000 });
+      expect(phone.errors).toEqual([]);
+    } finally {
+      await phone.page.close();
+    }
+  }, 90_000);
+
   // 通知里不显示内容（478）：设置 · 数据与设备里拨开之后，从出口发出去的每一条（App 的通知栏、浏览器通知）标题、正文都换成固定的两句、
   // 地址不变；Debug 工具集的通知记录写实际发出去的那两句；在 App 里时"在手机 App 里运行"那一块的系统通知补半句；关掉照旧带内容。
   // App 是假的原生桥（记下交给它的），浏览器是假的 Notification（记下弹的）
