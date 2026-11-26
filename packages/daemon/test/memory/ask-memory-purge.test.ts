@@ -16,6 +16,7 @@ import { appendMessage } from "../../src/conversation/messages.ts";
 import { messagePurge } from "../../src/conversation/purge.ts";
 import { conversationViews } from "../../src/conversation/views.ts";
 import { openEventStore } from "../../src/events/event-store.ts";
+import { effectLogView } from "../../src/guard-runtime/effect-log.ts";
 import { recordToolCallDetail, TOOL_CALLS_CHANNEL, toolCallDetailPurge, toolCallDetailsView } from "../../src/guard-runtime/tool-call-details.ts";
 import type { Material } from "../../src/materials/index.ts";
 import { sessionRewriteFor } from "../../src/memory/after-purge.ts";
@@ -270,7 +271,7 @@ describe("彻底删除改写事件日志里问记忆的那次调用", () => {
 
   it("以前的记录（没有调用记忆的部分）按证据编号找：结果摘要或完整返回里引着被删素材的证据编号的，记录和完整内容都改写、会话里列进 messages_purged；只引着前缀相同的别的编号的不动；不给查法时找不到", async () => {
     const root = makeTempDir("ergo-ask-purge-plan-");
-    const store = openEventStore({ file: path.join(root, "ergo.db"), views: [...conversationViews, cardsView, toolCallDetailsView] });
+    const store = openEventStore({ file: path.join(root, "ergo.db"), views: [...conversationViews, cardsView, toolCallDetailsView, effectLogView] });
     // 临时目录的删除钩子先登记、后跑：库在删目录之前关掉
     onTestFinished(() => store.close());
     const cards = createCardService({ store, registry: new CardTypeRegistry(), now: () => at });
@@ -317,7 +318,7 @@ describe("秘书会话里只在会话文件里的原话（合 266）", () => {
 
   it("被删素材在推理库里有证据时，事件日志里秘书会话一条没改也追加一条 messages_purged（每条消息的记忆简报只在会话文件里引原话，秘书据此改）；没有证据不追加", () => {
     const root = makeTempDir("ergo-brief-purge-plan-");
-    const store = openEventStore({ file: path.join(root, "ergo.db"), views: [...conversationViews, cardsView, toolCallDetailsView] });
+    const store = openEventStore({ file: path.join(root, "ergo.db"), views: [...conversationViews, cardsView, toolCallDetailsView, effectLogView] });
     onTestFinished(() => store.close());
     const cards = createCardService({ store, registry: new CardTypeRegistry(), now: () => at });
     const rewriters = new PurgeRewriters();
@@ -388,7 +389,7 @@ describe("问记忆管理员（ask_curator）的回答也照问记忆那套抹",
 
   it("彻底删除时：回答里引着被删素材证据编号、或者提到它素材 id 的那次调用，记录和完整内容照彻底删除的口径改写、会话里列进 messages_purged；只引着前缀相同的别的编号的不动", async () => {
     const root = makeTempDir("ergo-curator-purge-plan-");
-    const store = openEventStore({ file: path.join(root, "ergo.db"), views: [...conversationViews, cardsView, toolCallDetailsView] });
+    const store = openEventStore({ file: path.join(root, "ergo.db"), views: [...conversationViews, cardsView, toolCallDetailsView, effectLogView] });
     onTestFinished(() => store.close());
     const cards = createCardService({ store, registry: new CardTypeRegistry(), now: () => at });
     const rewriters = new PurgeRewriters();

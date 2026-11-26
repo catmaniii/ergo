@@ -17,6 +17,10 @@
 // 追加的事件按段排：conversations（会话的 messages_purged）→ records（随删除结束的任务）→ inbox（待我处理里删掉的事项）→
 // cards（改写过的卡片的新版本）→ materials（素材的记忆命令和它连带的）；段里按追加的先后。三种删除原来追加的先后就是这样。
 //
+// 分片（483）：一步可以写成生成器，在循环里 yield——plan 一口气做完（和以前一样），planAsync 做满一小段时间就在这些地方让出事件循环，
+// 删大项目时算改写单不再一下占住守护进程几秒。让出时别的请求可能追加、改写事件，算出来的改写单可能已经不对：调用方自己核对
+// （项目删除用读连接的 data_version，变了就重算），提交仍是一次 appendBatch（同一个事务）。
+//
 // 删除的种类（DeletionKind）带着这次删的是什么（subject）：这里定了现有的五种（加了断开数据源时连已导入的一起删、清空当前对话）；别的模块要一种新的删除（比如以后删掉一个人的档案）
 // 自己 deletionKind 一个，登记它的参与方，调 plan（见 docs/architecture/README.md"删除参与方登记表"）。
 import { type CardDismissedEventPayload, type CardEventPayload, CHANNELS, EVENT_TYPES, isDeletedEventPayload, type PluginPurgeCounts, type Project, type Task } from "@ergo/protocol";
@@ -93,12 +97,18 @@ export const CONVERSATION_CLEAR = deletionKind<ConversationClearSubject>("conver
 export type AppendSection = "conversations" | "records" | "inbox" | "cards" | "materials";
 const SECTIONS: readonly AppendSection[] = ["conversations", "records", "inbox", "cards", "materials"];
 
+/**
+ * 一步做的事：直接做完（返回 void），或者是个生成器——在逐条处理的循环里 yield，planAsync 在这些地方让出事件循环（见文件开头）。
+ * yield 只是"这里可以停一下"，不交回值
+ */
+export type DeletionStepRun = void | Iterator<unknown, void, undefined>;
+
 /** 一个参与方在这次删除里的几步（见文件开头）；不要的步不写 */
 export interface DeletionSteps {
-  scope?(): void;
-  claim?(): void;
-  follow?(): void;
-  settle?(): void;
+  scope?(): DeletionStepRun;
+  claim?(): DeletionStepRun;
+  follow?(): DeletionStepRun;
+  settle?(): DeletionStepRun;
 }
 
 export interface DeletionParticipant<S> {
@@ -161,6 +171,18 @@ export const liveEvents = (events: readonly StoredEvent[]): StoredEvent[] => eve
 export const cardIdOf = (event: StoredEvent): string | undefined =>
   event.type === EVENT_TYPES.card ? (event.payload as CardEventPayload).card.id : (event.payload as Partial<CardDismissedEventPayload>).cardId;
 
+/** 一步的生成器（直接做完的步什么都不 yield） */
+function* stepOf(run: DeletionStepRun): Generator<void, void, undefined> {
+  if (run === undefined) return;
+  for (let next = run.next(); !next.done; next = run.next()) yield;
+}
+
+/** 让出事件循环：排在已经到了的 I/O、定时器后面 */
+const pause = () => new Promise<void>((resolve) => setImmediate(resolve));
+
+/** planAsync 默认一段做多久（毫秒）就让出一次 */
+const PLAN_SLICE_MS = 20;
+
 /** 只能在 settle 一步里用的，早用了是编程错误 */
 const notYet = (what: string) => new Error(`删除参与方：${what}只能在 settle 一步里用`); // @i18n-ignore log：编程错误
 
@@ -191,6 +213,34 @@ export class DeletionParticipants {
 
   /** 算出这次删除要改写的、要追加的（不提交）；没登记改写函数的事件类型抛错（整个删除被拒） */
   plan<S>(kind: DeletionKind<S>, subject: S, context: PurgeContext): DeletionResult {
+    const run = this.steps(kind, subject, context);
+    for (;;) {
+      const next = run.next();
+      if (next.done) return next.value;
+    }
+  }
+
+  /**
+   * 同 plan，但每做满 sliceMs 毫秒就在参与方 yield 的地方让出一次事件循环（删大项目时用）；算完也先让出一次再交回，
+   * 调用方紧接着提交时不和最后一段连成一大段。让出期间事件存储可能变了，算出来的改写单要由调用方核对还对不对（见文件开头）
+   */
+  async planAsync<S>(kind: DeletionKind<S>, subject: S, context: PurgeContext, sliceMs = PLAN_SLICE_MS): Promise<DeletionResult> {
+    const run = this.steps(kind, subject, context);
+    let since = performance.now();
+    for (;;) {
+      const next = run.next();
+      if (next.done) {
+        await pause();
+        return next.value;
+      }
+      if (performance.now() - since < sliceMs) continue;
+      await pause();
+      since = performance.now();
+    }
+  }
+
+  /** plan 的几步；在可以停一下的地方 yield */
+  private *steps<S>(kind: DeletionKind<S>, subject: S, context: PurgeContext): Generator<void, DeletionResult, undefined> {
     const { store, cards, rewriters } = this.deps;
     const claims: PurgeRewrite[] = [];
     const targets = new Map<number, StoredEvent>();
@@ -229,9 +279,9 @@ export class DeletionParticipants {
     };
 
     const steps = (this.participants.get(kind.id) ?? []).flatMap((p) => (p as DeletionParticipant<S>).join(subject, plan) ?? []);
-    for (const step of steps) step.scope?.();
-    for (const step of steps) step.claim?.();
-    for (const step of steps) step.follow?.();
+    for (const step of steps) yield* stepOf(step.scope?.());
+    for (const step of steps) yield* stepOf(step.claim?.());
+    for (const step of steps) yield* stepOf(step.follow?.());
 
     // 卡片：dropCard 的整条换成标记；purgeCard 的（没被 dropCard 的）每个版本和记录字段级改写
     const cardMarkers: PurgeRewrite[] = [];
@@ -244,9 +294,14 @@ export class DeletionParticipants {
         if (dropped.has(cardId)) cardMarkers.push({ globalSeq: event.globalSeq, payload: deletedMarker(event, context.deletedAt) });
         else if (fieldCards.has(cardId)) targets.set(event.globalSeq, event);
       }
+      yield;
     }
     // 字段级改写：按全局序号（没登记改写函数的在这里抛错，整个删除被拒）
-    const rewritten = [...targets.values()].toSorted((a, b) => a.globalSeq - b.globalSeq).map((event) => ({ event, payload: rewriters.rewrite(event, context) }));
+    const rewritten: Array<{ event: StoredEvent; payload: unknown }> = [];
+    for (const event of [...targets.values()].toSorted((a, b) => a.globalSeq - b.globalSeq)) {
+      rewritten.push({ event, payload: rewriters.rewrite(event, context) });
+      yield;
+    }
     // 改写过的卡片：追加改写后的新版本（开着的页面据此换掉手里的卡）
     for (const cardId of purgedOnly) {
       const latest = cards.get(cardId);
@@ -257,7 +312,7 @@ export class DeletionParticipants {
     resolved = { cardMarkers, rewritten };
 
     settling = true;
-    for (const step of steps) step.settle?.();
+    for (const step of steps) yield* stepOf(step.settle?.());
 
     return {
       purge: [...claims, ...cardMarkers, ...rewritten.map(({ event, payload }) => ({ globalSeq: event.globalSeq, payload })), ...settled],

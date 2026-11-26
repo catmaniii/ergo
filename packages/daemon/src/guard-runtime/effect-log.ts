@@ -56,13 +56,18 @@ export const effectLogView: DerivedView = {
       CREATE INDEX IF NOT EXISTS effect_log_by_task ON effect_log (task_id, seq);
       CREATE INDEX IF NOT EXISTS effect_log_by_segment ON effect_log (agent_id, segment_id, seq);
     `);
+    const columns = new Set(db.all<{ name: string }>("PRAGMA table_info(effect_log)").map((c) => c.name));
     // 加的：哪次调用产生的（之前的记录没有，是 NULL）
-    if (!db.all<{ name: string }>("PRAGMA table_info(effect_log)").some((c) => c.name === "call_id")) db.exec("ALTER TABLE effect_log ADD COLUMN call_id TEXT");
+    if (!columns.has("call_id")) db.exec("ALTER TABLE effect_log ADD COLUMN call_id TEXT");
     db.exec("CREATE INDEX IF NOT EXISTS effect_log_by_call ON effect_log (call_id)");
+    // 加的（483）：记在哪条事件里（全局序号）。按调用 id 找效果日志事件走索引（effectEventsOfCall），不再逐次全表搜负载。
+    // 以前的表没有这一列：清空，从事件日志补回来
+    const missingEvent = !columns.has("global_seq");
+    if (missingEvent) db.exec("ALTER TABLE effect_log ADD COLUMN global_seq INTEGER");
     // 以前的表：内容类的参数还是原文。清空，由事件存储打开时从事件日志补回来，归并时缩（只补这一个视图）
     db.exec("CREATE TABLE IF NOT EXISTS effect_log_format (version INTEGER NOT NULL)");
     const format = db.get<{ version: number | null }>("SELECT MAX(version) AS version FROM effect_log_format")?.version ?? null;
-    if (format !== null && Number(format) >= EFFECT_LOG_FORMAT) return undefined;
+    if (format !== null && Number(format) >= EFFECT_LOG_FORMAT && !missingEvent) return undefined;
     db.exec("DELETE FROM effect_log_format");
     db.run("INSERT INTO effect_log_format (version) VALUES (?)", EFFECT_LOG_FORMAT);
     db.exec("DELETE FROM effect_log");
@@ -75,7 +80,7 @@ export const effectLogView: DerivedView = {
       // 以前写进事件日志的还有原文，在这里缩（之后写的已经缩过，再缩不变）
       const record: EffectRecord = { ...raw, args: effectLogArgs(raw.tool, raw.args, BUILTIN_TOOL_REGISTRY) };
       db.run(
-        "INSERT INTO effect_log (seq, task_id, stage_id, agent_id, segment_id, tool, call_id, record) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+        "INSERT INTO effect_log (seq, task_id, stage_id, agent_id, segment_id, tool, call_id, record, global_seq) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
         record.seq,
         record.taskId,
         record.stageId,
@@ -84,6 +89,7 @@ export const effectLogView: DerivedView = {
         record.tool,
         record.callId ?? null,
         JSON.stringify(record),
+        event.globalSeq,
       );
     }
   },
@@ -247,9 +253,14 @@ function isToolCallRecordOf(event: StoredEvent, call: EffectCall): boolean {
  * 之前的旧记录按紧跟在 anchors（这次调用的完整内容、工具调用记录）后面找
  */
 export function effectEventsOfCall(store: EventStore, call: EffectCall, anchors: readonly StoredEvent[]): StoredEvent[] {
-  const byId = store
-    .mentioning(GUARD_EVENTS.effectRecorded, JSON.stringify(call.callId).slice(1, -1))
-    .filter((e) => e.channel === GUARD_CHANNEL && (e.payload as EffectRecordedPayload).records.some((r) => ownedBy(r, call)));
+  // 记了调用 id 的：按视图的调用 id 索引找到记在哪几条事件里，再逐条读回来核对（483：以前按负载全表搜，删大项目时每次调用扫一遍整个事件日志）
+  const byId = store.reader
+    .all<{ global_seq: number }>("SELECT DISTINCT global_seq FROM effect_log WHERE call_id = ? ORDER BY global_seq", call.callId)
+    .flatMap(({ global_seq }) => {
+      const [event] = store.readGlobal(Number(global_seq) - 1, 1);
+      return event?.globalSeq === Number(global_seq) ? [event] : [];
+    })
+    .filter((e) => e.channel === GUARD_CHANNEL && e.type === GUARD_EVENTS.effectRecorded && !isDeletedEventPayload(e.payload) && (e.payload as EffectRecordedPayload).records.some((r) => ownedBy(r, call)));
   return [...byId, ...anchors.flatMap((a) => legacyEffectEventAfter(store, a, call) ?? [])];
 }
 

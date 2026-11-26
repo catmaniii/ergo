@@ -10,7 +10,7 @@
 // 审批卡：删项目时字段级改写、追加新版本（立项书卡、规范改写卡一样，状态不变：审批还是已批准）；删任务时整张换成标记。
 // 清空当前对话（479）：只管这个会话里的调用——会话里的工具调用记录列着的、完整内容记在这个会话里的，它们的完整内容、效果日志、
 // 执行记录、"中断不确定"的事项，有了决定的审批（请求、决定、审批卡字段级改写、追加新版本）；还没决定的审批不动（待办里还要看它拍板）。
-import { EVENT_TYPES, type InboxItemEventPayload, interruptedNoticeData, maintainerChannel, type MessageEventPayload, type ToolCallDetail } from "@ergo/protocol";
+import { EVENT_TYPES, type InboxItemEventPayload, interruptedNoticeData, isDeletedEventPayload, maintainerChannel, type MessageEventPayload, type ToolCallDetail } from "@ergo/protocol";
 import { CONVERSATION_CLEAR, type DeletionParticipants, type DeletionPlan, liveEvents, PROJECT_DELETION, TASK_DELETION } from "../deletion/participants.ts";
 import type { StoredEvent } from "../events/event-store.ts";
 import { effectCallOf, effectEventsOfCall, legacyEffectEventAfter } from "./effect-log.ts";
@@ -23,19 +23,21 @@ interface AgentRecords {
   agents: ReadonlySet<string>;
   /** 审批卡怎么处理 */
   approvalCard(cardId: string): void;
-  /** 调用另存的完整内容（各删除自己找） */
-  details: () => readonly StoredEvent[];
+  /** 调用另存的完整内容（各删除自己找；边取边交出） */
+  details: () => Iterable<StoredEvent>;
   /** 整个删掉的会话（找更早的调用的旧效果日志）；没有 undefined */
   conversation: string | undefined;
   /** 会话里的消息没写 agent 时算谁的 */
   defaultAgent: string;
 }
 
-function claimAgentRecords(plan: DeletionPlan, scope: AgentRecords): void {
+/** 逐条认领，每条之后 yield（删大项目时在这些地方让出事件循环，见 deletion/participants.ts） */
+function* claimAgentRecords(plan: DeletionPlan, scope: AgentRecords): Generator<void, void, undefined> {
   const { store } = plan;
   // 审批（请求、决定）、效果日志
   const approvalIds = new Set<string>();
   for (const event of liveEvents(store.read(GUARD_CHANNEL))) {
+    yield;
     if (event.type === GUARD_EVENTS.approvalRequested) {
       const { approval } = event.payload as ApprovalRequestedPayload;
       if (!scope.agents.has(approval.origin.agentId)) continue;
@@ -50,15 +52,21 @@ function claimAgentRecords(plan: DeletionPlan, scope: AgentRecords): void {
     }
   }
   // 执行记录
-  for (const agentId of scope.agents) for (const event of liveEvents(executionEventsOfAgent(store, agentId))) plan.rewrite(event);
+  for (const agentId of scope.agents) {
+    for (const event of liveEvents(executionEventsOfAgent(store, agentId))) plan.rewrite(event);
+    yield;
+  }
   // 调用另存的完整内容，连同它们的效果日志
-  for (const event of liveEvents(scope.details())) {
+  for (const event of scope.details()) {
+    yield;
+    if (isDeletedEventPayload(event.payload)) continue;
     plan.rewrite(event);
     for (const effect of liveEvents(effectEventsOfCall(store, effectCallOf(event.payload as ToolCallDetail), [event]))) plan.rewrite(effect);
   }
   // 更早的调用：会话里工具调用记录后面紧跟着的旧效果日志
   if (scope.conversation === undefined) return;
   for (const event of liveEvents(store.read(scope.conversation, 0, EVENT_TYPES.message))) {
+    yield;
     const p = event.payload as MessageEventPayload;
     for (const part of p.message.parts) {
       if (part.type !== "tool_call") continue;
@@ -127,7 +135,7 @@ export function registerGuardRuntimeDeletion(participants: Pick<DeletionParticip
       join: ({ project }, plan) => ({
         claim() {
           const conversation = maintainerChannel(project.maintainerId);
-          claimAgentRecords(plan, {
+          return claimAgentRecords(plan, {
             agents: new Set([project.maintainerId]),
             approvalCard: (cardId) => plan.purgeCard(cardId),
             details: () => detailEventsOfProject(plan.store, { maintainerConversation: conversation, maintainerId: project.maintainerId, projectId: project.id }),
@@ -141,7 +149,7 @@ export function registerGuardRuntimeDeletion(participants: Pick<DeletionParticip
       owner: "guard-runtime",
       join: ({ task, conversation, agents }, plan) => ({
         claim() {
-          claimAgentRecords(plan, {
+          return claimAgentRecords(plan, {
             agents,
             approvalCard: (cardId) => plan.dropCard(cardId),
             details: () => detailEventsOfTask(plan.store, { conversation, agentIds: [...agents], taskId: task.id }),

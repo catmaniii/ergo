@@ -54,14 +54,16 @@ export function registerTaskDeletion(participants: Pick<DeletionParticipants, "r
       scope() {
         for (const task of listTasks(plan.store.reader)) if (isInternalTo(task, project.id)) plan.tasks.add(task.id);
       },
-      claim() {
+      *claim() {
         claimTaskRecords(plan);
+        yield;
         // 没结束的同一事务取消（用户确认了删除项目）
         for (const task of listTasks(plan.store.reader)) {
           if (!plan.tasks.has(task.id) || ENDED_TASK_STATES.includes(task.state)) continue;
           const payload: TaskEventPayload = { task: { ...purgedTask(task), state: "cancelled", updatedAt: plan.context.deletedAt }, change: "cancelled", from: task.state, by: "user" };
           plan.append("records", { channel: CHANNELS.board, type: EVENT_TYPES.task, payload });
         }
+        yield;
         // 卡片：负载里记着它们的任务编号的（计划卡、计划变更卡、并行确认卡、提问卡……）、带着这个项目的标记的（项目的负责人给的还没点的
         // 建议卡、起草段的审批卡这类负载里没有任务编号的）：每个版本整条换成标记
         for (const event of liveEvents(plan.store.read(CHANNELS.cards, 0, EVENT_TYPES.card))) {

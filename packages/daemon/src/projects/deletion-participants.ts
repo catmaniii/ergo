@@ -16,7 +16,7 @@ import { type DeletionParticipants, liveEvents, PROJECT_DELETION } from "../dele
 import { effectCallOf, effectEventsOfCall, toolCallRecordsOf } from "../guard-runtime/effect-log.ts";
 import { executionTraces, messagesPurgedEvents } from "../memory/purge.ts";
 import { CHARTER_EVENTS, type CharterChangeProposedPayload, CHARTERS_CHANNEL, type CharterSubmittedPayload, STANDARD_EVENTS, type StandardChangeProposedPayload, STANDARDS_CHANNEL } from "./events.ts";
-import { outsideReadsOf } from "./outside-reads.ts";
+import { scanOutsideReads } from "./outside-reads.ts";
 import type { ProjectRecordsPaths } from "./records.ts";
 
 /** 说的是这个项目、随项目整张换成标记的卡（负载里有项目编号） */
@@ -27,15 +27,17 @@ export function registerProjectDeletion(participants: Pick<DeletionParticipants,
   const undoOwn = participants.register(PROJECT_DELETION, {
     owner: "projects",
     join: ({ project }, plan) => ({
-      claim() {
+      *claim() {
         const { store } = plan;
         // 负责人会话：整条换成"已删除"标记
         for (const event of liveEvents(store.read(maintainerChannel(project.maintainerId)))) plan.marker(event);
+        yield;
         // 说的是这个项目的几种卡
         for (const event of liveEvents(store.read(CHANNELS.cards, 0, EVENT_TYPES.card))) {
           const { card } = event.payload as CardEventPayload;
           if (PROJECT_CARD_TYPES.has(card.type) && (card.payload as { projectId?: unknown } | undefined)?.projectId === project.id) plan.dropCard(card.id);
         }
+        yield;
         // 立项书：交出的每一版、确认，以及立项书卡、立项要求变更卡
         for (const event of liveEvents(store.read(CHARTERS_CHANNEL))) {
           if ((event.payload as { projectId?: string }).projectId !== project.id) continue;
@@ -58,9 +60,10 @@ export function registerProjectDeletion(participants: Pick<DeletionParticipants,
       /** 会话 → 这次改写了的调用（会话文件里也要改） */
       const outsideCalls = new Map<string, Set<string>>();
       return {
-        claim() {
+        *claim() {
           const { store } = plan;
-          for (const event of outsideReadsOf(store, project, deps.records(project.id))) {
+          for (const event of yield* scanOutsideReads(store, project, deps.records(project.id))) {
+            yield;
             const detail = event.payload as ToolCallDetail;
             const call = effectCallOf(detail);
             plan.rewrite(event);

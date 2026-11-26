@@ -52,7 +52,7 @@ import { approvalDeniedNoticeKey } from "../guard-runtime/approval-waits.ts";
 import { effectCallOf, effectEventsOfCall, legacyEffectEventAfter } from "../guard-runtime/effect-log.ts";
 import { type ApprovalRequestedPayload, GUARD_CHANNEL, GUARD_EVENTS, type ToolCallStartedPayload } from "../guard-runtime/events.ts";
 import { executionEventsOfCall } from "../guard-runtime/executions.ts";
-import { detailEventsMentioning, detailEventsOfCall, detailEventsOfToolMentioning, TOOL_CALL_DETAIL_EVENT } from "../guard-runtime/tool-call-details.ts";
+import { detailEventsMentioning, detailEventsOfCall, detailEventsOfTool, detailMentions, TOOL_CALL_DETAIL_EVENT } from "../guard-runtime/tool-call-details.ts";
 import type { Material } from "../materials/index.ts";
 import { operationRecordKey } from "../quick-actions/index.ts";
 import { mentionsId } from "../util/mentions.ts";
@@ -184,6 +184,9 @@ export function messagesPurgedEvents(
   });
 }
 
+/** 一次删几条素材以内时，按负载找提到它的效果日志、卡片照旧在库里逐条搜；再多就把这一类事件取出来一次、在内存里核对 */
+const MENTIONING_IN_DB_MAX = 3;
+
 /**
  * 彻底删除这些素材要改写的事件和同一事务追加的事件。
  * exceptCard：这张卡的旧版本照样改写，但不追加新版本（记忆删除卡自己的动作会追加）；
@@ -218,23 +221,72 @@ export function purgePlan(
   /** 这次调用在会话文件里的参数和结果整个换掉 */
   const rewriteInSession = (conversation: string, toolCallId: string) => toolCallIds.set(conversation, (toolCallIds.get(conversation) ?? new Set()).add(toolCallId));
 
+  /**
+   * 素材编号、证据编号按工具找的那几种（检索素材、读素材、存外部信息、问记忆、问记忆管理员）：这个工具的调用记录、完整内容
+   * 一次删除里只从事件日志里取一次，几条素材、几个证据编号都在这一批里核对（483：以前每条素材、每个工具都把整个事件日志搜一遍）。
+   * 调用记录连同负载的 JSON（和库里存的一样：事件负载按 JSON 往返过），核对"提到这段文字"和库里按负载搜（mentioning）是同一回事
+   */
+  const recordsByTool = new Map<string, Array<{ event: StoredEvent; json: string }>>();
+  const recordsOfTool = (tool: string) => {
+    let records = recordsByTool.get(tool);
+    if (!records) {
+      records = store.mentioning(EVENT_TYPES.message, `"tool":${JSON.stringify(tool)}`).map((event) => ({ event, json: JSON.stringify(event.payload) }));
+      recordsByTool.set(tool, records);
+    }
+    return records;
+  };
+  const detailsByTool = new Map<string, StoredEvent[]>();
+  const detailsOfTool = (tool: string) => {
+    let details = detailsByTool.get(tool);
+    if (!details) {
+      details = detailEventsOfTool(store, tool);
+      detailsByTool.set(tool, details);
+    }
+    return details;
+  };
+  /** 这个工具的调用里参数或返回提到这段文字的完整内容（同 detailEventsOfToolMentioning） */
+  const detailsMentioning = (tool: string, text: string) => detailsOfTool(tool).filter((event) => detailMentions(event, text));
+
+  /**
+   * 负载里提到这段文字的某类事件（同 store.mentioning），按全局序号。一次删好几条素材时，这一类事件只从事件日志里取一次、
+   * 在内存里逐条素材核对（483：效果日志、卡片每条素材搜一遍，素材多了就是素材数 × 事件数）；只删一两条的照旧在库里搜
+   */
+  const ofTypeByType = new Map<string, Array<{ event: StoredEvent; json: string }>>();
+  const mentioningOfType = (type: string, text: string): StoredEvent[] => {
+    if (materials.length <= MENTIONING_IN_DB_MAX) return store.mentioning(type, text);
+    let all = ofTypeByType.get(type);
+    if (!all) {
+      all = store.ofType(type).map((event) => ({ event, json: JSON.stringify(event.payload) }));
+      ofTypeByType.set(type, all);
+    }
+    return all.filter((r) => r.json.includes(text)).map((r) => r.event);
+  };
+
   /** 工具调用记录连同紧跟着的效果日志；inSession：会话文件里这次调用也整个换掉（读素材） */
   const targetToolCalls = (text: string, match: (call: { callId: string; tool: string }) => boolean, inSession = false) => {
-    for (const event of store.mentioning(EVENT_TYPES.message, text)) {
-      const call = toolCallOf(event);
-      if (!call || !match(call)) continue;
-      target(event);
-      if (inSession) rewriteInSession(event.channel, call.callId);
-      // 紧跟着的旧效果日志（没有调用 id 的；记了调用 id 的在下面按完整内容找）：哪个 agent 看这次调用的完整内容，
-      // 没有完整内容的看记录上写的（子 agent 的），都没有的不限定
-      const detail = detailEventsOfCall(store, call.callId)
-        .map((e) => e.payload as ToolCallDetail)
-        .findLast((d) => d.conversation === event.channel);
-      const agentId = detail?.agentId ?? (event.payload as MessageEventPayload).agentId;
-      const effect = legacyEffectEventAfter(store, event, { ...call, agentId, conversation: event.channel });
-      if (effect) target(effect);
-      targetExecution(call.callId);
-    }
+    for (const event of store.mentioning(EVENT_TYPES.message, text)) targetRecord(event, match, inSession);
+  };
+
+  /** 这个工具的调用记录里提到这段文字的（同 targetToolCalls 加上按工具认，按全局序号） */
+  const targetToolCallsOf = (tool: string, text: string, inSession = false) => {
+    for (const { event, json } of recordsOfTool(tool)) if (json.includes(text)) targetRecord(event, (call) => call.tool === tool, inSession);
+  };
+
+  /** 一条工具调用记录（是 match 认的调用才算）连同紧跟着的效果日志、完整内容、执行记录 */
+  const targetRecord = (event: StoredEvent, match: (call: { callId: string; tool: string }) => boolean, inSession: boolean) => {
+    const call = toolCallOf(event);
+    if (!call || !match(call)) return;
+    target(event);
+    if (inSession) rewriteInSession(event.channel, call.callId);
+    // 紧跟着的旧效果日志（没有调用 id 的；记了调用 id 的在下面按完整内容找）：哪个 agent 看这次调用的完整内容，
+    // 没有完整内容的看记录上写的（子 agent 的），都没有的不限定
+    const detail = detailEventsOfCall(store, call.callId)
+      .map((e) => e.payload as ToolCallDetail)
+      .findLast((d) => d.conversation === event.channel);
+    const agentId = detail?.agentId ?? (event.payload as MessageEventPayload).agentId;
+    const effect = legacyEffectEventAfter(store, event, { ...call, agentId, conversation: event.channel });
+    if (effect) target(effect);
+    targetExecution(call.callId);
   };
 
   /** 一次调用另存的完整参数和返回，有副作用的调用的执行记录和同一段调用摘要出现的别处（executionTraces） */
@@ -321,35 +373,35 @@ export function purgePlan(
       if (notice) target(notice);
     }
     // 检索素材、读素材的记录、效果日志里提到它的、列出过它的卡片；检索的完整返回里列出过它的（结果摘要只有开头，记录里不一定有它）
-    targetToolCalls(material.id, (call) => call.tool === SEARCH_MATERIALS);
-    targetToolCalls(material.id, (call) => call.tool === READ_MATERIAL, true);
+    targetToolCallsOf(SEARCH_MATERIALS, material.id);
+    targetToolCallsOf(READ_MATERIAL, material.id, true);
     // 存外部信息的调用：同一轮同样的内容再调一次的（回的是同一个素材 id），参数里同样是正文，会话文件里整个换掉
-    targetToolCalls(material.id, (call) => call.tool === INGEST_MATERIAL, true);
-    for (const event of detailEventsOfToolMentioning(store, INGEST_MATERIAL, material.id)) {
+    targetToolCallsOf(INGEST_MATERIAL, material.id, true);
+    for (const event of detailsMentioning(INGEST_MATERIAL, material.id)) {
       target(event);
       const detail = event.payload as ToolCallDetail;
       if (detail.conversation !== null) rewriteInSession(detail.conversation, detail.callId);
     }
     // 问记忆：调用记忆的部分列着命中的素材——那次调用的记录、完整内容（返回里引着原话）一起改写；
     // 会话文件里它的结果按证据编号换行（after-purge.ts）
-    targetToolCalls(material.id, (call) => call.tool === ASK_MEMORY);
+    targetToolCallsOf(ASK_MEMORY, material.id);
     // 问记忆管理员：回答是管理员自己写的话，可能提到素材 id（要忘掉哪一条）——记录、完整内容里提到它的一起改写
-    targetToolCalls(material.id, (call) => call.tool === ASK_CURATOR);
-    for (const event of detailEventsOfToolMentioning(store, ASK_CURATOR, material.id)) {
+    targetToolCallsOf(ASK_CURATOR, material.id);
+    for (const event of detailsMentioning(ASK_CURATOR, material.id)) {
       if (!mentionsId((event.payload as ToolCallDetail).result, material.id)) continue;
       target(event);
       targetToolCalls((event.payload as ToolCallDetail).callId, (c) => c.callId === (event.payload as ToolCallDetail).callId);
     }
-    for (const event of detailEventsOfToolMentioning(store, SEARCH_MATERIALS, material.id)) target(event);
-    for (const event of detailEventsOfToolMentioning(store, READ_MATERIAL, material.id)) {
+    for (const event of detailsMentioning(SEARCH_MATERIALS, material.id)) target(event);
+    for (const event of detailsMentioning(READ_MATERIAL, material.id)) {
       target(event);
       const detail = event.payload as ToolCallDetail;
       if (detail.conversation !== null) rewriteInSession(detail.conversation, detail.callId);
     }
-    for (const effect of store.mentioning(GUARD_EVENTS.effectRecorded, material.id)) if (effect.channel === GUARD_CHANNEL) target(effect);
+    for (const effect of mentioningOfType(GUARD_EVENTS.effectRecorded, material.id)) if (effect.channel === GUARD_CHANNEL) target(effect);
     // 挂的前文：判它的那条事件里这一项的总结一起删（改写函数只换这次删的素材那几项）
     for (const event of store.mentioning(EVENT_TYPES.materialReplies, material.id)) if (!isDeletedEventPayload(event.payload)) target(event);
-    for (const event of store.mentioning(EVENT_TYPES.card, material.id)) {
+    for (const event of mentioningOfType(EVENT_TYPES.card, material.id)) {
       const card = (event.payload as CardEventPayload).card;
       if (cards.registry.get(card.type)?.definition.purge === undefined) continue;
       target(event);
@@ -363,12 +415,14 @@ export function purgePlan(
   const quoting = new Set([ASK_MEMORY, ASK_CURATOR]);
   const evidenceIds = deps.evidenceOf?.(materials.map((m) => m.id)) ?? [];
   for (const evidenceId of evidenceIds) {
-    for (const event of store.mentioning(EVENT_TYPES.message, evidenceId)) {
+    // 问记忆、问记忆管理员的调用记录里提到这个编号的，按全局序号（同库里按负载搜）
+    const quoted = [...quoting].flatMap((tool) => recordsOfTool(tool).filter((r) => r.json.includes(evidenceId))).toSorted((a, b) => a.event.globalSeq - b.event.globalSeq);
+    for (const { event, json } of quoted) {
       const call = toolCallOf(event);
-      if (call !== undefined && quoting.has(call.tool) && mentionsId(JSON.stringify(event.payload), evidenceId)) targetToolCalls(call.callId, (c) => c.callId === call.callId);
+      if (call !== undefined && quoting.has(call.tool) && mentionsId(json, evidenceId)) targetToolCalls(call.callId, (c) => c.callId === call.callId);
     }
     for (const tool of quoting) {
-      for (const event of detailEventsOfToolMentioning(store, tool, evidenceId)) {
+      for (const event of detailsMentioning(tool, evidenceId)) {
         const detail = event.payload as ToolCallDetail;
         if (!mentionsId(detail.result, evidenceId) && !mentionsId(JSON.stringify(detail.args), evidenceId)) continue;
         target(event);

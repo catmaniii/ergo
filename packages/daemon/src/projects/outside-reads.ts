@@ -34,7 +34,23 @@ export const PATH_TOOLS: readonly string[] = [
 
 /** 项目之外读过这个项目的调用的完整内容的事件（秘书会话里的、跨项目任务的负责人和评审子 agent 的），按全局序号 */
 export function outsideReadsOf(store: EventStore, project: Project, records: ProjectRecordsPaths): StoredEvent[] {
+  const scan = scanOutsideReads(store, project, records);
+  for (;;) {
+    const next = scan.next();
+    if (next.done) return next.value;
+  }
+}
+
+/** 同 outsideReadsOf，每看完一次调用 yield 一下（删除项目算改写单时在这里让出事件循环，见 deletion/participants.ts） */
+export function* scanOutsideReads(store: EventStore, project: Project, records: ProjectRecordsPaths): Generator<void, StoredEvent[], undefined> {
   const dirs = projectDirs(project, records);
+  // 同一个路径在历史里常被读很多次：一次删除里每个路径只展开、比一次（展开真实路径要碰文件系统）
+  const seen = new Map<string, boolean>();
+  const touched = (p: string): boolean => {
+    let hit = seen.get(p);
+    if (hit === undefined) seen.set(p, (hit = touches(p, dirs)));
+    return hit;
+  };
   const own = maintainerChannel(project.maintainerId);
   const found = new Map<number, StoredEvent>();
   /** 还没彻底删除过的才算（内容早就没了） */
@@ -43,19 +59,21 @@ export function outsideReadsOf(store: EventStore, project: Project, records: Pro
   };
   // 读项目档案的工具：逐条读，按返回开头的项目编号认
   for (const row of detailRowsOf(store, [READ_PROJECT_RECORDS_TOOL])) {
+    yield;
     if (row.conversation === own) continue;
     const event = detailEventAt(store, row.globalSeq);
     if (event && projectIdOfRecordsResult((event.payload as ToolCallDetail).result) === project.id) keep(event);
   }
   // 参数里写着路径的：先按效果日志里记的路径筛（只查视图），没有效果记录的再读完整内容
   for (const row of detailRowsOf(store, PATH_TOOLS, CHANNELS.secretary)) {
+    yield;
     const recorded = effectsByCallId(store.reader, row.callId, row.agentId);
     if (recorded.length > 0) {
-      if (recorded.some((record) => pathsOfEffect(record).some((p) => touches(p, dirs)))) keep(detailEventAt(store, row.globalSeq));
+      if (recorded.some((record) => pathsOfEffect(record).some((p) => touched(p)))) keep(detailEventAt(store, row.globalSeq));
       continue;
     }
     const event = detailEventAt(store, row.globalSeq);
-    if (event && pathsOfCall(store, event).some((p) => touches(p, dirs))) keep(event);
+    if (event && pathsOfCall(store, event).some((p) => touched(p))) keep(event);
   }
   return [...found.values()].toSorted((a, b) => a.globalSeq - b.globalSeq);
 }

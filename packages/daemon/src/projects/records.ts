@@ -321,9 +321,12 @@ export function writeStandardOverrides(paths: ProjectRecordsPaths, text: string,
   return true;
 }
 
-/** 删除项目时整格删掉（外部工作目录不在这里面，不动） */
-export function removeProjectRecords(paths: ProjectRecordsPaths): void {
-  fs.rmSync(paths.root, { recursive: true, force: true });
+/**
+ * 删除项目时整格删掉（外部工作目录不在这里面，不动）。默认的工作目录在里面，开发类项目可能有上万个文件（依赖、构建产物）：
+ * 不用同步删，免得占住事件循环（483）
+ */
+export async function removeProjectRecords(paths: ProjectRecordsPaths): Promise<void> {
+  await fs.promises.rm(paths.root, { recursive: true, force: true });
 }
 
 // ───────────────────────── 历史区 ─────────────────────────

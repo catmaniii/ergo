@@ -26,6 +26,7 @@ import { CardTypeRegistry } from "../../src/cards/registry.ts";
 import { cardsView } from "../../src/cards/views.ts";
 import { conversationViews } from "../../src/conversation/views.ts";
 import { openEventStore } from "../../src/events/event-store.ts";
+import { effectLogView } from "../../src/guard-runtime/effect-log.ts";
 import { toolCallDetailsView } from "../../src/guard-runtime/tool-call-details.ts";
 import { DeletionParticipants, TASK_DELETION } from "../../src/deletion/participants.ts";
 import { MATERIALS_CHANNEL } from "../../src/materials/commands.ts";
@@ -291,7 +292,7 @@ describe("可重建、跟着删除走", () => {
 
   it("彻底删除那一套按素材 id 找到判它的事件（没登记改写函数的整个拒删）", () => {
     const root = makeTempDir("ergo-reply-purge-plan-");
-    const store = openEventStore({ file: path.join(root, "ergo.db"), views: [...conversationViews, cardsView, toolCallDetailsView] });
+    const store = openEventStore({ file: path.join(root, "ergo.db"), views: [...conversationViews, cardsView, toolCallDetailsView, effectLogView] });
     onTestFinished(() => store.close());
     const cards = createCardService({ store, registry: new CardTypeRegistry(), now: () => time(11, 10) });
     const material = { id: "mat-reply", kind: "user_utterance", ref: { event: { globalSeq: 999, channel: CHANNELS.secretary, seq: 999, type: EVENT_TYPES.message } } } as unknown as Material;
