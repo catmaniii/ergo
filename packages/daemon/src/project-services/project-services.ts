@@ -3,7 +3,7 @@
 //   （同一个服务的要求排队，做的时候又来了新的就照最新的再做一遍，旧的结果不记）：
 //   · 上线：经接入协议（LSM 的 link-protocol §7）登记 / 更新（put，整份替换，带开机自启）→ 没在跑的启动（等到就绪或失败）、在跑而
 //     定义改了要重启的重启（force：二狗登记的服务没有停机命令）；在跑时改端口的先停再登记。成了在转发登记表里登记
-//     /apps/<应用名>/（有网页的），之后在首页上跑一遍前缀下自检，有问题告诉负责人；
+//     /apps/<应用名>/（有网页的），之后照转发的路径从首页走一遍前缀下自检，有问题告诉负责人（写上用户在二狗里打开的地址）；
 //   · 撤下：撤掉转发，LSM 里登记着的撤销（强制停、端口空了、拿掉登记）；
 //   · LSM 版本不支持（welcome 里没有 services）、二狗不是由 LSM 启动的：记"要你手动"，不假装生效；LSM 还没连上的等连上再做。
 //     重新接上（welcome 里有 services）时，没做完的、要你手动的、撤下失败的再做一遍（LSM 升级、重启后自动补上）；
@@ -61,7 +61,7 @@ import {
 } from "@ergo/protocol";
 import type { AppRegistry } from "../apps/registry.ts";
 import type { PrefixCheckResult } from "../apps/prefix-check.ts";
-import { prefixCheckReport } from "../apps/prefix-check.ts";
+import { prefixCheckPassed, prefixCheckReport } from "../apps/prefix-check.ts";
 import { buildAgentNotice } from "../conversation/messages.ts";
 import type { EventStore, NewEvent } from "../events/event-store.ts";
 import { RequestRejected } from "../errors.ts";
@@ -80,7 +80,7 @@ import {
 import { lsmDefinition, serviceUrl } from "./spec.ts";
 import { createServiceThumbnails, type ThumbnailReason } from "./thumbnails.ts";
 import type { ServiceEvents } from "./service-events.ts";
-import { noticeText, outageReasonText, powerText, rolloutText } from "./texts.ts";
+import { noticeText, outageReasonText, powerText, rolloutText, userUrlText } from "./texts.ts";
 import { type ServiceRow, servicePower, serviceRow, serviceRows } from "./views.ts";
 
 export interface ProjectServicesOptions {
@@ -95,8 +95,13 @@ export interface ProjectServicesOptions {
   nodePath?: string;
   /** 项目（名字、负责人、状态）；删掉的是 undefined */
   project: (projectId: string) => Project | undefined;
-  /** 上线之后的前缀下自检（apps/prefix-check.ts 的 checkAppPrefix） */
-  prefixCheck: (target: string, app: string, prefix: "strip" | "keep") => Promise<PrefixCheckResult>;
+  /** 上线之后的前缀下自检（apps/prefix-check.ts 的 checkAppPrefix）：home 是首页路径 */
+  prefixCheck: (target: string, app: string, prefix: "strip" | "keep", home: string) => Promise<PrefixCheckResult>;
+  /**
+   * 485：二狗本机端口的地址 http://127.0.0.1:<本机端口>（这一份二狗实际监听的，网关开好之后才有）：用户在二狗里打开的服务网页就是
+   * 它下面的 /apps/<应用名>/<首页>，告诉负责人（每段开头的固定上下文、前缀下自检的通知），查"打不开"时先走它。不给就不写
+   */
+  localUrl?: () => string | undefined;
   /** 363：LSM 说"已经有一份在跑"时自己看一眼（health-check.ts 的 serviceHealthy）；不抛错 */
   healthCheck: (service: OperationService) => Promise<boolean>;
   /** 给前端、秘书看的样子变了：整份推一次 */
@@ -137,6 +142,11 @@ export interface ProjectServices {
   power(projectId: string, action: ProjectServicesAction, by: ServicePowerBy, idempotencyKey: string): ProjectServicesActionResult;
   /** 257：等这个项目手上的都做完（秘书的工具说结果用），最多等 timeoutMs；做完了是 true */
   settled(projectId: string, timeoutMs: number): Promise<boolean>;
+  /**
+   * 485：负责人每段开头的固定上下文里"项目的服务"那一节：这个项目该在 LSM 上、有网页的服务，用户在二狗里打开的地址，和用户说
+   * 打不开时先走它；没有这样的服务、二狗的本机端口还没开好是 undefined
+   */
+  maintainerContext(projectId: string): string | undefined;
   /** 守护进程起来、接入层建好之后：上线了的先登记转发，订阅事件和 LSM 的状态，没做完的接着做 */
   start(): void;
   stop(): void;
@@ -307,6 +317,13 @@ export function createProjectServices(options: ProjectServicesOptions): ProjectS
     }
   };
 
+  /** 485：用户在二狗里打开的地址（二狗本机端口下的 /apps/<应用名>/<首页>）；没有网页、本机端口还没开好的没有 */
+  const userUrl = (service: OperationService): string | undefined => {
+    const base = options.localUrl?.();
+    const url = serviceUrl(service);
+    return base === undefined || url === undefined ? undefined : `${base}${url}`;
+  };
+
   /** 现在能截哪个地址：上线了、该在 LSM 上、在线、有网页的，经二狗本机端口的转发；别的截不了 */
   const shotTarget = (app: string): string | undefined => {
     const base = options.thumbnails?.baseUrl();
@@ -474,19 +491,21 @@ export function createProjectServices(options: ProjectServicesOptions): ProjectS
     return [buildAgentNotice(maintainerChannel(project.maintainerId), text, key, { projectId: project.id }, { chatOnly: true }).event];
   };
 
-  /** 上线了的、有网页的：首页跑一遍前缀下自检，有问题告诉负责人（不挡上线） */
+  /**
+   * 上线了的、有网页的：照转发的路径从首页走一遍前缀下自检（跟跳转、看前缀约定写没写反、查最后那页），有问题告诉负责人（不挡上线），
+   * 通知里写上用户在二狗里打开的地址
+   */
   const checkPrefix = (row: ServiceRow) => {
     const s = row.desired.service;
     if (!s.web) return;
     void options
-      .prefixCheck(`http://127.0.0.1:${s.port}`, row.app, s.web.prefix)
+      .prefixCheck(`http://127.0.0.1:${s.port}`, row.app, s.web.prefix, s.web.home)
       .then((result) => {
-        if (result.findings.length === 0 || stopped) return;
+        if (prefixCheckPassed(result) || stopped) return;
         const project = options.project(row.projectId);
         if (!project || project.state === "archived") return;
-        store.appendBatch([
-          buildAgentNotice(maintainerChannel(project.maintainerId), noticeText.prefix(viewOf(row), prefixCheckReport(result)), `service-rollout:${row.app}:${row.desiredSeq}:prefix`, { projectId: project.id }, { chatOnly: true }).event,
-        ]);
+        const text = noticeText.prefix(viewOf(row), prefixCheckReport(result), userUrl(s));
+        store.appendBatch([buildAgentNotice(maintainerChannel(project.maintainerId), text, `service-rollout:${row.app}:${row.desiredSeq}:prefix`, { projectId: project.id }, { chatOnly: true }).event]);
       })
       .catch(() => {
         // 首页取不到（刚起来、没有首页）：不算
@@ -813,6 +832,16 @@ export function createProjectServices(options: ProjectServicesOptions): ProjectS
       if (!shots || !row || row.projectId !== projectId || options.project(projectId) === undefined) return undefined;
       shoot(app, "seen");
       return shots.file(app);
+    },
+
+    maintainerContext(projectId) {
+      const lines = rows().flatMap((row) => {
+        const s = row.desired.service;
+        // 撤下了的不算；没有网页的没有地址
+        const url = row.projectId === projectId && row.desired.present ? userUrl(s) : undefined;
+        return url === undefined || !s.web ? [] : [{ title: row.desired.title, app: row.app, port: s.port, prefix: s.web.prefix, url }];
+      });
+      return lines.length === 0 ? undefined : userUrlText.context(lines);
     },
 
     power(projectId, action, by, idempotencyKey) {

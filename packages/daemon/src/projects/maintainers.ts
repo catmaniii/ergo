@@ -183,6 +183,11 @@ export interface ProjectMaintainersOptions {
   ownMcp?: (project: Project) => string | undefined;
   /** 查自己项目的服务最近报的事件的工具（project-services/ 的 recent_service_events） */
   serviceEventsTool?: (projectId: string) => HostTool;
+  /**
+   * 485：每段开头固定上下文里"项目的服务"那一节（project-services/ 的 maintainerContext）：有网页的服务用户在二狗里打开的地址，
+   * 用户说打不开时先走它；没有是 undefined
+   */
+  servicesContext?: (projectId: string) => string | undefined;
 }
 
 export interface ProjectMaintainers extends MaintainerSuspension {
@@ -748,6 +753,8 @@ function assemble(options: ProjectMaintainersOptions, first: Project): ProjectAs
         tools: assembledTools(assembly),
         registeredMcp: host.registeredMcp(),
         records: { spec: read(paths.spec), progress: read(paths.progress), glossary: read(paths.glossary) },
+        // 有网页的服务：用户在二狗里打开的地址（查"打不开"时先走它）
+        services: options.servicesContext?.(p.id),
         previous: workOrders.previous(maintainerId),
         workOrder: wo,
         ...(host.thresholds.budgetControl ? { callHistory: projectCallHistory(tasks, maintainerId) } : {}),

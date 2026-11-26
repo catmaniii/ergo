@@ -7,6 +7,8 @@
 // - GET /cookie：几条 Set-Cookie（Path=/、带 Domain 的、冒充二狗设备凭证的）；
 // - /socket：WebSocket，收到什么回什么（前面加"回声："）。
 // 测服务上线时也能用它当"上线的服务"。
+// startGalleryApp（485）：照一个图库站的样子，路由都按 ERGO_BASE_PATH 挂在前缀下面，根上只有一条 302 到前缀——
+// 登记成 strip 时经二狗打开原地转圈，测前缀下自检和网关。
 import http from "node:http";
 import type { AddressInfo } from "node:net";
 import { onTestFinished } from "vitest";
@@ -105,4 +107,46 @@ export async function startFakeApp(): Promise<FakeApp> {
   };
   onTestFinished(close);
   return { url: `http://127.0.0.1:${port}`, port, seen, releaseStream: () => release(), close };
+}
+
+/** 图库站首页（在前缀下，地址都用 ERGO_BASE_PATH 拼） */
+export const galleryHome = (basePath: string) =>
+  `<!doctype html>\n<html><head><meta charset="utf-8"><title>图库</title><link rel="stylesheet" href="${basePath}/static/app.css"></head><body><img src="${basePath}/img/1.jpg"><a href="${basePath}/album?id=1">相册</a></body></html>`;
+
+/**
+ * 485：照一个图库站的样子起一个本机服务（随机端口，port 给了就用它）：按 ERGO_BASE_PATH（basePath，/apps/<应用名>）把路由都挂在
+ * 前缀下面，根上只有一条 GET / → 302 <basePath>/，健康检查 /health 在根上，别的 404。记下收到的请求
+ */
+export async function startGalleryApp(basePath: string, port = 0): Promise<{ url: string; port: number; seen: FakeAppRequest[]; close(): Promise<void> }> {
+  const seen: FakeAppRequest[] = [];
+  const server = http.createServer((req, res) => {
+    const url = req.url ?? "/";
+    seen.push({ method: req.method ?? "", url, headers: req.headers, body: "" });
+    req.resume();
+    if (url === "/") {
+      res.writeHead(302, { Location: `${basePath}/` });
+      return void res.end();
+    }
+    if (url === "/health") {
+      res.writeHead(200, { "Content-Type": "text/plain" });
+      return void res.end("ok");
+    }
+    if (url === `${basePath}/`) {
+      res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
+      return void res.end(galleryHome(basePath));
+    }
+    res.writeHead(404, { "Content-Type": "text/plain" });
+    res.end("Not Found");
+  });
+  await new Promise<void>((resolve) => server.listen(port, "127.0.0.1", resolve));
+  const bound = (server.address() as AddressInfo).port;
+  let closed = false;
+  const close = async () => {
+    if (closed) return;
+    closed = true;
+    server.closeAllConnections();
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  };
+  onTestFinished(close);
+  return { url: `http://127.0.0.1:${bound}`, port: bound, seen, close };
 }

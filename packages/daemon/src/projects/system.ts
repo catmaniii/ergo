@@ -618,6 +618,8 @@ export function createProjectSystem(deps: ProjectSystemDeps): ProjectSystem {
         checkOpsTool: (projectId, maintainerId) => ops.checkTool({ projectId, maintainerId }),
         // 查自己项目的服务最近报的事件：调试服务、等不到运行工单时看
         serviceEventsTool: (projectId) => ops.serviceEventsTool(projectId),
+        // 每段开头的固定上下文里写上有网页的服务用户在二狗里打开的地址（485：查"打不开"时先走它）
+        servicesContext: (projectId) => ops.servicesContext(projectId),
         // 这个项目自动转的 MCP：负责人的工具包里自动有它
         ownMcp: (project) => ops.opsMcp.ownMcp(project),
         layout: deps.layout,

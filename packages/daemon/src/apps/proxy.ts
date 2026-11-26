@@ -245,8 +245,14 @@ function serviceDown(res: http.ServerResponse, app: RegisteredApp): void {
   sendInfo(res, 502, t("apps.down", { title: app.title }), [t("apps.downHint", { port: app.port })]);
 }
 
-/** 转给服务时的路径：strip 去掉前缀（只写到应用名的当首页），keep 原样 */
-const upstreamPath = (app: RegisteredApp, url: string, rest: string) => (app.prefix === "keep" ? url : rest.startsWith("/") ? rest : `/${rest}`);
+/**
+ * 转给服务时的路径：strip 去掉前缀（只写到应用名的当首页），keep 原样。url 是浏览器眼里的地址（路径加查询串），rest 是
+ * parseAppPath 拆出来的前缀后面那一段。前缀下自检（prefix-check.ts）照它走，和真的转发是同一套
+ */
+export const upstreamPath = (app: Pick<RegisteredApp, "prefix">, url: string, rest: string) => (app.prefix === "keep" ? url : rest.startsWith("/") ? rest : `/${rest}`);
+
+/** 只写到应用名的（rest 是 "" 或 "?x=1"）跳到哪：带斜杠的首页（页面里的相对地址按它解析才在前缀下）。前缀下自检照它走 */
+export const slashedHome = (app: Pick<RegisteredApp, "name">, rest: string) => `${appUrl(app.name)}${rest}`;
 
 /** 拒绝一次 WebSocket 升级 */
 const refuse = (socket: Duplex, status: string) => socket.end(`HTTP/1.1 ${status}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`);
@@ -285,7 +291,7 @@ export function createAppProxy(options: { registry: AppRegistry; log: (line: str
       // 只写到应用名的：跳到带斜杠的首页（页面里的相对地址按它解析才在前缀下）
       if (!parsed.rest.startsWith("/")) {
         req.resume();
-        res.writeHead(308, { Location: `${appUrl(app.name)}${parsed.rest}`, "Cache-Control": "no-store" });
+        res.writeHead(308, { Location: slashedHome(app, parsed.rest), "Cache-Control": "no-store" });
         return void res.end();
       }
       const upstream = http.request({ host: app.host, port: app.port, method: req.method, path: upstreamPath(app, url, parsed.rest), headers: forwardHeaders(req, app, ctx, false) });

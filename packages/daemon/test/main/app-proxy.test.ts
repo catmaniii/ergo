@@ -5,6 +5,8 @@
 // - 流式响应边收边转（服务还没发完，第一段已经到了）；WebSocket 升级转成管道；
 // - 只写到应用名的跳到带斜杠的首页；没登记的、应用名不对的 404（WebSocket 握手也是）；撤销以后 404、开着的 WebSocket 断开；
 // - 服务停了出说明页（不是裸的 502）；
+// - 485：路由挂在前缀下（根上 302 到前缀）的服务登记成 strip，经网关打开原地跳；前缀下自检走的每一跳和经网关真打开的一样，
+//   报原地转圈、要写 keep；改登记成 keep 经网关打得开、自检过；
 // - 外网端口：没有设备凭证被拒（401，握手也是），配对过的能用（X-Forwarded-Proto 按 nginx 写的，来源按 X-Real-IP），
 //   续期的设备凭证 cookie 照发、服务写不了二狗的 cookie；吊销设备时它开着的 WebSocket 断开；
 // - 插件经插件宿主登记（ctx.apps.register），停用插件以后 404。
@@ -12,11 +14,12 @@ import http from "node:http";
 import { DEVICE_COOKIE } from "../../src/pairing/credentials.ts";
 import { describe, expect, it } from "vitest";
 import { WebSocket } from "ws";
+import { checkAppPrefix, prefixCheckPassed, prefixCheckReport } from "../../src/apps/prefix-check.ts";
 import type { PluginDefinition } from "../../src/plugins/host.ts";
 import { httpRequest } from "../helpers/browser-http.ts";
 import { startTestDaemon } from "../helpers/daemon.ts";
 import { pairDevice } from "../helpers/device.ts";
-import { FAKE_APP_HOME, type FakeAppRequest, startFakeApp } from "../helpers/fake-app.ts";
+import { FAKE_APP_HOME, type FakeAppRequest, galleryHome, startFakeApp, startGalleryApp } from "../helpers/fake-app.ts";
 import { TestFrontend } from "../helpers/frontend.ts";
 
 /** 网关地址的 host 部分（127.0.0.1:<端口>） */
@@ -193,6 +196,38 @@ describe("本机端口：登记了才转发", () => {
     expect(() => apps.register({ name: "Bad_Name", target: "http://127.0.0.1:8080" })).toThrow(/应用名/);
     apps.register({ name: "intel", target: "http://localhost:8080" });
     expect(() => apps.register({ name: "intel", target: "http://127.0.0.1:9090" })).toThrow(/已经登记/);
+  });
+
+  it("485：路由挂在前缀下（根上 302 到前缀）的服务登记成 strip：经网关打开 /apps/<名>/ 跳回它自己；前缀下自检走的每一跳和经网关真打开的一样，报原地转圈、要写 keep；改登记成 keep 打得开、自检过", async () => {
+    const test = await startTestDaemon();
+    const gallery = await startGalleryApp("/apps/gallery");
+    const undo = test.daemon.apps.register({ name: "gallery", target: gallery.url, title: "图库" });
+
+    // 浏览器打开 /apps/gallery/：网关转给服务的是 /，服务跳回 /apps/gallery/，浏览器又来——一直跳，内置浏览器里白屏
+    const opened = await httpRequest(test.url, "/apps/gallery/");
+    expect({ status: opened.status, location: opened.headers.location }).toEqual({ status: 302, location: "/apps/gallery/" });
+    expect(last(gallery.seen)).toMatchObject({ url: "/", headers: { "x-forwarded-prefix": "/apps/gallery" } });
+
+    // 自检照同一条路走：每一跳经网关真打开，状态和跳去的地址一样，服务收到的路径也一样
+    const strip = await checkAppPrefix(gallery.url, "gallery", "strip");
+    expect(strip.redirect).toEqual({ problem: "loop", to: "/apps/gallery/" });
+    expect(strip.mode).toEqual({ should: "keep" });
+    for (const hop of strip.hops) {
+      const res = await httpRequest(test.url, hop.page);
+      expect({ page: hop.page, status: res.status, location: res.headers.location, upstream: last(gallery.seen).url }).toEqual({ page: hop.page, status: hop.status, location: hop.location, upstream: hop.upstream });
+    }
+    expect(prefixCheckReport(strip)).toContain("web.prefix 要写 keep");
+
+    // 照报告改成 keep：经网关打得开，服务收到的带着前缀；自检过
+    undo();
+    test.daemon.apps.register({ name: "gallery", target: gallery.url, title: "图库", prefix: "keep" });
+    const fixed = await httpRequest(test.url, "/apps/gallery/");
+    expect(fixed.status).toBe(200);
+    expect(fixed.body).toBe(galleryHome("/apps/gallery"));
+    expect(last(gallery.seen)).toMatchObject({ url: "/apps/gallery/" });
+    const keep = await checkAppPrefix(gallery.url, "gallery", "keep");
+    expect(prefixCheckPassed(keep)).toBe(true);
+    expect(keep.hops).toEqual([{ page: "/apps/gallery/", upstream: "/apps/gallery/", status: 200 }]);
   });
 });
 

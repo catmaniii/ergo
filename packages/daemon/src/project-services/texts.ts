@@ -50,8 +50,29 @@ export const portHolderText = {
 /** 交方案时的前缀下自检 */
 export const selfCheckText = {
   notRunning: (title: string, port: number) => `服务「${title}」现在没在跑（本机端口 ${port} 没有响应），没做前缀下自检：上线后运行时再查一遍，有问题会告诉你。`,
-  passed: (title: string) => `服务「${title}」的首页前缀下自检过了（没有以 / 开头、不在前缀下的地址）。`,
-  problems: (report: string) => `网页没守前缀约定（转发到 /apps/<应用名>/ 下面时这些地址会跑到二狗的根上去）：改成相对地址或用 ${APP_BASE_PATH_ENV} 拼，改好再交。\n${report}`,
+  passed: (title: string) => `服务「${title}」的首页前缀下自检过了（照转发的路径打得开，没有以 / 开头、不在前缀下的地址）。`,
+  problems: (report: string) => `网页没守前缀约定（经二狗转发到 /apps/<应用名>/ 下面打开会坏）：照下面说的改好再交（地址的问题改成相对地址或用 ${APP_BASE_PATH_ENV} 拼，前缀约定写反了的改 web.prefix）。\n${report}`,
+};
+
+/** 怎么走用户走的那条路 */
+const HOW_TO_WALK =
+  "经二狗本机端口转发，本机端口默认不用凭证（开了“本机来的也要配对”的会回 401，那就请用户说看到了什么）；用 curl -sS -L --max-redirs 5 -D - -o /dev/null <地址> 看每一跳的状态和 Location";
+
+/**
+ * 485：用户在二狗里实际打开的地址（二狗本机端口下的 /apps/<应用名>/<首页>）和负责人查"打不开"时怎么走。直连服务自己的端口
+ * 不经过转发，前缀约定写错了（原地转圈）看不出来
+ */
+export const userUrlText = {
+  /** 一句话：用户说打不开时先走这个地址 */
+  howToCheck: (url: string, port: number) =>
+    `用户说打不开时，先走用户走的这条路：${url}（${HOW_TO_WALK}），看到的就是用户看到的。直连 127.0.0.1:${port} 不经过转发，看不出前缀约定的问题（比如原地转圈）。`,
+  /** 每段开头固定上下文里"项目的服务"那一节 */
+  context: (lines: readonly { title: string; app: string; port: number; prefix: string; url: string }[]) =>
+    [
+      "项目的服务网页（用户在二狗里打开的地址，经二狗本机端口转发）：",
+      ...lines.map((l) => `- 服务「${l.title}」（${l.app}，端口 ${l.port}，前缀约定 ${l.prefix}）：${l.url}`),
+      `用户说打不开时，先走上面这个地址（${HOW_TO_WALK}），看到的就是用户看到的；直连服务自己的端口不经过转发，看不出前缀约定的问题（比如原地转圈）。`,
+    ].join("\n"),
 };
 // @i18n-ignore-end
 
@@ -86,8 +107,11 @@ export const noticeText = {
   healRestartFailed: (view: Pick<ProjectServiceView, "title" | "app" | "port">, reason: string, probe: string) =>
     `服务「${view.title}」（${view.app}，端口 ${view.port}）之前记着上线失败，其实一直在跑；二狗照现在的方案更新了它的登记，重启了一次，没起来。服务管家（LSM）判断的依据：${reason}。${verifyFirst(probe)}真没起来再看是什么原因（端口被占、依赖没起来、日志、数据……）；修好后请用户在项目卡片上点“启动”重新拉起，要改服务的定义就用 ${PROPOSE_OPERATIONS_TOOL} 再交一份完整的运营方案。项目档案里标着上线失败，不用专门去告诉用户，要用户做什么时再说。`,
   recovered: (view: Pick<ProjectServiceView, "title" | "app">) => `服务「${view.title}」（${view.app}）又在线了：之前说的它挂了的事不用再处理（查到了原因的话记进项目档案）。`,
-  prefix: (view: Pick<ProjectServiceView, "title" | "app">, report: string) =>
-    `服务「${view.title}」（${view.app}）上线了，但首页的前缀下自检发现有地址不在前缀下（经二狗转发、在手机上打开时会坏）：\n${report}\n改成相对地址或用 ${APP_BASE_PATH_ENV} 拼，改好后重启服务（再交一份运营方案，或者让用户在 LSM 里重启）。`,
+  /** 485：checkUrl 是用户在二狗里打开的地址（二狗的本机端口还没开好时没有） */
+  prefix: (view: Pick<ProjectServiceView, "title" | "app" | "port">, report: string, checkUrl: string | undefined) =>
+    `服务「${view.title}」（${view.app}）上线了，但首页的前缀下自检没过（经二狗转发、在内置浏览器和手机上打开时会坏）：\n${report}\n` +
+    `照上面说的改：地址的问题改成相对地址或用 ${APP_BASE_PATH_ENV} 拼，改好后重启服务（再交一份运营方案，或者让用户在 LSM 里重启）；前缀约定写反了的用 ${PROPOSE_OPERATIONS_TOOL} 再交一份完整的运营方案，把这一条的 web.prefix 改过来（照旧的那几条也写上），用户确认后重新登记。` +
+    (checkUrl === undefined ? "" : userUrlText.howToCheck(checkUrl, view.port)),
 };
 
 // @i18n-ignore-end

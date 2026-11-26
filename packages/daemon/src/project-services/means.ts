@@ -2,8 +2,8 @@
 // 开机自启），有网页的经二狗转发（/apps/<项目编号>-<服务名>/），项目卡片上有入口，点了在内置浏览器里打开。
 // - 校验（check / checkPlan / normalize，spec.ts）：服务名、启动命令、工作目录不出界、环境变量里没有密钥、端口不撞二狗自己的和
 //   别的项目的服务；补齐成绝对路径、默认值；
-// - 前缀下自检（selfCheck）：有网页的，交的时候服务正好在跑就抓首页查一遍（checkAppPrefix），不守前缀约定的整份退回；
-//   没在跑的写进工具结果"上线后再查"；
+// - 前缀下自检（selfCheck）：有网页的，交的时候服务正好在跑就照转发的路径从首页走一遍（checkAppPrefix：跟跳转、看前缀约定写没写反、
+//   查最后那页），在二狗里打开会坏的（原地转圈、前缀约定写反了、不守前缀约定）整份退回；没在跑的写进工具结果"上线后再查"；
 // - 卡上的说法（describe）："上线服务「X」（端口 …，开机自启）"；
 // - 生效（apply）：不建任务，追加"该在 LSM 上"（service_desired，present），真正的登记、启动在事务之后由 project-services.ts 异步做；
 // - 撤销（revoke）：方案里去掉了、改了要重建的，追加"撤下"（改了的接着由 apply 追加新的"该在 LSM 上"：同一个名字的照最新的做，
@@ -12,7 +12,7 @@
 // - 暂停 / 恢复（项目停用、归档 / 重新启用、取消归档）：撤下 / 重新上线。
 import { OPERATION_SERVICE_MEANS, type OperationItem, type Project, SERVICE_NOTIFY_URL_ENV, SERVICE_TOKEN_ENV, serviceTriggerText, t } from "@ergo/protocol";
 import type { PrefixCheckResult } from "../apps/prefix-check.ts";
-import { prefixCheckReport } from "../apps/prefix-check.ts";
+import { prefixCheckPassed, prefixCheckReport } from "../apps/prefix-check.ts";
 import { RequestRejected } from "../errors.ts";
 import type { EventStore, NewEvent } from "../events/event-store.ts";
 import { type OperationMeans, OPERATIONS_CHANNEL } from "../projects/api.ts";
@@ -30,8 +30,8 @@ export interface ServiceMeansDeps {
   daemonPorts(): { local: number; external: number };
   /** LSM 推来的在不在线 */
   status(app: string): ServiceStatus;
-  /** 前缀下自检（apps/prefix-check.ts 的 checkAppPrefix） */
-  prefixCheck(target: string, app: string, prefix: "strip" | "keep"): Promise<PrefixCheckResult>;
+  /** 前缀下自检（apps/prefix-check.ts 的 checkAppPrefix）：home 是首页路径 */
+  prefixCheck(target: string, app: string, prefix: "strip" | "keep", home: string): Promise<PrefixCheckResult>;
   /** 交的时候自检最多等多久（毫秒） */
   selfCheckTimeoutMs?: number;
   now(): string;
@@ -84,9 +84,9 @@ export function serviceMeans(deps: ServiceMeansDeps): OperationMeans {
       if (!s?.web) return { problems: [], notes: [] };
       const timeout = new Promise<"timeout">((resolve) => setTimeout(() => resolve("timeout"), deps.selfCheckTimeoutMs ?? SELF_CHECK_TIMEOUT_MS).unref());
       try {
-        const result = await Promise.race([deps.prefixCheck(`http://127.0.0.1:${s.port}`, s.app, s.web.prefix), timeout]);
+        const result = await Promise.race([deps.prefixCheck(`http://127.0.0.1:${s.port}`, s.app, s.web.prefix, s.web.home), timeout]);
         if (result === "timeout") return { problems: [], notes: [selfCheckText.notRunning(item.name, s.port)] };
-        if (result.findings.length > 0) return { problems: [selfCheckText.problems(prefixCheckReport(result))], notes: [] };
+        if (!prefixCheckPassed(result)) return { problems: [selfCheckText.problems(prefixCheckReport(result))], notes: [] };
         return { problems: [], notes: [selfCheckText.passed(item.name)] };
       } catch {
         return { problems: [], notes: [selfCheckText.notRunning(item.name, s.port)] };

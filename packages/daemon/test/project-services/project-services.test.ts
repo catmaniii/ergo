@@ -14,6 +14,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { CHANNELS, EVENT_TYPES, maintainerChannel, type MessageEventPayload, nowIso, type OperationItemDraft, type OperationService, type Project, type ProjectEventPayload, type ProjectServiceView } from "@ergo/protocol";
 import { describe, expect, it, onTestFinished } from "vitest";
+import type { PrefixCheckResult } from "../../src/apps/prefix-check.ts";
 import { createAppRegistry } from "../../src/apps/registry.ts";
 import { openEventStore } from "../../src/events/event-store.ts";
 import { DISABLED_LSM_SERVICES, linkToLsm, type LsmServiceDefinition, type LsmServices, type LsmServicesReply, type LsmServicesSupport, type LsmServicesStatusMessage } from "../../src/lsm/link.ts";
@@ -273,7 +274,7 @@ function setup(lsm: LsmServices, clock = new ManualClock(Date.parse("2026-10-18T
     apps,
     secretsDir: "D:/data/secrets",
     project: (id) => (id === "p-1" ? project : undefined),
-    prefixCheck: async () => ({ url: "", status: 200, basePath: "", findings: [] }),
+    prefixCheck: async () => ({ url: "", status: 200, basePath: "", prefix: "strip", hops: [], findings: [] }),
     healthCheck: async () => false,
     publish: (s) => published.push(s),
     clock,
@@ -445,6 +446,77 @@ describe("上线、撤下（project-services.ts）", () => {
     clock.advance(60_000);
     expect(notices()).toHaveLength(4);
     again.stop();
+  });
+
+  it("485：上线后照首页路径做前缀下自检，没过（原地转圈）通知负责人，写上报告和用户在二狗里打开的地址；负责人固定上下文里那一节写这个地址，没网页的、撤下了的不写", async () => {
+    const lsm = fakeLsm("supported");
+    const checked: unknown[][] = [];
+    // 服务把路由挂在了前缀下、登记成 strip：自检报原地转圈、要写 keep
+    const looping: PrefixCheckResult = {
+      url: "http://127.0.0.1:18080/dash",
+      status: 302,
+      basePath: "/apps/p-1-web",
+      prefix: "strip",
+      hops: [{ page: "/apps/p-1-web/dash", upstream: "/dash", status: 302, location: "/apps/p-1-web/dash" }],
+      redirect: { problem: "loop", to: "/apps/p-1-web/dash" },
+      mode: { should: "keep" },
+      findings: [],
+    };
+    const prefixCheck = async (...args: unknown[]) => {
+      checked.push(args);
+      return looping;
+    };
+    const { services, want, store, service } = setup(lsm.services, undefined, { prefixCheck, localUrl: () => "http://127.0.0.1:28810" });
+    const notices = () => store.read(maintainerChannel("pm-1"), 0, EVENT_TYPES.message).map((e) => (e.payload as MessageEventPayload).message.parts.map((p) => ("text" in p ? p.text : "")).join(""));
+    const withHome = { ...service, web: { home: "/dash", prefix: "strip" as const } };
+    services.start();
+    // 还没上线：固定上下文里也写（入口的地址是定的）
+    want(true, withHome);
+    await services.idle();
+    expect(services.view()[0]?.rollout).toBe("live");
+    await waitUntil(() => notices().length > 0, { describe: () => JSON.stringify(notices()) });
+    // 照首页路径、登记的前缀约定查
+    expect(checked).toEqual([["http://127.0.0.1:18080", "p-1-web", "strip", "/dash"]]);
+    const [notice] = notices();
+    expect(notice).toContain("服务「网页」（p-1-web）上线了，但首页的前缀下自检没过");
+    expect(notice).toContain("- /apps/p-1-web/dash → 转给服务 /dash，HTTP 302，跳到 /apps/p-1-web/dash");
+    expect(notice).toContain("在二狗里打开会原地转圈（浏览器一直跳，白屏）");
+    expect(notice).toContain("服务把页面挂在了前缀下面（按 ERGO_BASE_PATH 挂路由），web.prefix 要写 keep");
+    expect(notice).toContain("用户说打不开时，先走用户走的这条路：http://127.0.0.1:28810/apps/p-1-web/dash");
+    expect(notice).toContain("直连 127.0.0.1:18080 不经过转发");
+    expect(services.maintainerContext("p-1")).toContain("- 服务「网页」（p-1-web，端口 18080，前缀约定 strip）：http://127.0.0.1:28810/apps/p-1-web/dash");
+    expect(services.maintainerContext("p-1")).toContain("用户说打不开时，先走上面这个地址");
+    expect(services.maintainerContext("p-2")).toBeUndefined();
+
+    // 没有网页的：不查、不写
+    const { web: _web, ...noWeb } = service;
+    want(true, noWeb);
+    await services.idle();
+    expect(services.maintainerContext("p-1")).toBeUndefined();
+    expect(checked).toHaveLength(1);
+    // 撤下了的不写
+    want(true, withHome);
+    await services.idle();
+    expect(services.maintainerContext("p-1")).toContain("http://127.0.0.1:28810/apps/p-1-web/dash");
+    want(false, withHome);
+    await services.idle();
+    expect(services.maintainerContext("p-1")).toBeUndefined();
+    services.stop();
+  });
+
+  it("485：二狗的本机端口还没开好（不给 localUrl）：通知里照样有报告，不写地址；固定上下文那一节不写", async () => {
+    const lsm = fakeLsm("supported");
+    const failing: PrefixCheckResult = { url: "http://127.0.0.1:18080/", status: 200, basePath: "/apps/p-1-web", prefix: "strip", hops: [{ page: "/apps/p-1-web/", upstream: "/", status: 200 }], findings: [{ where: "src", url: "/app.js", problem: "root" }] };
+    const { services, want, store } = setup(lsm.services, undefined, { prefixCheck: async () => failing });
+    const notices = () => store.read(maintainerChannel("pm-1"), 0, EVENT_TYPES.message).map((e) => (e.payload as MessageEventPayload).message.parts.map((p) => ("text" in p ? p.text : "")).join(""));
+    services.start();
+    want(true);
+    await services.idle();
+    await waitUntil(() => notices().length > 0, { describe: () => JSON.stringify(notices()) });
+    expect(notices()[0]).toContain("- src: /app.js  以 / 开头、不在前缀下");
+    expect(notices()[0]).not.toContain("用户说打不开时");
+    expect(services.maintainerContext("p-1")).toBeUndefined();
+    services.stop();
   });
 });
 
