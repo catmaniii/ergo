@@ -108,6 +108,8 @@ import {
   type RunJobNowResult,
   type SetProjectVoiceAnnounceParams,
   type SetProjectVoiceAnnounceResult,
+  type RenameProjectParams,
+  type RenameProjectResult,
   type SetVoiceAnnounceParams,
   type SetVoiceAnnounceResult,
   type ReportAppVersionParams,
@@ -236,6 +238,8 @@ export interface RequestHandlers {
   /** 任务操作菜单里的"跑完自动播报：开 / 关"（tasks/） */
   setVoiceAnnounce?(params: SetVoiceAnnounceParams, idempotencyKey: string): SetVoiceAnnounceResult;
   setProjectVoiceAnnounce?(params: SetProjectVoiceAnnounceParams, idempotencyKey: string): SetProjectVoiceAnnounceResult;
+  /** 项目一览卡片的菜单、项目档案里的"改名"（projects/，482）：只改名字，马上生效 */
+  renameProject?(params: RenameProjectParams, idempotencyKey: string): RenameProjectResult;
   /** 发起对话框里的"只提醒我"：建一条简单提醒 */
   createReminder?(params: CreateReminderParams, idempotencyKey: string): CreateReminderResult;
   /** 看板菜单、提醒卡上的按钮、看板多选：对一条或几条简单提醒取消、归档、删除，各自成败、逐条回报 */
@@ -974,6 +978,9 @@ class FrontendConnection implements BrowserPeer {
       case METHODS.setProjectVoiceAnnounce:
         if (!this.requests.setProjectVoiceAnnounce) return this.fail(request.id, { code: "not_implemented", message: t("gateway.ws.setProjectVoiceAnnounce") });
         return this.respond({ id: request.id, ok: true, result: this.requests.setProjectVoiceAnnounce(request.params, request.idempotencyKey) });
+      case METHODS.renameProject:
+        if (!this.requests.renameProject) return this.fail(request.id, { code: "not_implemented", message: t("gateway.ws.renameProject") });
+        return this.respond({ id: request.id, ok: true, result: this.requests.renameProject(request.params, request.idempotencyKey) });
       case METHODS.createReminder:
         if (!this.requests.createReminder) return this.fail(request.id, { code: "not_implemented", message: t("gateway.ws.createReminder") });
         return this.respond({ id: request.id, ok: true, result: this.requests.createReminder(request.params, request.idempotencyKey) });

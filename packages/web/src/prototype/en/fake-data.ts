@@ -106,6 +106,7 @@ export const EN_DATA: Phrases = {
   "家里常做的菜记下做法和用量，按季节推荐这周吃什么": "Recipes we cook at home with amounts, plus what to eat this week by season",
   "读过的书摘和笔记整理成卡片，能按主题检索、随手翻到": "Book quotes and notes as cards, searchable by topic and easy to flip through",
   "旅行攻略本": "Travel notebook",
+  "出行记录": "Trip log",
   "每次出行的行程、预订和花销记在一处，回来写一篇总结": "Plans, bookings and spending for each trip in one place, with a write-up afterward",
   "运行命令": "Run command",
   "删除文件": "Delete files",

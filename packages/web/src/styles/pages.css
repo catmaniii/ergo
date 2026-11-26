@@ -2976,6 +2976,14 @@ a.att-icon:hover {
   font-size: var(--fs-body);
   line-height: 1.5;
 }
+/* 项目档案里的改名记录（482）：一次一行，字小，不要圆点 */
+.proj-renames {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--fs-s);
+  line-height: 1.5;
+}
 /*
  * 项目一览："档案墙"。和任务看板（紧凑的多列小卡：进度条、状态签、token）看得出不一样，差异靠版式和卡片结构、只用现有 token：
  * - 卡片更大、列更少：宽屏每组排成多列网格，卡片最小宽 340（任务看板 280），经典 1280 宽 3 列、1600 宽 4 列；行距比列距大，给页签留地方；

@@ -49,9 +49,11 @@ export type NewInboxItem =
 /** 系统改一条事项（比如新的一次提醒到点时，上一次的取消置顶） */
 /**
  * 系统改一条事项能改的；handled、handledAt、handledNote 只对通知：系统替你记成处理过（从某个阶段重做之后作废的，
- * handledNote 是再点旧按钮时回的那句）。加了 deleted：删了的提醒，它在待我处理里的事项跟着删掉；加了 stale：提问卡放久了
+ * handledNote 是再点旧按钮时回的那句）。加了 deleted：删了的提醒，它在待我处理里的事项跟着删掉；加了 stale：提问卡放久了。
+ * 加了 source、internal、data：项目改名时还在等你的事项上记着的项目名跟着换（482）
  */
-export type InboxItemChange = Partial<Pick<InboxItem, "title" | "urgency" | "pinned" | "archived" | "read" | "deleted" | "stale">> & Partial<Pick<NoticeInboxItem, "handled" | "handledAt" | "handledNote">>;
+export type InboxItemChange = Partial<Pick<InboxItem, "title" | "source" | "internal" | "urgency" | "pinned" | "archived" | "read" | "deleted" | "stale">> &
+  Partial<Pick<NoticeInboxItem, "handled" | "handledAt" | "handledNote" | "data">>;
 
 /**
  * 改写待我处理事项（删除项目时改写属于它的事项）：标题和正文换成删除标记，

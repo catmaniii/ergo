@@ -21,6 +21,7 @@ import {
   type ChatItem,
   chatItems,
   type ConversationId,
+  currentProjectName,
   type DetailTarget,
   dragProjectSideWidth,
   ENDED_TASK_STATES,
@@ -514,6 +515,7 @@ export function useTaskScene({
 
 /** 状态签浮层里、档案里的几个小签：种类、涉及的项目、第几阶段、定时 */
 function TaskMeta({ task, summary, timed }: { task: Task; summary: TaskSummary; timed: boolean }) {
+  const { ui } = useStore();
   return (
     <>
       {/* 任务的种类：建卡时定下，不能换 */}
@@ -527,10 +529,10 @@ function TaskMeta({ task, summary, timed }: { task: Task; summary: TaskSummary; 
         ) : (
           <RemoteBadge badge={summary.remote} />
         ))}
-      {/* 项目内部任务：点了进项目 */}
+      {/* 项目内部任务：点了进项目（写项目现在的名字：改了名跟着变） */}
       {task.internal && (
         <a className="chip" href={toHash({ tab: "projects", projectId: task.internal.projectId })}>
-          {internalScopeLabel(task.internal.projectName)}
+          {internalScopeLabel(currentProjectName(ui, task.internal.projectId, task.internal.projectName))}
         </a>
       )}
       {summary.stage && <span className="muted">{t("pages.tasks.stageProgress", { current: summary.stage.current, total: summary.stage.total })}</span>}

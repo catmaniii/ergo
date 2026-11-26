@@ -515,7 +515,16 @@ export const FAKE_PROJECTS: Project[] = [
     toolkit: { skills: [], mcp: [], bash: true, network: false },
     updatedAt: at("10-07", "10:05"),
   }),
-  fakeProject({ id: "p-travel", name: "旅行攻略本", goal: "每次出行的行程、预订和花销记在一处，回来写一篇总结", state: "preparing", charterConfirmed: true, updatedAt: at("10-05", "20:12") }),
+  // 改过一次名（482）：在秘书聊天里说"把出行记录改名叫旅行攻略本"，秘书照着改的；项目档案里列着这一条
+  fakeProject({
+    id: "p-travel",
+    name: "旅行攻略本",
+    goal: "每次出行的行程、预订和花销记在一处，回来写一篇总结",
+    state: "preparing",
+    charterConfirmed: true,
+    renames: [{ from: "出行记录", to: "旅行攻略本", by: "secretary", at: at("10-07", "22:12") }],
+    updatedAt: at("10-07", "22:12"),
+  }),
 ];
 
 /**

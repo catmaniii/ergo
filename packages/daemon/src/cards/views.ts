@@ -60,3 +60,8 @@ export function listPendingCards(db: ReadonlyDatabase, types: readonly string[])
     .all<{ card: string }>(`SELECT card FROM cards WHERE status = 'pending' AND type IN (${types.map(() => "?").join(", ")}) ORDER BY card_id`, ...types)
     .map((row) => JSON.parse(row.card) as Card);
 }
+
+/** 所有还待处理的卡，不分类型（项目改名时：还在等你的卡上记着的项目名跟着换） */
+export function listAllPendingCards(db: ReadonlyDatabase): Card[] {
+  return db.all<{ card: string }>("SELECT card FROM cards WHERE status = 'pending' ORDER BY card_id").map((row) => JSON.parse(row.card) as Card);
+}

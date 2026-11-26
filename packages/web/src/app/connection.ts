@@ -29,6 +29,7 @@ import type {
   RunJobNowResult,
   ScheduledJobAction,
   SetProjectVoiceAnnounceResult,
+  RenameProjectResult,
   SetVoiceAnnounceResult,
   StageEdit,
   TaskAction,
@@ -252,6 +253,13 @@ export interface SetProjectVoiceAnnounceRequest {
   idempotencyKey: string;
 }
 
+/** 给项目改名（482） */
+export interface RenameProjectRequest {
+  projectId: string;
+  name: string;
+  idempotencyKey: string;
+}
+
 export interface SetVoiceAnnounceRequest {
   taskId: string;
   on: boolean;
@@ -315,6 +323,8 @@ export interface Connection {
   /** 任务操作菜单里的"跑完自动播报：开 / 关"：等到开关之后的样子；任务的新样子随后在看板频道推来 */
   setVoiceAnnounce(req: SetVoiceAnnounceRequest): Promise<SetVoiceAnnounceResult>;
   setProjectVoiceAnnounce(req: SetProjectVoiceAnnounceRequest): Promise<SetProjectVoiceAnnounceResult>;
+  /** 项目一览菜单、项目档案里的"改名"：等到改完的名字；重名之类被拒时拒绝（原因同样进 request_failed）。项目的新样子随后在项目列表频道推来 */
+  renameProject(req: RenameProjectRequest): Promise<RenameProjectResult>;
   /** 秘书页上看到哪一条了：只管发，已读位置随后在已读位置频道推来（几台设备一起） */
   markRead(req: MarkReadRequest): void;
   /** 停下正在回复的这一轮：只管发，这一轮的结束随后在会话频道推来；被拒时原因进 request_failed */

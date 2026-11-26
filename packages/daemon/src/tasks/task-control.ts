@@ -25,6 +25,9 @@
 // 照同一套加了 archive_project、delete_project（projectArchiveActions，481）：归档照项目页上的归档——项目里还有在做的事时卡上写明会先停掉哪些，
 // 总要用户在卡上确认（confirmFor 给 always）；没有的照任务控制（点明了直接做，推断出来的先问）。删除只往待办放同一条二次确认，
 // 用户在那里点"确认删除"才删，秘书删不了。项目内部的任务、运营方案里的条目照旧不归秘书管（这里只认项目）。
+// 照同一套加了 rename_project（projectRenameAction，482）：改名照项目页上的改名（projects.buildRename，只改名字）。点明的判定：
+// 同一句话（不是问句）里写着这个项目（编号或完整的名字）、改名的说法（"改名""改叫""改成""重命名"……，同一分句里前面没有否定词），
+// 新名字原样出现在说法后面——用户明确说了新名字的直接改；对不上的（名字是二狗想的、说得不清楚的）出卡先问。
 import {
   archiveStopKeys,
   archiveStopsText,
@@ -32,6 +35,9 @@ import {
   hasArchiveStops,
   isProjectInternal,
   type Project,
+  projectNameDraft,
+  projectRenameProblem,
+  projectRenameProblemText,
   t,
   type Task,
   type TaskAction,
@@ -57,7 +63,7 @@ import {
 } from "../quick-actions/index.ts";
 import { RequestRejected } from "../errors.ts";
 import type { EventStore } from "../events/event-store.ts";
-import { type ArchiveDeleteProjects, listProjects, type VoiceAnnounceProjects } from "../projects/api.ts";
+import { type ArchiveDeleteProjects, listProjects, type RenameProjects, type VoiceAnnounceProjects } from "../projects/api.ts";
 import type { ScheduledJobs } from "../scheduled-jobs/jobs.ts";
 import { findByIdOrName } from "../util/find-by-ref.ts";
 import type { TaskDeletion } from "./deletion.ts";
@@ -453,6 +459,92 @@ export function projectArchiveActions(deps: { store: Pick<EventStore, "reader">;
       },
     }),
   ];
+}
+
+// ───────────────────────── 项目改名（482） ─────────────────────────
+
+/** 改名的快速动作类型（秘书的系统提示里写：占位符 {{rename_project}}） */
+export const PROJECT_RENAME_ACTION = "rename_project";
+
+// @i18n-ignore-start model：工具参数的说明
+const ProjectRenameParams = Type.Object(
+  {
+    project: Type.String({ minLength: 1, description: "哪个项目：项目编号（p-1）或完整的（现在的）项目名，尽量照抄用户的说法" }),
+    name: Type.String({ minLength: 1, maxLength: 80, description: "新名字：用户说了的原样照抄，一个字别改" }),
+  },
+  { additionalProperties: false },
+);
+// @i18n-ignore-end
+
+/** 改名的说法（认用户的中文输入） */
+const RENAME_WORDS = ["改名", "改叫", "改成", "改为", "重命名", "命名为", "换名", "名字换成", "名字改"]; // @i18n-ignore data
+
+/**
+ * 这句话里有改名的说法（同一分句里前面没有否定词），新名字原样出现在说法后面（只比字：标点、引号、空白不算）。
+ * "把相册库改名叫照片整理"、"相册库，改成「照片整理」"
+ */
+const saysRenameTo = (sentence: string, name: string): boolean => {
+  const wanted = bareText(name);
+  if (wanted.length === 0) return false;
+  for (const word of RENAME_WORDS) {
+    for (let at = sentence.indexOf(word); at >= 0; at = sentence.indexOf(word, at + 1)) {
+      const clause = clausesOf(sentence.slice(0, at)).at(-1) ?? "";
+      if (NEGATIONS.some((n) => clause.includes(n))) continue;
+      if (bareText(sentence.slice(at + word.length)).includes(wanted)) return true;
+    }
+  }
+  return false;
+};
+
+/**
+ * 项目改名（见文件开头）：照项目页上的改名，只改名字，马上生效。名字不行（空、没变、太长、和别的没删掉的项目重名）提出时就拒、原因交回秘书；
+ * 说不清是哪个项目的认不出（findByIdOrName 只认编号和完整的名字），交回秘书先问用户
+ */
+export function projectRenameAction(deps: { store: Pick<EventStore, "reader">; projects: () => RenameProjects }): QuickActionExecutor {
+  const all = () => listProjects(deps.store.reader);
+  return defineQuickAction({
+    type: PROJECT_RENAME_ACTION,
+    // @i18n-ignore-start model：快速动作的名字、用法写进秘书的工具说明
+    title: "项目改名",
+    usage:
+      "用户要给某个项目改名（“把相册库改名叫照片整理”）：params.project 写项目编号或现在的完整项目名，params.name 写新名字（用户说的原样照抄）。只改名字，编号、工作目录（按旧名起的文件夹也不改名）、档案、服务都不动；用户明确说了新名字的直接改，新名字是你想的、说得不清楚的出卡先问。名字说得含糊、对得上几个项目时先问用户是哪一个；和别的项目重名的会被拒",
+    // @i18n-ignore-end
+    params: ProjectRenameParams,
+    watch: { categories: [] },
+    confirm: "ask_when_inferred",
+    normalize({ project: ref, name: draft }): NormalizedQuickAction {
+      const projects = all();
+      const project = findByIdOrName(projects, ref, { nameOf: (p) => p.name, what: "项目", hint: "写项目编号（p-1）或现在的完整项目名" }); // @i18n-ignore model：认不出交回秘书
+      const problem = projectRenameProblem(project, draft, projects);
+      if (problem !== undefined) throw new RequestRejected(problem === "taken" ? "conflict" : "bad_params", projectRenameProblemText(problem, draft));
+      const name = projectNameDraft(draft);
+      return {
+        params: { projectId: project.id, name },
+        title: t("tasks.control.renameProject", { project: projectNameOf(project), name }),
+        target: projectNameOf(project),
+        content: t("tasks.control.renameProjectContent", { name }),
+      };
+    },
+    explicit(action, turn) {
+      const { projectId, name } = action.params as { projectId: string; name: string };
+      const project = all().find((p) => p.id === projectId);
+      if (!project) return undefined;
+      const others = all().flatMap((p) => (p.id === project.id ? [] : [{ id: p.id, name: p.name }]));
+      for (const { text, source } of ownWords(turn)) {
+        for (const sentence of sentencesOf(text)) {
+          if (isQuestion(sentence)) continue;
+          if (mentionsRef(sentence, { id: project.id, name: project.name }, others) && saysRenameTo(sentence, name)) return { source };
+        }
+      }
+      return undefined;
+    },
+    execute(params, context) {
+      const { projectId, name } = params as { projectId: string; name: string };
+      // 正在执行的这张卡由快速动作自己更新：跟着换项目名的时候跳过它
+      const built = deps.projects().buildRename(projectId, name, { by: "secretary", key: `rename-project:${context.actionId}`, skipCardId: context.cardId });
+      return { events: built.events, summary: t("tasks.control.projectRenamed", { project: t("tasks.control.projectName", { id: built.project.id, name: built.from }), name: built.project.name }) };
+    },
+  });
 }
 
 /** 三个任务控制快速动作（execution 现取：执行控制器在快速动作登记之后才建） */

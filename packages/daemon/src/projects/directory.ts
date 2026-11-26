@@ -8,7 +8,7 @@ import type { EventStore } from "../events/event-store.ts";
 import type { TaskProjects } from "../tasks/tasks.ts";
 import type { ProjectLookup, ScopeReviewProjects } from "./api.ts";
 import { projectRecordsPaths, type ProjectRecordsPaths } from "./records.ts";
-import { getProject, getProjectRow, listProjects, projectNamed, projectOfMaintainer } from "./views.ts";
+import { getProject, getProjectRow, listProjects, projectFormerlyNamed, projectNamed, projectOfMaintainer } from "./views.ts";
 
 /** 项目列表的只读视图：ProjectLookup（触发底座、计划里涉及的项目的核对）、ScopeReviewProjects（范围审视）、TaskProjects（任务模块）都是它 */
 export interface ProjectDirectory extends ProjectLookup, ScopeReviewProjects, TaskProjects {
@@ -39,8 +39,11 @@ export function createProjectDirectory(options: ProjectDirectoryOptions): Projec
     return found && !found.deleted ? found.project : undefined;
   };
 
-  /** 项目名认成没删掉的项目 */
-  const named = (names: readonly string[]) => names.map((name) => ({ name, project: projectNamed(store.reader, name) }));
+  /**
+   * 项目名认成没删掉的项目：现在叫这个名字的优先；没有的再看改名之前叫这个名字的（482：改名之前写好的计划、任务书里还是旧名字，
+   * 照样认得出是哪个项目）
+   */
+  const named = (names: readonly string[]) => names.map((name) => ({ name, project: projectNamed(store.reader, name) ?? projectFormerlyNamed(store.reader, name) }));
 
   return {
     get: (projectId) => getProject(store.reader, projectId),

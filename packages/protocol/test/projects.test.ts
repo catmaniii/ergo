@@ -14,12 +14,20 @@ import {
   hasOwnMaintainer,
   inboxItemProjectId,
   PROJECT_ACTIONS,
+  PROJECT_NAME_MAX,
   PROJECT_STATES,
   projectActionRefusal,
   projectActions,
   projectActionTarget,
+  projectFormerNames,
+  projectNameDraft,
+  projectRenameProblem,
+  projectRenameProblemText,
   type ProjectState,
   projectToolkit,
+  renamedProjectPayload,
+  renameInTitle,
+  renameQuoted,
 } from "../src/index.ts";
 
 const project = (state: ProjectState, charterConfirmed = false) => ({ state, charterConfirmed });
@@ -150,6 +158,68 @@ describe("重置负责人和归档", () => {
     expect(projectToolkit({ charterConfirmed: true, toolkit })).toEqual(toolkit);
     expect(projectToolkit({ charterConfirmed: false, toolkit })).toEqual(emptyToolkit());
     expect(projectToolkit({ charterConfirmed: true })).toEqual({ skills: [], mcp: [], bash: false, network: false });
+  });
+});
+
+describe("改名（482）", () => {
+  const photos = { id: "p-3", name: "相册库" };
+  const others = [photos, { id: "p-1", name: "记账本" }];
+
+  test("名字行不行：空的、没变的、太长的、和别的没删掉的项目重名的不行；首尾空白去掉、中间空白并成一个", () => {
+    expect(projectRenameProblem(photos, "照片整理", others)).toBeUndefined();
+    expect(projectRenameProblem(photos, "  照片  整理 ", others)).toBeUndefined();
+    expect(projectNameDraft("  照片  整理 ")).toBe("照片 整理");
+    expect(projectRenameProblem(photos, "   ", others)).toBe("empty");
+    expect(projectRenameProblem(photos, " 相册库 ", others)).toBe("same");
+    expect(projectRenameProblem(photos, "记账本", others)).toBe("taken");
+    expect(projectRenameProblem(photos, "字".repeat(PROJECT_NAME_MAX), others)).toBeUndefined();
+    expect(projectRenameProblem(photos, "字".repeat(PROJECT_NAME_MAX + 1), others)).toBe("too_long");
+    // 自己现在的名字不算重名
+    expect(projectRenameProblem({ id: "p-1", name: "记账本" }, "账本", others)).toBeUndefined();
+  });
+
+  test("名字不行的说法", () => {
+    expect(projectRenameProblemText("taken", " 记账本 ")).toBe("已经有一个叫「记账本」的项目了，换一个名字");
+    expect(projectRenameProblemText("too_long", "x")).toBe(`名字最多 ${PROJECT_NAME_MAX} 个字`);
+    expect(projectRenameProblemText("empty", "")).toBe("名字不能空着");
+    expect(projectRenameProblemText("same", "相册库")).toBe("现在就叫「相册库」");
+  });
+
+  test("以前叫过的名字", () => {
+    expect(projectFormerNames({})).toEqual([]);
+    expect(projectFormerNames({ renames: [{ from: "出行记录" }, { from: "旅行本" }] })).toEqual(["出行记录", "旅行本"]);
+  });
+
+  test("句子里引号括着的旧名换成新名，别处同样的字不动；标题末尾冒号后面就是名字的也换", () => {
+    expect(renameQuoted("项目「相册库」· 任务「相册库整理」", "相册库", "照片整理")).toBe("项目「照片整理」· 任务「相册库整理」");
+    expect(renameQuoted('Project "Photo" and “Photo”', "Photo", "Pics")).toBe('Project "Pics" and “Pics”');
+    expect(renameQuoted("相册库的立项书", "相册库", "照片整理")).toBe("相册库的立项书");
+    expect(renameInTitle("立项书等你确认：相册库", "相册库", "照片整理")).toBe("立项书等你确认：照片整理");
+    expect(renameInTitle("Charter to confirm: Photo", "Photo", "Pics")).toBe("Charter to confirm: Pics");
+    expect(renameInTitle("立项书等你确认：相册库整理", "相册库", "照片整理")).toBe("立项书等你确认：相册库整理");
+  });
+
+  test("卡片负载里属于这个项目的项目名换成新名（嵌着的也算），别的项目的、没有项目名的不动；没有要换的交回同一个对象", () => {
+    const payload = {
+      projectId: "p-3",
+      projectName: "相册库",
+      revision: 2,
+      submitter: { kind: "task", projectId: "p-3", projectName: "相册库" },
+      other: { projectId: "p-1", projectName: "记账本" },
+      list: [{ projectId: "p-3", projectName: "相册库" }],
+    };
+    expect(renamedProjectPayload(payload, "p-3", "照片整理")).toEqual({
+      projectId: "p-3",
+      projectName: "照片整理",
+      revision: 2,
+      submitter: { kind: "task", projectId: "p-3", projectName: "照片整理" },
+      other: { projectId: "p-1", projectName: "记账本" },
+      list: [{ projectId: "p-3", projectName: "照片整理" }],
+    });
+    // 原来的不动
+    expect(payload.projectName).toBe("相册库");
+    const untouched = { projectId: "p-1", projectName: "记账本", params: { projectId: "p-3" } };
+    expect(renamedProjectPayload(untouched, "p-3", "照片整理")).toBe(untouched);
   });
 });
 

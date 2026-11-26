@@ -78,6 +78,14 @@ describe("解析请求帧", () => {
     expect(parseRequest(JSON.stringify({ id: "r3", method: "set_project_voice_announce", params: { projectId: "p-1" }, idempotencyKey: "k3" }))).toMatchObject({ ok: false, error: { code: "bad_params" } });
   });
 
+  test("项目改名：rename_project 带项目和新名字，要幂等键（482）", () => {
+    const params = { projectId: "p-1", name: "照片整理" };
+    expect(parseRequest(JSON.stringify({ id: "r1", method: "rename_project", params, idempotencyKey: "k1" }))).toEqual({ ok: true, request: { id: "r1", method: "rename_project", params, idempotencyKey: "k1" } });
+    expect(parseRequest(JSON.stringify({ id: "r2", method: "rename_project", params }))).toMatchObject({ ok: false, error: { code: "idempotency_key_required" } });
+    expect(parseRequest(JSON.stringify({ id: "r3", method: "rename_project", params: { projectId: "p-1" }, idempotencyKey: "k3" }))).toMatchObject({ ok: false, error: { code: "bad_params" } });
+    expect(parseRequest(JSON.stringify({ id: "r4", method: "rename_project", params: { projectId: "p-1", name: "" }, idempotencyKey: "k4" }))).toMatchObject({ ok: false, error: { code: "bad_params" } });
+  });
+
   test("订阅请求带协议版本和每个频道最后收到的序号", () => {
     const raw = JSON.stringify({ id: "r1", method: "subscribe", params: { protocolVersion: FRONTEND_PROTOCOL_VERSION, cursors: { secretary: 3, "maintainer:p-notes": 0 } } });
     expect(parseRequest(raw)).toMatchObject({ ok: true, request: { method: "subscribe" } });

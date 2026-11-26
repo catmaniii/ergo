@@ -18,6 +18,7 @@
 // - mcp：MCP 登记变了（你在"MCP 登记变更"卡上批准或拒绝了负责人提的加、改、删，自检结果一并记着）。
 // - skill：skill 库变了（你在"skill 变更"卡上批准或拒绝了负责人提的加、改、删，自检结果一并记着）。
 // - mcp_call：秘书带参调了一次登记过的 MCP 工具；project_op：秘书（project_ops）或别的 agent（项目自动转的 MCP）调了一次运营中的项目的接口，记在调用者的会话上。
+// - project_renamed：项目改名了（你改的，或者秘书照你说的改的），记在项目负责人的会话里。
 // 守护进程追加记录用 conversation/messages.ts 的 buildTimelineRecord（和 buildMessage 一样带上归属）。
 // 加新的 kind 只往 TIMELINE_RECORD_KIND_INFO 里加一行（中文名、要不要进要点层、严重度；界面按严重度取样式）；
 // 前端不认识的 kind 只在完整视图里按 summary 显示一行。
@@ -207,6 +208,14 @@ export const TIMELINE_RECORD_KIND_INFO = {
   project_op: {
     get label() {
       return t("protocol.timeline.kind.projectOp");
+    },
+    gist: true,
+    severity: "info",
+  },
+  // 项目改名了（482：你在项目一览、项目档案里改的，或者秘书照你说的改的），记在项目负责人的会话里
+  project_renamed: {
+    get label() {
+      return t("protocol.timeline.kind.projectRenamed");
     },
     gist: true,
     severity: "info",

@@ -20,6 +20,7 @@
 // 项目状态动作（481，pages/ProjectActs.tsx）：项目档案里的按钮、项目一览卡片上长按（手机）/ 右键（电脑）弹出的菜单走同一条路——
 // 没归档的都有归档、删除；归档时还有在做的事先弹确认写明要停掉哪些，删除进待办二次确认。卡片上服务的入口自己能点，按在上面不弹菜单；
 // 长按后松手不顺手打开项目（ui/long-press.ts 吞掉补来的那次点）。
+// 改名（482）：菜单和项目档案里都有"改名"（任何状态），弹改名框；项目档案的头上列着改名记录（从什么改成什么、谁改的、什么时候）。
 import { type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { pageProjectFold, useProjectFolded } from "../app/page-project-wall.ts";
 import { goBackFromProject, type Navigate, replaceRoute, toHash } from "../app/route.ts";
@@ -34,10 +35,10 @@ import {
   isJobRunWorkOrder,
   maintainerChannel,
   type Project,
-  type ProjectAction,
   type ProjectCard,
+  type ProjectMenuItem,
+  projectMenuItems,
   type ProjectOverview,
-  PROJECT_ACTION_LABEL,
   PROJECT_KIND_LABEL,
   PROJECT_STATE_LABEL,
   type InternalTaskView,
@@ -78,7 +79,7 @@ import type { ScheduledJobSummary, WorkOrder } from "../model/types.ts";
 import { type ProjectDetail, projectDetailOf } from "../prototype/fake-data.ts";
 import { useToast } from "../ui/toast.tsx";
 import { useLongPress } from "../ui/long-press.ts";
-import { ProjectCardMenu, useProjectActs } from "./ProjectActs.tsx";
+import { ProjectCardMenu, projectMenuLabel, useProjectActs } from "./ProjectActs.tsx";
 import { RemoteBadge, RuntimeChip, RuntimePicker, useRuntimes } from "../ui/runtimes.tsx";
 import { TakeoverLink, TakeoverSheet } from "../ui/takeover.tsx";
 import { WorkFolderPicker } from "../ui/work-folder.tsx";
@@ -217,7 +218,7 @@ function WallStat({ n, label, className }: { n: number; label: string; className
  * 别处（那一行字）点下去还是打开项目。在铺满的按钮上长按（手机）/ 右键（电脑）弹出项目管理菜单（这个项目现在能做的动作，
  * 和项目档案里的按钮同一条路）；长按后松手不打开项目；按在入口这些自己能点的东西上不弹
  */
-function ProjectFileCard({ card, onOpen, onAct }: { card: ProjectCard; onOpen(): void; onAct(action: ProjectAction): void }) {
+function ProjectFileCard({ card, onOpen, onAct }: { card: ProjectCard; onOpen(): void; onAct(item: ProjectMenuItem): void }) {
   const { ui } = useStore();
   const p = card.view.project;
   const hit = useRef<HTMLButtonElement>(null);
@@ -507,20 +508,15 @@ function ProjectHead({ view, onChat, narrow = false }: { view: ProjectView; onCh
             {t("pages.projects.buildTask", { task: taskLabel(ui, p.buildTaskId) })}
           </a>
         )}
-        {view.actions.length > 0 && (
-          <div className="auth-actions">
-            {view.actions.map((action) => (
-              <button
-                key={action}
-                type="button"
-                className={`btn ${action === "delete" ? "danger" : "ghost"}`}
-                onClick={() => acts.act(view, action)}
-              >
-                {PROJECT_ACTION_LABEL[action]}
-              </button>
-            ))}
-          </div>
-        )}
+        <ProjectRenames project={p} />
+        {/* 状态动作、改名（任何状态都有）、删除：和项目一览卡片的菜单同一份 */}
+        <div className="auth-actions">
+          {projectMenuItems(view).map((item) => (
+            <button key={item} type="button" className={`btn ${item === "delete" ? "danger" : "ghost"}`} onClick={() => acts.act(view, item)}>
+              {projectMenuLabel(item)}
+            </button>
+          ))}
+        </div>
         {acts.dialog}
         {view.announce !== undefined && (
           <label className="check-row announce-row">
@@ -539,6 +535,31 @@ function ProjectHead({ view, onChat, narrow = false }: { view: ProjectView; onCh
     </>
   );
 }
+
+/**
+ * 项目档案里的改名记录（482）：每次一行，最近的在前（最多列 RENAMES_SHOWN 条）——什么时候、谁改的（你，或者二狗照你说的）、从什么改成什么。
+ * 没改过名的没有
+ */
+function ProjectRenames({ project }: { project: Project }) {
+  const renames = (project.renames ?? []).toReversed().slice(0, RENAMES_SHOWN);
+  if (renames.length === 0) return null;
+  return (
+    <ul className="muted proj-renames">
+      {renames.map((r) => (
+        <li key={`${r.at}-${r.to}`}>
+          {r.by === "secretary" ? (
+            <T k="pages.projects.renames.bySecretary" params={{ time: timeLabel(r.at), from: r.from, to: r.to, name: <AssistantName /> }} />
+          ) : (
+            t("pages.projects.renames.byUser", { time: timeLabel(r.at), from: r.from, to: r.to })
+          )}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** 项目档案里最多列几条改名记录 */
+const RENAMES_SHOWN = 3;
 
 /** 项目头下面的各节：立项书、规范，以及内部任务、定时触发的、工单流水线、工具包、范围记录、负责人（原型的假项目用假数据） */
 function ProjectSections({ view, job }: { view: ProjectView; job?: string | undefined }) {

@@ -100,6 +100,8 @@ export const PROJECT_CHANGES = [
   "takeover_set",
   // 开关了自动播报（Project.voiceAnnounce；项目状态不变）
   "voice_announce_set",
+  // 改名了（482）：只改显示的名字（Project.name，旧名记进 Project.renames），编号、工作目录、档案、服务、工具名都不动（项目状态不变）
+  "renamed",
 ] as const;
 export type ProjectChange = (typeof PROJECT_CHANGES)[number];
 
@@ -143,6 +145,102 @@ export function canResetMaintainer(project: { state: ProjectState }): boolean {
 /** 能不能开关项目的自动播报：已归档的不会再有进展；守护进程和 Web 的项目页共用 */
 export function canSetProjectVoiceAnnounce(project: { state: ProjectState }): boolean {
   return project.state !== "archived";
+}
+
+// ───────────────────────── 改名（482） ─────────────────────────
+
+/** 项目名的长度（建议立项卡、任务转为项目、改名都按它） */
+export const PROJECT_NAME_MAX = 40;
+
+/**
+ * 改名时名字不行的几种：空的、和现在一样、太长、和别的没删掉的项目重名（不管它在什么状态；同转为项目那条规矩）。
+ * 改名任何状态都能做（已删除的项目不在了）；只改显示的名字，编号、工作目录、档案、服务、工具名都不动（ADR-0010 补记）
+ */
+export type ProjectRenameProblem = "empty" | "same" | "too_long" | "taken";
+
+/** 改名之前的名字整理：去掉首尾空白，中间连着的空白并成一个空格（守护进程、项目页、原型共用） */
+export function projectNameDraft(draft: string): string {
+  return draft.replace(/\s+/g, " ").trim();
+}
+
+/**
+ * 改成这个名字行不行（项目页的改名框能不能点、守护进程收到改名请求、秘书的快速动作都用这一份）：projects 是现在没删掉的项目。
+ * 行的是 undefined
+ */
+export function projectRenameProblem(project: { id: string; name: string }, draft: string, projects: readonly { id: string; name: string }[]): ProjectRenameProblem | undefined {
+  const name = projectNameDraft(draft);
+  if (name.length === 0) return "empty";
+  if (name === project.name) return "same";
+  if (name.length > PROJECT_NAME_MAX) return "too_long";
+  if (projects.some((p) => p.id !== project.id && p.name === name)) return "taken";
+  return undefined;
+}
+
+/** 名字不行的说法（改名框里、守护进程拒绝的原因、交回秘书的）："已经有一个叫「记账本」的项目了，换一个名字" */
+export function projectRenameProblemText(problem: ProjectRenameProblem, draft: string): string {
+  const name = projectNameDraft(draft);
+  switch (problem) {
+    case "empty":
+      return t("protocol.projects.rename.empty");
+    case "same":
+      return t("protocol.projects.rename.same", { name });
+    case "too_long":
+      return t("protocol.projects.rename.tooLong", { max: PROJECT_NAME_MAX });
+    case "taken":
+      return t("protocol.projects.rename.taken", { name });
+  }
+}
+
+/** 项目以前叫过的名字（改名前的，按先后；没改过名是空的） */
+export function projectFormerNames(project: { renames?: readonly { from: string }[] | undefined }): string[] {
+  return (project.renames ?? []).map((r) => r.from);
+}
+
+/** 名字写在句子里的几种引号（中文「」，英文的弯引号、直引号）：连引号一起认，句子里别处出现同样的字不动 */
+// @i18n-ignore-start data：认句子里的引号，不是给人看的字
+const NAME_QUOTES: ReadonlyArray<readonly [string, string]> = [
+  ["「", "」"],
+  ["“", "”"],
+  ['"', '"'],
+];
+/** 标题里名字前面的冒号（中文全角、英文半角加空格） */
+const TITLE_COLONS = ["：", ": "];
+// @i18n-ignore-end
+
+/** 句子里引号括着的旧名换成新名（各种引号照原样留着）；没有的原样交回（还在等你的卡、事项跟着改名时用，守护进程和原型共用） */
+export function renameQuoted(text: string, from: string, to: string): string {
+  let out = text;
+  for (const [open, close] of NAME_QUOTES) out = out.split(`${open}${from}${close}`).join(`${open}${to}${close}`);
+  return out;
+}
+
+/** 待办事项的标题：引号括着的，加上"立项书等你确认：相册库"这种冒号后面紧跟着、到结尾就是名字的 */
+export function renameInTitle(text: string, from: string, to: string): string {
+  const out = renameQuoted(text, from, to);
+  for (const colon of TITLE_COLONS) if (out.endsWith(`${colon}${from}`)) return `${out.slice(0, out.length - from.length)}${to}`;
+  return out;
+}
+
+/** 卡片负载里属于这个项目的项目名（带着 projectId 和 projectName 的那一层，嵌着的也算）换成新名；没有要换的交回同一个对象 */
+export function renamedProjectPayload<T>(value: T, projectId: string, to: string): T {
+  if (Array.isArray(value)) {
+    let changed = false;
+    const next = value.map((v: unknown) => {
+      const r = renamedProjectPayload(v, projectId, to);
+      if (r !== v) changed = true;
+      return r;
+    });
+    return (changed ? next : value) as T;
+  }
+  if (typeof value !== "object" || value === null) return value;
+  const record = value as Record<string, unknown>;
+  let next: Record<string, unknown> | undefined;
+  for (const [key, v] of Object.entries(record)) {
+    const r = renamedProjectPayload(v, projectId, to);
+    if (r !== v) (next ??= { ...record })[key] = r;
+  }
+  if (record.projectId === projectId && typeof record.projectName === "string" && record.projectName !== to) (next ??= { ...record }).projectName = to;
+  return (next ?? value) as T;
 }
 
 // ───────────────────────── 归档前先停掉在做的（481） ─────────────────────────

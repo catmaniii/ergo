@@ -44,6 +44,7 @@ import type {
   RunJobNowRequest,
   SetToolkitRequest,
   SetProjectVoiceAnnounceRequest,
+  RenameProjectRequest,
   SetVoiceAnnounceRequest,
   ScheduledJobActionRequest,
   SendMessageRequest,
@@ -184,6 +185,13 @@ import {
   type WorkOrderEventPayload,
   canResetMaintainer,
   projectActionTarget,
+  projectNameDraft,
+  projectRenameProblem,
+  projectRenameProblemText,
+  type RenameProjectResult,
+  renamedProjectPayload,
+  renameInTitle,
+  renameQuoted,
   type SuggestProjectCardPayload,
   type SuggestTaskCardPayload,
   type ScheduleTaskCardPayload,
@@ -1633,6 +1641,54 @@ export class FakeConnection implements Connection {
         resolve({ projectId: project.id, on: req.on });
       }),
     );
+  }
+
+  /**
+   * 改名（482）：照协议包的 projectRenameProblem 查名字（和守护进程同一份），改假项目的名字、记下旧名；
+   * 还在等你的假卡、假事项上的项目名跟着换（照守护进程的 rename.ts，同一份换法）
+   */
+  renameProject(req: RenameProjectRequest): Promise<RenameProjectResult> {
+    return new Promise((resolve, reject) =>
+      later(300, () => {
+        const project = this.projects.get(req.projectId);
+        const problem = project && projectRenameProblem(project, req.name, [...this.projects.values()]);
+        if (!project || problem !== undefined) {
+          const error = project && problem !== undefined ? projectRenameProblemText(problem, req.name) : `没有项目 ${req.projectId}`;
+          this.deliver?.({ kind: "request_failed", idempotencyKey: req.idempotencyKey, error });
+          reject(new Error(error));
+          return;
+        }
+        const name = projectNameDraft(req.name);
+        this.followRename(project, name);
+        const next = this.updateProject(project, { name, renames: [...(project.renames ?? []), { from: project.name, to: name, by: "user", at: nowIso() }] }, "renamed");
+        resolve({ projectId: next.id, name: next.name });
+      }),
+    );
+  }
+
+  /** 改名跟着换的（原型里的）：还在等你的卡的负载、还在等你的事项的标题和来源 */
+  private followRename(project: Project, name: string): void {
+    // 换的是已有的键（不加新的），边遍历边换没事
+    for (const card of this.cards.values()) {
+      if (card.status !== "pending") continue;
+      const payload = renamedProjectPayload(card.payload, project.id, name);
+      if (payload === card.payload) continue;
+      const next: Card = { ...card, payload, version: card.version + 1, text: renameQuoted(card.text, project.name, name) };
+      this.cards.set(next.id, next);
+      this.emit(CHANNELS.cards, EVENT_TYPES.card, { card: next } satisfies CardEventPayload);
+    }
+    for (const item of this.inbox.values()) {
+      const card = item.kind === "card" ? this.cards.get(item.cardId) : undefined;
+      const pending = item.kind === "card" ? card?.status === "pending" : item.handled === undefined;
+      const mine = item.origin?.projectId === project.id || item.internal?.projectId === project.id || inboxItemProjectId(item) === project.id;
+      if (item.deleted || !pending || !mine) continue;
+      const title = renameInTitle(item.title, project.name, name);
+      const source = renameQuoted(item.source, project.name, name);
+      if (title === item.title && source === item.source) continue;
+      const next = { ...item, title, source, version: item.version + 1 } as InboxItem;
+      this.inbox.set(next.id, next);
+      this.emit(CHANNELS.inbox, EVENT_TYPES.inboxItem, { item: next } satisfies InboxItemEventPayload);
+    }
   }
 
   /** 跑完自动播报：照协议包的 canSetVoiceAnnounce 改假任务的开关，推一条 voice_announce_set */

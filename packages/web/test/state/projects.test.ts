@@ -10,6 +10,9 @@ import {
   type Project,
   type ProjectEventPayload,
   pendingGoLiveCard,
+  currentProjectName,
+  projectMenuItems,
+  projectRenameCheck,
   projectViews,
   replay,
   selectableProjectNames,
@@ -121,6 +124,54 @@ describe("项目列表", () => {
     const state = replay([projectFrame(1, project("p-1")), orderFrame(2, order("wo-1", "p-1", "pending")), { kind: "resync", channel: "projects" }]);
     expect(projectViews(state)).toEqual([]);
     expect(state.workOrders).toEqual({});
+  });
+});
+
+describe("改名（482）", () => {
+  test("菜单和项目档案里：状态动作后面是改名、删除排最后；任何状态都有改名", () => {
+    const state = replay([
+      projectFrame(1, project("p-1", { state: "building", buildTaskId: "t-b" })),
+      taskFrame(1, task("t-b", "running", ["p-1"])),
+      projectFrame(2, project("p-2", { state: "in_use" })),
+      projectFrame(3, project("p-3", { state: "retired" })),
+      projectFrame(4, project("p-4", { state: "archived", archivedFrom: "in_use" })),
+      projectFrame(5, project("p-5")),
+    ]);
+    const items = (id: string) => projectMenuItems(selectProject(state, id)!);
+    expect(items("p-1")).toEqual(["abandon", "go_live", "rename", "delete"]);
+    expect(items("p-2")).toEqual(["retire", "archive", "rename", "delete"]);
+    expect(items("p-3")).toEqual(["reactivate", "archive", "rename", "delete"]);
+    expect(items("p-4")).toEqual(["unarchive", "rename", "delete"]);
+    expect(items("p-5")).toEqual(["abandon", "rename", "delete"]);
+  });
+
+  test("改名框能不能点：空的、没变的点不了（不说）；和别的没删掉的项目重名、太长的点不了，框里说；删掉的项目的名字能用", () => {
+    const state = replay([
+      projectFrame(1, project("p-1", { name: "相册库", state: "building" })),
+      projectFrame(2, project("p-2", { name: "记账本", state: "archived", archivedFrom: "in_use" })),
+      projectFrame(3, project("p-3", { name: "旧网站", state: "archived" })),
+      projectFrame(4, project("p-3", { name: "旧网站", state: "archived" }), "deleted"),
+    ]);
+    expect(projectRenameCheck(state, "p-1", "照片整理")).toBeUndefined();
+    expect(projectRenameCheck(state, "p-1", " ")).toEqual({ problem: "empty" });
+    expect(projectRenameCheck(state, "p-1", "相册库 ")).toEqual({ problem: "same" });
+    // 已归档的项目也算重名
+    expect(projectRenameCheck(state, "p-1", "记账本")).toEqual({ problem: "taken", text: "已经有一个叫「记账本」的项目了，换一个名字" });
+    expect(projectRenameCheck(state, "p-1", "字".repeat(41))).toMatchObject({ problem: "too_long" });
+    expect(projectRenameCheck(state, "p-1", "旧网站")).toBeUndefined();
+  });
+
+  test("改了名：项目列表、项目页用新名字，旧名记在改名记录里；“属于哪个项目”按编号现取现在的名字", () => {
+    const state = replay([
+      projectFrame(1, project("p-1", { name: "相册库" })),
+      projectFrame(2, project("p-1", { name: "照片整理", renames: [{ from: "相册库", to: "照片整理", by: "user", at: T }] }), "renamed"),
+    ]);
+    expect(selectProject(state, "p-1")?.project).toMatchObject({ name: "照片整理", renames: [{ from: "相册库", to: "照片整理", by: "user" }] });
+    expect(projectViews(state).map((v) => v.project.name)).toEqual(["照片整理"]);
+    expect(currentProjectName(state, "p-1", "相册库")).toBe("照片整理");
+    // 手里没有这个项目的用记着的名字
+    expect(currentProjectName(state, "p-9", "旧名")).toBe("旧名");
+    expect(currentProjectName(state, undefined, undefined)).toBe("");
   });
 });
 

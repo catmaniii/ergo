@@ -3030,15 +3030,16 @@ describe.skipIf(!CHROME)("打开页面不崩（构建产物在真的 Chrome 里�
       await page.locator(".proj-side-chip").click();
       const buttons = page.locator(".proj-side .proj-head .auth-actions button");
       await buttons.first().waitFor({ timeout: 5000 });
-      expect(await buttons.allInnerTexts()).toEqual(["归档", "删除"]);
-      for (const text of ["归档", "删除"]) expect(await page.locator(`.proj-side .proj-head .auth-actions button:text-is("${text}")`).isDisabled()).toBe(false);
+      // 482：改名排在状态动作后面、删除前面
+      expect(await buttons.allInnerTexts()).toEqual(["归档", "改名", "删除"]);
+      for (const text of ["归档", "改名", "删除"]) expect(await page.locator(`.proj-side .proj-head .auth-actions button:text-is("${text}")`).isDisabled()).toBe(false);
       await page.locator('.proj-side .proj-head .auth-actions button:text-is("归档")').click();
       const dialog = page.locator(".modal:has(.project-archive-confirm)");
       await dialog.waitFor({ timeout: 5000 });
       expect(await dialog.locator(".modal-title").innerText()).toBe("归档项目「相册库」？");
       expect(await dialog.locator(".project-archive-confirm").innerText()).toContain("会先停掉正在做的任务：t-photos「家庭照片整理与去重」、t-photos-faces「按人脸分相册」，再归档。");
       await dialog.locator('button:text-is("停掉并归档")').click();
-      await expect.poll(() => buttons.allInnerTexts(), { timeout: 5000 }).toEqual(["取消归档", "删除"]);
+      await expect.poll(() => buttons.allInnerTexts(), { timeout: 5000 }).toEqual(["取消归档", "改名", "删除"]);
       expect(await page.locator(".pst.pst-archived").count()).toBeGreaterThan(0);
       expect(errors).toEqual([]);
     } finally {
@@ -3069,13 +3070,14 @@ describe.skipIf(!CHROME)("打开页面不崩（构建产物在真的 Chrome 里�
       };
       await card("相册库").waitFor({ timeout: 5000 });
       // "首版做完了"卡在等：转入使用不在这里（卡就在"现在"里）
-      expect(await menuOf("相册库")).toEqual(["归档", "删除"]);
+      // 482：任何状态都有改名，排在删除前面
+      expect(await menuOf("相册库")).toEqual(["归档", "改名", "删除"]);
       await closeMenu();
-      expect(await menuOf("个人博客")).toEqual(["停用", "归档", "删除"]);
+      expect(await menuOf("个人博客")).toEqual(["停用", "归档", "改名", "删除"]);
       await closeMenu();
       // 已归档的一组默认收起：展开了再看
       await page.locator(".pgroup.pg-archived .pgroup-h").click();
-      expect(await menuOf("英语学习")).toEqual(["取消归档", "删除"]);
+      expect(await menuOf("英语学习")).toEqual(["取消归档", "改名", "删除"]);
       await closeMenu();
       // 右键没打开项目
       expect(await page.evaluate("window.location.hash")).toBe("#/projects");
@@ -3106,7 +3108,7 @@ describe.skipIf(!CHROME)("打开页面不崩（构建产物在真的 Chrome 里�
       await page.mouse.up();
       const menu = page.locator(".popup.project-menu");
       await menu.waitFor({ timeout: 5000 });
-      expect(await menu.locator('button[role="menuitem"]').allInnerTexts()).toEqual(["归档", "删除"]);
+      expect(await menu.locator('button[role="menuitem"]').allInnerTexts()).toEqual(["归档", "改名", "删除"]);
       await page.waitForTimeout(300);
       // 长按后松手没打开项目
       expect(await page.evaluate("window.location.hash")).toBe("#/projects");
@@ -3116,6 +3118,93 @@ describe.skipIf(!CHROME)("打开页面不崩（构建产物在真的 Chrome 里�
       expect(phone.errors).toEqual([]);
     } finally {
       await phone.page.close();
+    }
+  }, 90_000);
+
+  // 482：项目改名。原型里长按（手机）/ 右键（电脑）卡片 → 改名 → 框里预填现在的名字；重名的框里说、点不了；改完卡片和档案标题都是新名字
+  test("482 项目改名：手机宽长按卡片点改名，框里预填旧名、空的和重名的点不了；改完一览卡片、项目对话框标题、档案的改名记录都是新的；电脑宽右键同样能改", async () => {
+    const phone = await open({ width: 390, height: 844 });
+    try {
+      const { page } = phone;
+      await page.evaluate(`window.location.hash = "#/projects"`);
+      const hit = page.locator(".pfile", { hasText: "相册库" }).locator(".pfile-hit");
+      await hit.waitFor({ timeout: 5000 });
+      await hit.scrollIntoViewIfNeeded();
+      const box = (await hit.boundingBox())!;
+      await page.mouse.move(box.x + box.width / 2, box.y + 12);
+      await page.mouse.down();
+      await page.waitForTimeout(700);
+      await page.mouse.up();
+      const menu = page.locator(".popup.project-menu");
+      await menu.waitFor({ timeout: 5000 });
+      await page.waitForTimeout(300);
+      await menu.locator('button:text-is("改名")').click();
+      const dialog = page.locator(".modal:has(.project-rename)");
+      await dialog.waitFor({ timeout: 5000 });
+      expect(await dialog.locator(".modal-title").innerText()).toBe("给项目「相册库」改名");
+      const input = dialog.locator("input");
+      const submit = dialog.locator('button[type="submit"]');
+      expect(await input.inputValue()).toBe("相册库");
+      // 没变的、空的点不了（不说）；重名的点不了，框里说
+      expect(await submit.isDisabled()).toBe(true);
+      await input.fill(" ");
+      expect(await submit.isDisabled()).toBe(true);
+      expect(await dialog.locator(".project-rename-problem").count()).toBe(0);
+      await input.fill("记账本");
+      expect(await submit.isDisabled()).toBe(true);
+      expect(await dialog.locator(".project-rename-problem").innerText()).toBe("已经有一个叫「记账本」的项目了，换一个名字");
+      await input.fill("照片整理");
+      expect(await submit.isDisabled()).toBe(false);
+      await submit.click();
+      await dialog.waitFor({ state: "detached", timeout: 5000 });
+      await expect.poll(() => bodyText(page), { timeout: 5000 }).toContain("已改名为「照片整理」");
+      await expect.poll(() => page.locator(".pfile .pfile-name").allInnerTexts(), { timeout: 5000 }).toContain("照片整理");
+      expect(await page.locator(".pfile .pfile-name").allInnerTexts()).not.toContain("相册库");
+      // 打开项目：对话框标题是新名字；档案里写着改名记录
+      await page.locator(".pfile", { hasText: "照片整理" }).locator(".pfile-hit").click();
+      await expect.poll(() => page.locator("[data-agent-dialog] .th-name").first().innerText(), { timeout: 5000 }).toContain("照片整理");
+      // 手机上点标题，档案滑进来：写着改名记录
+      await page.locator(".th-name-link").click();
+      await expect.poll(() => page.locator(".dp-page.at-detail .proj-renames li").first().innerText(), { timeout: 5000 }).toContain("你把名字从「相册库」改成了「照片整理」");
+      expect(phone.errors).toEqual([]);
+    } finally {
+      await phone.page.close();
+    }
+
+    const wide = await open({ width: 1280, height: 800 });
+    try {
+      const { page } = wide;
+      await page.evaluate(`window.location.hash = "#/projects"`);
+      const hit = page.locator(".pfile", { hasText: "个人博客" }).locator(".pfile-hit");
+      await hit.waitFor({ timeout: 5000 });
+      await hit.scrollIntoViewIfNeeded();
+      await page.waitForTimeout(200);
+      await hit.click({ button: "right" });
+      const menu = page.locator(".popup.project-menu");
+      await menu.waitFor({ timeout: 5000 });
+      await menu.locator('button:text-is("改名")').click();
+      const dialog = page.locator(".modal:has(.project-rename)");
+      await dialog.waitFor({ timeout: 5000 });
+      await dialog.locator("input").fill("我的博客");
+      await dialog.locator("input").press("Enter");
+      await dialog.waitFor({ state: "detached", timeout: 5000 });
+      await expect.poll(() => page.locator(".pfile .pfile-name").allInnerTexts(), { timeout: 5000 }).toContain("我的博客");
+      // 项目档案：标题、改名记录
+      await page.locator(".pfile", { hasText: "我的博客" }).locator(".pfile-hit").click();
+      await page.locator("[data-agent-dialog]").waitFor({ timeout: 5000 });
+      await page.waitForTimeout(500);
+      // 左边栏先是阶段进展的（有任务在做），点"项目档案"换过来；已经是档案的不用点
+      if ((await page.locator(".proj-side .proj-head").count()) === 0) await page.locator(".proj-side-chip").click();
+      expect(await page.locator("[data-agent-dialog] .th-name").first().innerText()).toContain("我的博客");
+      const renames = page.locator(".proj-side .proj-renames li");
+      await renames.first().waitFor({ timeout: 5000 });
+      expect(await renames.first().innerText()).toContain("你把名字从「个人博客」改成了「我的博客」");
+      // 改过名的假项目（秘书照你说的改的）：档案里写着是谁改的
+      await page.evaluate(`window.location.hash = "#/projects/p-travel"`);
+      await expect.poll(() => page.locator(".proj-side .proj-renames li").first().innerText(), { timeout: 5000 }).toContain("照你说的把名字从「出行记录」改成了「旅行攻略本」");
+      expect(wide.errors).toEqual([]);
+    } finally {
+      await wide.page.close();
     }
   }, 90_000);
 

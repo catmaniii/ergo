@@ -4,6 +4,8 @@
 // 随时能归档、能删（481）：项目还有在做的事（正在做、排队的任务，定时任务正在跑的一次）时，点归档先在页面上弹确认写明要先停掉哪些
 // （archiveStops，和守护进程同一份算法：确认之后把它们的编号带进请求）；删除任何状态都有，二次确认在待办里。
 // 重置负责人是单独的入口（不在项目状态动作里），已归档的不能。
+// 改名（482）：菜单和项目档案里在项目状态动作后面、删除前面（projectMenuItems），任何状态都有；改名框能不能点按协议包的同一份规矩
+// （projectRenameCheck）。"属于哪个项目"那一栏按编号现取现在的名字（currentProjectName）。
 // 项目页的"内部任务"一栏（projectInternalTasks：项目内部任务不上全局看板，在这里列出状态和进度）。
 // 转入使用（go_live）只出确认卡；已经有一张在等（"首版做完了"卡、"转入使用"卡）时项目页上不再给这个按钮（卡就在"现在"里）。
 import {
@@ -15,6 +17,9 @@ import {
   type Project,
   type ProjectAction,
   projectActions,
+  type ProjectRenameProblem,
+  projectRenameProblem,
+  projectRenameProblemText,
   type ProjectState,
   availableTaskActions,
   isInternalTo,
@@ -176,4 +181,38 @@ export function selectableProjectNames(state: UiState): string[] {
  */
 export function stillChartering(state: UiState, name: string): boolean {
   return projectViews(state).some((v) => v.project.name === name && !v.project.charterConfirmed);
+}
+
+// ───────────────────────── 改名（482） ─────────────────────────
+
+/** 项目管理菜单（项目一览卡片的长按 / 右键菜单）、项目档案里的按钮：项目状态动作，加上改名（任何状态都有） */
+export type ProjectMenuItem = ProjectAction | "rename";
+
+/**
+ * 菜单和项目档案里按这个先后列：项目状态动作（开工、转入使用…、停用、归档……），然后改名，删除排最后（标红）。
+ * 改名任何状态都有（建设中、使用中、已停用、已归档都能改；删掉的项目不在了，没有菜单）
+ */
+export function projectMenuItems(view: Pick<ProjectView, "actions">): ProjectMenuItem[] {
+  const actions = view.actions.filter((a) => a !== "delete");
+  return [...actions, "rename", ...(view.actions.includes("delete") ? (["delete"] as const) : [])];
+}
+
+/**
+ * 改名框里的名字行不行（和守护进程同一份规矩，协议包的 projectRenameProblem）：空的、和现在一样的、太长的、和别的没删掉的项目重名的
+ * "改名"点不了；重名、太长的框里直接说（rename.problem 的说法），空的、没变的不用说。行的是 undefined
+ */
+export function projectRenameCheck(state: UiState, projectId: string, draft: string): { problem: ProjectRenameProblem; text?: string } | undefined {
+  const project = state.projects[projectId];
+  if (!project) return undefined;
+  const problem = projectRenameProblem(project, draft, Object.values(state.projects));
+  if (problem === undefined) return undefined;
+  return problem === "taken" || problem === "too_long" ? { problem, text: projectRenameProblemText(problem, draft) } : { problem };
+}
+
+/**
+ * 项目现在叫什么（"属于哪个项目"那一栏：任务、定时任务、日历、MCP 登记……按编号现取，改了名跟着变）；
+ * 手里没有这个项目（删掉了、还没收到）的用记着的名字
+ */
+export function currentProjectName(state: UiState, projectId: string | undefined, recorded: string | undefined): string {
+  return (projectId === undefined ? undefined : state.projects[projectId]?.name) ?? recorded ?? projectId ?? "";
 }

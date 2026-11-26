@@ -7,16 +7,34 @@
 // （work-orders/fixed-context.ts，里面的项目规范是 project-standard.md）由项目负责人模块拼在这段后面。
 // 定时作业的每次运行是一张工单。项目内部任务（立项书确认之后那一段）。
 // agentId（项目负责人 id）给了，就带上用户在项目会话的 ⚙ 里给它单独写的提示词（设置跟着项目走，重置之后照旧用）。
+// 项目改过名的（482），后面另附一段说明以前叫什么（renamedNote）：会话里以前的消息、档案、工作目录里还是旧名字，是同一个项目。
 import { PROJECT_KIND_LABEL, PROJECT_STATE_LABEL, type Project, toolkitBashWording, forModel } from "@ergo/protocol";
 import { thresholdValues } from "../maintainers/system-prompt.ts";
 import type { PromptRenderer } from "../prompts/index.ts";
 import type { TaskThresholds } from "../tasks/thresholds.ts";
 import type { ProjectRecordsPaths } from "./records.ts";
 
+/**
+ * 改过名的项目给负责人的说明（系统提示末尾；没改过的是 undefined）："用户把项目从「旧名」改名为「新名」，只改了名字，别的不变"，
+ * 每次改名一句，按先后。改名之后下一条输入之前负责人按新的系统提示重新拉起（maintainers.ts 的 shapeOf 带着名字）
+ */
+export function renamedNote(project: Pick<Project, "renames">): string | undefined {
+  const renames = project.renames ?? [];
+  if (renames.length === 0) return undefined;
+  // @i18n-ignore-start model：交给负责人的系统提示
+  return [
+    "## 项目改过名",
+    ...renames.map((r) => `- ${r.at.slice(0, 10)} 用户把项目从「${r.from}」改名为「${r.to}」，只改了名字，别的不变。`),
+    "项目编号、工作目录（按旧名起的文件夹也不改名、不挪）、项目档案里的文件、服务、工具名都照旧；会话里以前的消息、档案里写的旧名字说的就是这个项目，不用去改。以后跟用户说起它用现在的名字。",
+  ].join("\n");
+  // @i18n-ignore-end
+}
+
 export function projectMaintainerSystemPrompt(prompts: PromptRenderer, project: Project, paths: ProjectRecordsPaths, workdir: string, thresholds: TaskThresholds, agentId?: string): string {
   const confirmed = project.charterConfirmed && project.kind !== undefined;
+  const renamed = renamedNote(project);
   // 系统提示给模型看：引的协议包标签（项目状态、类型）在中文下取
-  return forModel(() =>
+  const prompt = forModel(() =>
     prompts.render("project-maintainer", {
     项目名: project.name,
     项目编号: project.id,
@@ -32,6 +50,7 @@ export function projectMaintainerSystemPrompt(prompts: PromptRenderer, project: 
     ...thresholdValues(thresholds),
   }, agentId),
   );
+  return renamed === undefined ? prompt : `${prompt}\n\n${renamed}`;
 }
 
 /**
