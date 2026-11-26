@@ -3,7 +3,7 @@
 // - 对话长度：93 万 token、压缩点 70 万是注意（带"现在压缩"），到窗口九成是坏了，上次自动压缩没压成是注意，Claude Code 跑的不查；
 // - 外网入口：服务管家测好的 tailnet 入口打不通（reachable=false）不再是绿，全不通是坏了、有不通的是注意，连接停在等待是注意；
 // - 托管的服务：8090 那个（语音合成）停着是坏了，名下的项目服务失败是坏了、开着开机自启却停着是注意，快照拿不到是没查出来；
-// - 主对话掉线、插件没装上、网页文件不在；服务管家的连接断着、服务管家数据所在卷不够；
+// - 主对话掉线、插件没装上、网页文件不在、网页文件按另一套协议构建（484）；服务管家的连接断着、服务管家数据所在卷不够；
 // - 内核这几项经登记表进"二狗本身"、排在原来八项后面；agent 管家的环形记录。
 import fs from "node:fs";
 import path from "node:path";
@@ -19,8 +19,11 @@ import {
   doctorItemText,
   type DoctorView,
   type PluginInfo,
+  protocolFingerprint,
+  protocolFingerprintMeta,
   setActiveLocale,
   t,
+  webVersionMeta,
 } from "@ergo/protocol";
 import { afterEach, describe, expect, it } from "vitest";
 import { createTurnLog, type TurnRecord } from "../../src/agent-manager/turn-log.ts";
@@ -387,7 +390,27 @@ describe("主对话、插件、网页文件", () => {
     fs.writeFileSync(index, "<html></html>");
     expect(judgeWeb(index).level).toBe("ok");
   });
+
+  it("网页文件按另一套协议构建（484：协议改了还没重启，或者重启了还没重新构建）：注意，说页面上有的操作用不了、怎么修；同一套、没写指纹（以前构建的）正常", () => {
+    const dir = makeTempDir("ergo-doctor-484-web-");
+    const index = path.join(dir, "index.html");
+    fs.writeFileSync(index, builtPage("0000000000000000"));
+    const other = judgeWeb(index);
+    expect(other.level).toBe("warn");
+    expect(said(other).fact).toBe("网页文件和正在运行的二狗不是同一版，页面上有的操作会用不了");
+    expect(said(other).fix).toContain("重启");
+    expect(said(other).fix).toContain("npm run build:web");
+    fs.writeFileSync(index, builtPage(protocolFingerprint()));
+    expect(judgeWeb(index)).toEqual({ level: "ok", fact: { key: "doctor.web.fine" } });
+    // 给了别的指纹（当它是守护进程自己的）也按它比
+    expect(judgeWeb(index, "0000000000000000").level).toBe("warn");
+  });
 });
+
+/** 一个构建好的网页：<head> 开头写着版本号和按哪套协议构建的，后面跟着一大段正文 */
+function builtPage(fingerprint: string): string {
+  return `<!doctype html><html><head>\n    ${webVersionMeta("v1")}\n    ${protocolFingerprintMeta(fingerprint)}<title>二狗</title></head><body>${"x".repeat(200_000)}</body></html>`;
+}
 
 describe("内核这几项进\"二狗本身\"", () => {
   const sources = (overrides: Partial<CoreDoctorSources> = {}): CoreDoctorSources => ({

@@ -73,7 +73,7 @@ Codex 不是 npm 依赖。用本机的：`npm i -g @openai/codex`，或者在设
 | lint | `npm run lint`（oxlint，配置在 `.oxlintrc.json`） |
 | 收尾全套 | `npm run check`（类型检查 + lint + 全量 + 服务管家） |
 | 多语言检查 | `npm run i18n:check`（[多语言](README.md#多语言)） |
-| 构建网页 | `npm run build:web`（安装版，不带假数据，产物是单个文件 `packages/web/dist/index.html`） |
+| 构建网页 | `npm run build:web`（安装版，不带假数据，产物是单个文件 `packages/web/dist/index.html`）。只改了界面时开着的守护进程几秒内换上；协议（`packages/protocol` 里的方法、参数、事件类型）有改动时，网页要等守护进程重启后才换新，在这之前照旧发它启动时那一版 |
 | 构建在线演示页 | `npm run build:demo`（产物在 `packages/web/dist-demo/`；改界面时先构建它，再用 `file://` 打开看效果，[页面从哪里来](README.md#页面从哪里来原型和在线演示页)） |
 | 部署后打开真的页面看一眼 | `npm run smoke:page`（无头 Chrome 打开 `http://127.0.0.1:8810/`，`-- <地址>` 换地址；那一份开着「本机来的也要配对」时带上它的本机程序令牌，数据目录按 `ERGO_DATA_DIR`） |
 | 构建鸿蒙 App | `npm run build:harmony`（[手机 App](#手机-app)） |

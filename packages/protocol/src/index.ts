@@ -3,6 +3,7 @@
 // - schema.ts：TypeBox 定义的 schema 和由它生成的类型；
 // - message-scope.ts：消息归属（任务、项目、阶段、agent）的取值，不引用 TypeBox；
 // - request.ts：守护进程解析、校验收到的请求帧，判断频道名；
+// - request-rejection.ts：协议层的拒绝（方法不认识、参数没过 schema……）的原话格式和认法，网页据此换成人话（484；不引用 TypeBox）；
 // - time.ts：协议里的时间格式（nowIso），守护进程和 Web 共用；
 // - validate.ts：按 schema 校验一个值（守护进程校验卡片负载、动作输入、工具参数用）；
 // - reminder-schedule.ts：简单提醒的时间规则（schema 和全部按规则种类分支的逻辑），守护进程和 Web 共用；
@@ -78,7 +79,8 @@
 // - operations.ts / operations-schema.ts：运营方案：项目转入使用后怎么运转——每一条的做法、要的能力和项目工具包比、
 //   卡上的说法、流程的确认事项（不引用 TypeBox），和方案的一条、项目上生效的运营方案、"运营方案变更"卡的 schema。
 // - user-words.ts：运行时核实过的用户原话：一条原话的 schema（原文、会话、时间、设备、经秘书转达）和给人、给模型看的说法。
-// - web-version.ts：网页是哪一版——构建时写进 index.html 的版本号怎么写、怎么认（服务端更新了网页，开着的页面提示刷新）。
+// - web-version.ts：网页是哪一版——构建时写进 index.html 的版本号、协议的指纹怎么写、怎么认（服务端更新了网页，开着的页面提示刷新）。
+// - protocol-fingerprint.ts：前端协议的指纹（方法名、参数 schema、事件类型……的哈希）：网页和守护进程是不是同一套协议（484）。
 // - debug-schema.ts：设置里的"关于二狗"和 Debug 工具集从守护进程取的：守护进程的版本和起来的时间、调试用的识别和合成。
 // - apps.ts：守护进程转发本机服务的页面——/apps/<应用名>/ 的写法、应用名的规矩、前缀约定的环境变量和请求头。
 // - page-commands.ts：网页上下指令——页面桥报的框（选中的框带着框里的内容）、悬浮按钮上说的一段送识别、要交的文件、授权的文件夹（叫这个名字）和列子文件夹。
@@ -138,6 +140,7 @@ export * from "./constants.ts";
 export * from "./schema.ts";
 export * from "./message-scope.ts";
 export * from "./request.ts";
+export * from "./request-rejection.ts";
 export * from "./time.ts";
 export * from "./validate.ts";
 export * from "./reminder-schedule.ts";
@@ -224,6 +227,7 @@ export * from "./agent-profiles-schema.ts";
 export * from "./agent-roles.ts";
 export * from "./agent-roles-schema.ts";
 export * from "./web-version.ts";
+export * from "./protocol-fingerprint.ts";
 export * from "./plugins.ts";
 export * from "./plugins-schema.ts";
 export * from "./runtimes.ts";

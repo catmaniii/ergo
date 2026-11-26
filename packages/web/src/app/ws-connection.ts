@@ -23,6 +23,8 @@
 //   主订阅那次补发收了多少帧、多少字节、花了多久记在 stats().catchUp（Debug 工具集）。
 // - 要等结果的请求（一次处理多个任务）按请求帧的 id 记着，响应到了交回去（重连后重发的是同一帧，id 不变）；被拒的照常
 //   变成 request_failed，等着的也随之拒绝。
+// - 被拒的原因给用户看（request-error.ts，484）：网页和守护进程不是同一版时的那几种（不认识的方法、参数不对……）换成一句人话，
+//   不把方法名、schema 的原话甩给用户；别的原样。只读的查询被拒同样。
 // - 订阅的响应里带着守护进程现在提供的网页是哪一版，连上、重连时报 web_version（页面和自己的对不上就提示刷新）；
 //   没带（旧版守护进程、index.html 里没有版本号）不报。之后换了一版是活动状态频道上的临时事件 web_version，照常当事件帧交给状态层。
 // -（设置里的关于二狗、Debug 工具集）：守护进程的版本（daemon_info）是只读的查询——不带幂等键、不进 outbox：没连上直接拒绝，
@@ -64,6 +66,7 @@ import type {
   ReminderActionRequest,
   UpdateWatchCategoriesRequest,
 } from "./connection.ts";
+import { requestErrorText } from "./request-error.ts";
 import { type AccessInfo, type BrowserOutcome, type BrowserReplyParams, type BrowserRequest, type BrowserStatusParams, type CardActionParams, closeReasonText, type ConvertTaskParams, type CreateReminderParams, type DaemonInfo, type DaemonInfoParams, type DeviceBatchActionParams, type DeviceBatchActionResult, EVENT_TYPES, type EventFrame, FRONTEND_PROTOCOL_VERSION, type InboxActionParams, isEphemeralEventType, type MarkReadParams, type Method, METHODS, type NewProjectParams, nowIso, type ProjectActionParams, type ProjectServicesActionParams, type QueuedMessageActionParams, type RequestEffectUndoParams, type RequestEffectUndoResult, type RequestFrame, type ReportAppVersionParams, type RescheduleJobParams, type RescheduleJobResult, type ResetMaintainerParams, type ResponseFrame, type RetryVoiceParams, type RollbackSessionParams, type RollbackSessionResult, type RunJobNowParams, type RunJobNowResult, type ScheduledJobActionParams, type SendMessageParams, type SetProjectVoiceAnnounceParams, type SetProjectVoiceAnnounceResult, type RenameProjectParams, type RenameProjectResult, type SetToolkitParams, type SetVoiceAnnounceParams, type SetVoiceAnnounceResult, type StartTaskParams, type StopReplyParams, type SubscribeParams, type SubscribeResult, type SwitchBranchParams, type SwitchBranchResult, t, type TaskActionParams, type TaskBatchActionParams, type TaskBatchActionResult, type ReminderActionParams, type ReminderActionResult, type UiInput } from "../state/index.ts";
 
 /** 浏览器 WebSocket 里用到的那部分（测试换成假的） */
@@ -691,7 +694,7 @@ export class WebSocketConnection implements Connection {
     if (query && frame.id !== null) {
       this.queries.delete(frame.id);
       if (frame.ok) return query.resolve(frame.result);
-      return query.reject(new Error(frame.error.code === "unknown_method" ? t("app.ws.daemonTooOld", { message: frame.error.message }) : frame.error.message));
+      return query.reject(new Error(requestErrorText(frame.error)));
     }
     const request = frame.id === null ? undefined : this.outbox.get(frame.id);
     if (!request) return;
@@ -699,8 +702,9 @@ export class WebSocketConnection implements Connection {
     const waiter = this.waiting.get(request.id);
     this.waiting.delete(request.id);
     if (frame.ok) return waiter?.resolve(frame.result);
-    if (request.idempotencyKey !== undefined) this.pass({ kind: "request_failed", idempotencyKey: request.idempotencyKey, error: frame.error.message });
-    waiter?.reject(new Error(frame.error.message));
+    const error = requestErrorText(frame.error);
+    if (request.idempotencyKey !== undefined) this.pass({ kind: "request_failed", idempotencyKey: request.idempotencyKey, error });
+    waiter?.reject(new Error(error));
   }
 
   /** 交给状态层：有回执还没到（还在补发）时先攒着，保持先后 */

@@ -262,6 +262,8 @@
   "doctor.web.fine": "The web page files are in place",
   "doctor.web.missing": "The web page files are missing: {path}",
   "doctor.fix.web": "Running from source: run npm run build:web in the repository root. Installed program: the files are incomplete; run ergo uninstall --keep-data (your data stays), then run the install command again",
+  "doctor.web.otherProtocol": "The web page files and the running ergo are different versions, so some actions on the page won't work",
+  "doctor.fix.webProtocol": "Restart ergo once it has finished what it's doing (restart it in the service manager). Running from source: run npm run build:web in the repository root first, then restart",
   "doctor.egoBrowser.missing": "The ego-browser command wasn't found (ego lite isn't installed on this computer, or its first-run setup isn't finished): agents can't use the ego browser, and web access skips it",
   "doctor.egoBrowser.running": "Found {path} (version {version}); ego lite is open",
   "doctor.egoBrowser.notRunning": "Found {path} (version {version}). ego lite isn't open; ergo opens it when an agent needs it",

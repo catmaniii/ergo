@@ -10,6 +10,7 @@ import {
   DebugSpeakResult,
   FRONTEND_PROTOCOL_VERSION,
   isChannel,
+  isProtocolRejection,
   nowIso,
   parseRequest,
   requiresIdempotencyKey,
@@ -122,7 +123,21 @@ describe("解析请求帧", () => {
     ["延期超过一年", JSON.stringify({ id: "r19", method: "device_batch_action", params: { action: "extend", deviceIds: ["d-1"], days: 366 }, idempotencyKey: "k" }), "r19", "bad_params"],
     ["延期天数不是整数", JSON.stringify({ id: "r20", method: "device_batch_action", params: { action: "extend", deviceIds: ["d-1"], days: 1.5 }, idempotencyKey: "k" }), "r20", "bad_params"],
   ])("%s → 错误（%s）", (_name, raw, id, code) => {
-    expect(parseRequest(raw)).toMatchObject({ ok: false, id, error: { code, message: expect.stringMatching(/\S/) } });
+    const result = parseRequest(raw);
+    expect(result).toMatchObject({ ok: false, id, error: { code, message: expect.stringMatching(/\S/) } });
+    // 网页认得出这是协议层的拒绝（484：网页和守护进程不是同一版时碰上的，换成人话）
+    expect(!result.ok && isProtocolRejection(result.error)).toBe(true);
+  });
+
+  test("协议层的拒绝和业务上的分开（484）：处理请求的模块拒绝时也用 bad_params，那是写给人看的，不算；484 以前的守护进程回的原话一样认得出", () => {
+    expect(isProtocolRejection({ code: "bad_params", message: "项目名不能是空的" })).toBe(false);
+    expect(isProtocolRejection({ code: "bad_params", message: "这个音色不存在：v-1" })).toBe(false);
+    expect(isProtocolRejection({ code: "not_allowed", message: "已经有叫「相册库」的项目了：换个名字" })).toBe(false);
+    expect(isProtocolRejection({ code: "conflict", message: "已被处理" })).toBe(false);
+    // 旧守护进程（484 以前）回的原话
+    expect(isProtocolRejection({ code: "bad_params", message: "rename_project 的参数不对：/name must NOT have fewer than 1 characters" })).toBe(true);
+    expect(isProtocolRejection({ code: "unknown_method", message: "不认识的方法：rename_project" })).toBe(true);
+    expect(isProtocolRejection({ code: "protocol_mismatch", message: "前端协议版本 1 和守护进程的 2 不一致" })).toBe(true);
   });
 });
 

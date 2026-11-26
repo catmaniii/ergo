@@ -297,8 +297,41 @@ describe("WebSocket 连接", () => {
     const sentRevoke = socket.last("device_batch_action");
     expect(sentRevoke.params).toEqual({ action: "revoke", deviceIds: ["d-1"] });
     socket.fail(sentRevoke.id, "unknown_method", "不认识的方法：device_batch_action");
-    await expect(revoked).rejects.toThrow("不认识的方法");
-    expect(inputs.at(-1)).toEqual({ kind: "request_failed", idempotencyKey: "k-r", error: "不认识的方法：device_batch_action" });
+    await expect(revoked).rejects.toThrow("二狗还没换上新版本，等它重启后再试");
+    expect(inputs.at(-1)).toEqual({ kind: "request_failed", idempotencyKey: "k-r", error: "二狗还没换上新版本，等它重启后再试" });
+  });
+
+  test("网页和守护进程不是同一版（484）：不认识的方法、参数不对这几种显示成人话，不出方法名和 schema 的原话；别的原因原样", async () => {
+    const { connection } = connect();
+    const socket = openAndSubscribe();
+    // 新网页的「改名」发给了旧守护进程
+    const renamed = connection.renameProject({ projectId: "p-1", name: "旅行攻略本", idempotencyKey: "k-rn" });
+    socket.fail(socket.last("rename_project").id, "unknown_method", "不认识的方法：rename_project");
+    const daemonBehind = "二狗还没换上新版本，等它重启后再试";
+    await expect(renamed).rejects.toThrow(daemonBehind);
+    expect(inputs.at(-1)).toEqual({ kind: "request_failed", idempotencyKey: "k-rn", error: daemonBehind });
+    // 参数的形状对不上（哪边新哪边旧说不准）、要幂等键、帧不对、协议版本对不上：刷新或等重启
+    const mismatch = "这个页面和二狗的版本对不上，刷新页面或等二狗重启后再试";
+    for (const [code, message] of [
+      ["bad_params", "rename_project 的参数不对：/name must NOT have fewer than 1 characters"],
+      ["idempotency_key_required", "rename_project 有副作用，请求必须带幂等键"],
+      ["bad_frame", "请求帧格式不对：/ must have required property 'params'"],
+      ["protocol_mismatch", "前端协议版本 1 和守护进程的 2 不一致"],
+    ] as const) {
+      const sent = connection.renameProject({ projectId: "p-1", name: "旅行攻略本", idempotencyKey: `k-${code}` });
+      socket.fail(socket.last("rename_project").id, code, message);
+      await expect(sent).rejects.toThrow(mismatch);
+      expect(inputs.at(-1)).toEqual({ kind: "request_failed", idempotencyKey: `k-${code}`, error: mismatch });
+    }
+    for (const input of inputs) expect(JSON.stringify(input)).not.toContain("rename_project");
+    // 守护进程写给人看的原因照原样：重名，处理请求的模块拒绝时也用的 bad_params（不是参数没过 schema 的原话）
+    const dup = connection.renameProject({ projectId: "p-1", name: "相册库", idempotencyKey: "k-dup" });
+    socket.fail(socket.last("rename_project").id, "not_allowed", "已经有叫「相册库」的项目了：换个名字");
+    await expect(dup).rejects.toThrow("已经有叫「相册库」的项目了：换个名字");
+    const empty = connection.renameProject({ projectId: "p-1", name: " ", idempotencyKey: "k-empty" });
+    socket.fail(socket.last("rename_project").id, "bad_params", "项目名不能是空的");
+    await expect(empty).rejects.toThrow("项目名不能是空的");
+    expect(inputs.at(-1)).toEqual({ kind: "request_failed", idempotencyKey: "k-empty", error: "项目名不能是空的" });
   });
 
   test("断线后先问一下这台设备还被信任吗：凭证失效了（被吊销、过期）就报 unpaired 和原因，不再重连", async () => {
@@ -614,12 +647,12 @@ describe("关于页、Debug 工具集要的", () => {
     expect(inputs.filter((i) => i.kind === "request_failed")).toEqual([]);
   });
 
-  test("旧版守护进程不认这个方法：拒绝、说守护进程太旧；问着的时候断了：拒绝，重连之后不重发；一直没回：10 秒后拒绝", async () => {
+  test("旧版守护进程不认这个方法：拒绝、说二狗还没换上新版本（不出方法名）；问着的时候断了：拒绝，重连之后不重发；一直没回：10 秒后拒绝", async () => {
     const { connection } = connect();
     let socket = openAndSubscribe();
     const old = connection.daemonInfo();
     socket.fail(socket.last("daemon_info").id, "unknown_method", "不认识的方法：daemon_info");
-    await expect(old).rejects.toThrow("守护进程太旧");
+    await expect(old).rejects.toThrow("二狗还没换上新版本，等它重启后再试");
     expect(inputs.filter((i) => i.kind === "request_failed")).toEqual([]);
 
     const cut = connection.daemonInfo();

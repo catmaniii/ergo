@@ -8,15 +8,16 @@
 //   只放 /healthz 这一个；项目的服务报事件、项目自动转的 MCP 自带 Bearer 凭证，交给接口自己认。打开的那一刻本机端口上没凭证的
 //   连接都断开；本机端口上靠端口被信任的浏览器去打开它时，先替这个浏览器配上对（/api/local-pairing），不把自己关在外面。
 // 两个端口提供同样的东西：
-// - Web UI 的静态文件（单文件构建产物 index.html，每次请求重新读，重新构建后不用重启；原样发出，不往页面里塞任何密钥或令牌，
-//   只有配置里写了 webUi.title 时换掉标签页上的标题，470）；
+// - Web UI 的静态文件（单文件构建产物 index.html，每次请求看一眼换没换，重新构建后不用重启；原样发出，不往页面里塞任何密钥或令牌，
+//   只有配置里写了 webUi.title 时换掉标签页上的标题，470）。发哪一份由 web-page.ts 定（484）：盘上的换了一版、协议的指纹和
+//   守护进程自己的对不上（协议改了，还没重启）时，照旧发启动时那一版，重启后再用新版；
 //   浏览器说收 gzip 的压缩了发（450：页面近 4 MB，压完 1 MB 左右；手机经隧道切回前台、页面换了一版要重新下的时候白屏的那几秒
 //   主要花在下载上），页面没变就用上次压好的；
 //   视觉风格的字体在构建产物的 fonts/ 下，按 /fonts/ 提供（fonts.ts）；报告页预览 PDF 用的 pdf.js 在 pdfjs/ 下，
 //   按 /pdfjs/ 提供（pdfjs.ts，页面打开 PDF 时才取）；
 // - 地图（429，map-routes.ts）：/tiles/<源>/<z>/<x>/<y> 转发 OpenStreetMap 的瓦片（带缓存），/_AMapService/… 是高德 JS API 的
 //   安全密钥代理（拼上安全密钥再转给高德，安全密钥不进页面）；都是地图插件的服务现取，插件没启用时回"地图插件没启用"；
-//   网页是哪一版（web-version.ts）：订阅的响应里带着，index.html 换了一版时在活动状态频道上推一条临时的 web_version，
+//   网页是哪一版（web-page.ts，发的那一份的）：订阅的响应里带着，发的那份换了一版时在活动状态频道上推一条临时的 web_version，
 //   GET /api/web-version 现问；开着的页面和自己的对不上就提示刷新；
 // - 健康探针 /healthz（LSM 用）：秘书和 Web UI 构建产物的状况，不健康时回 503 并写明原因；启用着的插件没装上算降级
 //   （status 是 degraded、写明原因，照旧回 200）；
@@ -29,7 +30,6 @@
 //   已配对设备的连接在心跳时复查凭证，被吊销时立即关掉（关闭码 WS_CLOSE_UNPAIRED）。
 //   浏览侧边栏：连接报的浏览器（browser_status）、回的结果（browser_reply）交给 browsing/browser-links.ts，
 //   秘书的网页工具要这台设备办的事（browser_request）只推给报过那个浏览器的连接；连接断了告诉它。
-import fs from "node:fs";
 import http from "node:http";
 import type { AddressInfo } from "node:net";
 import path from "node:path";
@@ -122,6 +122,7 @@ import {
   LocalPairingBody,
   type LocalPairingResult,
   type LocalPairingView,
+  protocolFingerprint,
   t,
 } from "@ergo/protocol";
 import { type PerMessageDeflateOptions, WebSocket, WebSocketServer } from "ws";
@@ -144,7 +145,7 @@ import { isMapPath, serveMap } from "./map-routes.ts";
 import { type HttpApi, sendError, sendJson } from "./http-api.ts";
 import { checkLocalRequest } from "./local-origin.ts";
 import { PDFJS_PREFIX, servePdfjs } from "./pdfjs.ts";
-import { DEFAULT_WEB_VERSION_POLL_MS, watchWebVersion } from "./web-version.ts";
+import { DEFAULT_WEB_VERSION_POLL_MS, openWebPage } from "./web-page.ts";
 
 export const LOCAL_HOST = "127.0.0.1";
 /** 单帧上限：文本消息足够；图片和文件走 HTTP 上传 */
@@ -381,18 +382,21 @@ export async function startGateway(options: GatewayOptions): Promise<Gateway> {
   const indexFile = path.join(options.webRoot, "index.html");
   const connections = new Set<FrontendConnection>();
   let localPort = options.port;
-  // 网页换了一版：推给订阅了活动状态频道的前端（临时事件，序号沿用这个频道最后一条落盘事件的）
-  const webVersion = watchWebVersion(indexFile, {
+  // 发哪一份网页（协议对不上的新版不发，484）；发的那份换了一版：推给订阅了活动状态频道的前端（临时事件，序号沿用这个频道最后一条落盘事件的）
+  const webPage = openWebPage(indexFile, {
+    fingerprint: protocolFingerprint(),
     pollMs: options.webVersionPollMs ?? DEFAULT_WEB_VERSION_POLL_MS,
     onChange: (version) => {
       const payload: WebVersionEventPayload = { version };
       for (const c of connections) c.pushEphemeral({ channel: CHANNELS.activity, seq: store.lastSeq(CHANNELS.activity), type: EVENT_TYPES.webVersion, payload });
     },
+    log,
   });
+  const webVersion = () => webPage.current()?.version;
 
   // 整体状态 status：不健康（回 503）是 unhealthy；健康但有降级的原因（启用着的插件没装上）是 degraded，照旧回 200；都没有是 ok
   const health = (): { status: number; body: Record<string, unknown> } => {
-    const webUi = fs.existsSync(indexFile);
+    const webUi = webPage.current() !== undefined;
     const rest = options.health();
     const degraded = rest.degraded ?? [];
     const reasons = [...rest.reasons, ...degraded, ...(webUi ? [] : ["Web UI 还没构建：在仓库根目录运行 npm run build:web"])]; // @i18n-ignore log：健康检查的说明（LSM 里看）
@@ -404,12 +408,8 @@ export async function startGateway(options: GatewayOptions): Promise<Gateway> {
   /** 上一次压好的页面：页面没变（逐字节比）就接着用 */
   let gzipped: { page: Buffer; body: Buffer } | undefined;
   const servePage = (res: http.ServerResponse) => {
-    let page: Buffer;
-    try {
-      page = fs.readFileSync(indexFile);
-    } catch {
-      return reply(res, 503, "text/plain; charset=utf-8", "Web UI 还没构建：在仓库根目录运行 npm run build:web\n"); // @i18n-ignore log：开发时才见得到
-    }
+    let page = webPage.current()?.page;
+    if (page === undefined) return reply(res, 503, "text/plain; charset=utf-8", "Web UI 还没构建：在仓库根目录运行 npm run build:web\n"); // @i18n-ignore log：开发时才见得到
     if (options.pageTitle !== undefined) page = withPageTitle(page, options.pageTitle);
     if (!acceptsGzip(res.req.headers["accept-encoding"])) return reply(res, 200, "text/html; charset=utf-8", page, { Vary: "Accept-Encoding" });
     if (!gzipped || !gzipped.page.equals(page)) gzipped = { page, body: zlib.gzipSync(page) };
@@ -502,7 +502,7 @@ export async function startGateway(options: GatewayOptions): Promise<Gateway> {
     if (pathname === HTTP_PATHS.localPairing) return localPairingRoute(req, res, trust);
     // 网页现在是哪一版：页面切回前台时问一次
     if (pathname === HTTP_PATHS.webVersion) {
-      const version = webVersion.current();
+      const version = webVersion();
       return sendJson(res, 200, (version === undefined ? {} : { version }) satisfies WebVersionView);
     }
     // 媒体上传下载、历史分页
@@ -596,7 +596,7 @@ export async function startGateway(options: GatewayOptions): Promise<Gateway> {
   const accept = (req: http.IncomingMessage, socket: Duplex, head: Buffer, deviceId: string | undefined) => {
     wss.handleUpgrade(req, socket, head, (ws) => {
       const device: DeviceSession | undefined = deviceId === undefined ? undefined : { deviceId, refresh: () => pairing.refresh(deviceId) };
-      const connection = new FrontendConnection(ws, store, options.requests, options.attachments, webVersion.current, options.snapshot ?? (() => []), log, device, options.browsers);
+      const connection = new FrontendConnection(ws, store, options.requests, options.attachments, webVersion, options.snapshot ?? (() => []), log, device, options.browsers);
       connections.add(connection);
       ws.on("close", () => {
         connections.delete(connection);
@@ -663,7 +663,7 @@ export async function startGateway(options: GatewayOptions): Promise<Gateway> {
   const listening: http.Server[] = [];
   const close = async () => {
     clearInterval(heartbeat);
-    webVersion.close();
+    webPage.close();
     offAppend();
     offStream();
     offNotifications();
