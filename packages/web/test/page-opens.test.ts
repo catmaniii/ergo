@@ -2285,6 +2285,37 @@ describe.skipIf(!CHROME)("打开页面不崩（构建产物在真的 Chrome 里�
     expect(errors).toEqual([]);
   }, 60_000);
 
+  // 486 模拟器上看到的：左手握时按钮挪到左下角，下面那句提示（"填了高德 Key…"、定位的说明）还是右边让开、左边贴边，被按钮盖住开头
+  test("鸿蒙 App 里左手握手机：地图下面那句提示左边让开二狗按钮；换成双手握又右边让开", async () => {
+    const { context, page, errors, outside } = await openMap(
+      { width: 390, height: 844 },
+      { search: "?demo-plugins-off=phone", footprintsOff: true, init: handApp({ supported: true, enabled: true, hand: "left" }) },
+    );
+    try {
+      await locate(page);
+      const note = page.locator(".map-locate-note");
+      await note.waitFor({ timeout: 5000 });
+      const stage = (await boxOf(page, ".map-stage"))!;
+      let fab = (await boxOf(page, ".map-fab"))!;
+      let box = (await boxOf(page, ".map-locate-note"))!;
+      expect(Math.round(fab.x - stage.x)).toBe(16);
+      // 提示的左边在按钮右边（中间空 8），右边离边 10
+      expect(Math.round(box.x - (fab.x + fab.width))).toBe(8);
+      expect(Math.round(stage.x + stage.width - (box.x + box.width))).toBe(10);
+      // 双手握：按钮滑回右下角，提示回到左边离边 10、右边让开按钮
+      await pushHand(page, "none");
+      await expect.poll(() => page.locator(".map-fab[data-moving]").count(), { timeout: 2000 }).toBe(0);
+      fab = (await boxOf(page, ".map-fab"))!;
+      box = (await boxOf(page, ".map-locate-note"))!;
+      expect(Math.round(box.x - stage.x)).toBe(10);
+      expect(box.x + box.width).toBeLessThan(fab.x);
+    } finally {
+      await context.close();
+    }
+    expect(outside).toEqual([]);
+    expect(errors).toEqual([]);
+  }, 60_000);
+
   test("鸿蒙 App 里设置顶上有开关（默认开）：拨关交给 App，地图的二狗按钮回右下角；这台手机不支持时灰着；安卓 App、浏览器里没有这一行", async () => {
     const PHONE = { width: 390, height: 844 };
     const row = handRow;

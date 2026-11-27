@@ -67,6 +67,12 @@
 .map-stage[data-fab] .map-locate {
   bottom: calc(80px + var(--map-dock, 0px));
 }
+/* 左手握手机、按钮在左下角时（486）：下面那句提示（map.css 的 .map-stage .map-hint 右边让开 60 给按钮）换成左边让开，
+   宽的时候再让开左边那一栏（--map-fab-left-room，MapPage.tsx 给），右边贴回 10 */
+.map-stage:has(> .map-fab[data-side="left"]:not([hidden])) .map-hint {
+  left: calc(60px + var(--map-fab-left-room, 0px));
+  right: 10px;
+}
 
 /* ---- 按钮上方的气泡：跟着风格的底色、字色、圆角 ---- */
 .map-talk {

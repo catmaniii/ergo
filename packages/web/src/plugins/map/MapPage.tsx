@@ -285,6 +285,8 @@ function MapScreen({ item, sub, navigate, onBack }: { item: string | undefined; 
   // 看卡片、二狗画的时画它们（高德、别家查来的另交给 ownScene：只在底图是那一家时画），不画足迹（drawnMode 在上面）
   // "回到我现在的位置"（442）：挪过去时宽的、左边列着这一天时让开那一栏；挪过去的那一下不记成"上次看哪里"（位置不存）
   const panelShown = !drawnMode && fp.shown && fp.day !== undefined && !fp.day.empty && layoutView.panel === "open";
+  // 左手握手机、二狗按钮在左下角时（486）左边让开多少：宽的时候左边那一栏开着就让开那一栏（按钮、下面那句提示都照它）
+  const fabLeftRoom = panelShown && wide ? FOOTPRINT_PANEL_W : 0;
   const locateJump = useRef<MapView | undefined>(undefined);
   const here = useHere(
     http,
@@ -444,7 +446,7 @@ function MapScreen({ item, sub, navigate, onBack }: { item: string | undefined; 
         </div>
       )}
       <div className="map-body">
-        <div className="map-stage" ref={stageRef} data-fab={chatOpen ? undefined : ""}>
+        <div className="map-stage" ref={stageRef} data-fab={chatOpen ? undefined : ""} style={{ ["--map-fab-left-room" as string]: `${fabLeftRoom}px` }}>
           <MapCanvas
             config={config}
             scene={scene}
@@ -475,7 +477,7 @@ function MapScreen({ item, sub, navigate, onBack }: { item: string | undefined; 
           />
           <LocateButton here={here} />
           {/* 左手握手机时二狗按钮在左下角（486）：宽的时候左边那一栏开着，摆在那一栏右边 */}
-          <MapFab talk={talk} chatOpen={chatOpen} stageRef={stageRef} dock={dock} leftRoom={panelShown && wide ? FOOTPRINT_PANEL_W : 0} onExpand={() => layout.setChatOpen(true)} />
+          <MapFab talk={talk} chatOpen={chatOpen} stageRef={stageRef} dock={dock} leftRoom={fabLeftRoom} onExpand={() => layout.setChatOpen(true)} />
           {!drawnMode && (
             <FootprintPanel
               fp={fp}
