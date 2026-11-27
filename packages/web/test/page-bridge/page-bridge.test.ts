@@ -23,6 +23,8 @@
 //   选中框时挂到框旁边、焦点离开回到右下角；开着没选中不显示、选中照样在框旁边；开合切换按钮跟着出现、消失；长按元素出圆钮时让给它。
 //   点一下报 corner-open（带这一页、不带框），气泡在按钮上方、写着"对二狗说"，发送不带框；长按报 corner-voice，样子记在 corner 上；
 //   让开宿主说的手势区、网页自己的底部栏和右下角的按钮（后来才出来的过一会儿也让开）；关掉常驻时右下角的气泡收起。没交 fab（旧版网页）不常驻。
+// -左手握手机（486，fab 里 side: "left"）：常驻的按钮在左下角（离左边、底边 16），让开的规矩一样；换边时滑过去（只在那一下有过渡）；
+//   正按着说话时换了手不挪，松手才挪；挂在框上时不受影响。
 // 本机没有 Chrome（或 Edge）时跳过。页面桥用到的 DOM 全是浏览器自己的，所以不用 jsdom 这类模拟（仓库不加依赖）。
 import { fileURLToPath } from "node:url";
 import { type Browser, chromium, type Page } from "playwright-core";
@@ -1690,8 +1692,10 @@ describe.skipIf(!CHROME)("开了 Trusted Types 的网页（响应头 require-tru
 
 // ---------- 右下角常驻的悬浮按钮（浏览侧边栏关着时） ----------
 
-/** 宿主交来侧边栏开合：corner 为真是侧边栏关着（悬浮按钮常驻右下角），inset 是底下再让开多少 */
-const setCorner = (page: Page, corner: boolean, inset = 0) => callJson(page, "texts", JSON.stringify({ fab: { corner, inset } }));
+/** 宿主交来侧边栏开合：corner 为真是侧边栏关着（悬浮按钮常驻右下角），inset 是底下再让开多少；side 是 left 时常驻在左下角（左手握手机） */
+const setCorner = (page: Page, corner: boolean, inset = 0, side?: "left") => callJson(page, "texts", JSON.stringify({ fab: { corner, inset, ...(side ? { side } : {}) } }));
+/** 按钮上有没有换边的过渡 */
+const fabSliding = (page: Page) => page.evaluate(() => (window as unknown as { peekRoot: ShadowRoot }).peekRoot.querySelector(".fab")!.classList.contains("slide"));
 /** 按钮在不在、在哪（看得见才有） */
 async function fabAt(page: Page): Promise<Box | undefined> {
   return (await fabOn(page)) ? rectIn(page, ".fab") : undefined;
@@ -1865,6 +1869,97 @@ describe.skipIf(!CHROME)("右下角常驻的悬浮按钮（窄屏 390）", () =>
     await page.waitForTimeout(150);
     expect((await postedOf(page)).filter((m) => m.type === "element").at(-1)).toMatchObject({ element: null });
     expect(await fabAt(page)).toMatchObject(CORNER_390);
+    await page.close();
+  });
+
+  test("左手握手机（side: left）：常驻的按钮在左下角（离左边、底边 16），让开手势区、网页的底部栏；换回右下角时滑过去，滑完过渡就拿掉", async () => {
+    const page = await open({ width: 390, height: 844, peek: true });
+    const left = { x: 16, y: CORNER_390.y };
+    await setCorner(page, true, 0, "left");
+    await page.waitForTimeout(80);
+    expect(await fabAt(page)).toMatchObject({ ...left, width: 36, height: 36 });
+    // 一开始就在左下角：不算换边，没有过渡
+    expect(await fabSliding(page)).toBe(false);
+    await setCorner(page, true, 30, "left");
+    await page.waitForTimeout(80);
+    expect(await fabAt(page)).toMatchObject({ x: left.x, y: left.y - 30 });
+    await setCorner(page, true, 0, "left");
+    // 网页自己的底部栏（后来才出来的）：隔一阵再量时让开
+    await page.evaluate(() => {
+      const bar = document.createElement("div");
+      bar.id = "site-bar";
+      bar.style.cssText = "position:fixed;left:0;right:0;bottom:0;height:56px;background:#eee";
+      document.body.appendChild(bar);
+    });
+    await page.waitForTimeout(1500);
+    expect(await fabAt(page)).toMatchObject({ x: left.x, y: 844 - 56 - 8 - 36 });
+    await page.evaluate(() => document.getElementById("site-bar")!.remove());
+    await page.waitForTimeout(1500);
+    expect(await fabAt(page)).toMatchObject(left);
+    // 换回右手：这一下滑过去，滑完在右下角、过渡拿掉
+    await setCorner(page, true, 0);
+    await page.waitForTimeout(30);
+    expect(await fabSliding(page)).toBe(true);
+    await page.waitForTimeout(400);
+    expect(await fabSliding(page)).toBe(false);
+    expect(await fabAt(page)).toMatchObject(CORNER_390);
+    await page.close();
+  });
+
+  test("左手握手机时点进文本框：按钮照旧贴着框（和右下角时一样的位置），焦点离开回到左下角", async () => {
+    const page = await open({ width: 390, height: 844, peek: true });
+    await setCorner(page, true);
+    await page.click("#title");
+    await page.waitForTimeout(80);
+    const onRight = (await fabAt(page))!;
+    await tapBlank(page);
+    await page.waitForTimeout(300);
+    await setCorner(page, true, 0, "left");
+    await page.waitForTimeout(400);
+    expect(await fabAt(page)).toMatchObject({ x: 16, y: CORNER_390.y });
+    await page.click("#title");
+    await page.waitForTimeout(80);
+    expect(await fabAt(page)).toMatchObject({ x: onRight.x, y: onRight.y });
+    // 挂在框上时换手：照旧贴着框
+    await setCorner(page, true);
+    await page.waitForTimeout(80);
+    expect(await fabAt(page)).toMatchObject({ x: onRight.x, y: onRight.y });
+    await setCorner(page, true, 0, "left");
+    await tapBlank(page);
+    await page.waitForTimeout(400);
+    expect(await fabAt(page)).toMatchObject({ x: 16, y: CORNER_390.y });
+    await page.close();
+  });
+
+  test("正按着右下角的按钮说话时换成左手：按钮不挪、在听的气泡照旧；松了手才滑到左下角", async () => {
+    const page = await open({ width: 390, height: 844, peek: true });
+    await setCorner(page, true);
+    await page.waitForTimeout(80);
+    const fab = await rectIn(page, ".fab");
+    await page.mouse.move(fab.x + 18, fab.y + 18);
+    await page.mouse.down();
+    await page.waitForTimeout(450);
+    expect(await peekAll(page, ".wave i", "height")).toHaveLength(28);
+    // 按着时按钮缩了一点（:active），比中心
+    const fabCenter = async () => {
+      const box = (await fabAt(page))!;
+      return { x: Math.round(box.x + box.width / 2), y: Math.round(box.y + box.height / 2) };
+    };
+    const rightCenter = { x: CORNER_390.x + 18, y: CORNER_390.y + 18 };
+    await setCorner(page, true, 0, "left");
+    await page.waitForTimeout(400);
+    expect(await fabCenter()).toEqual(rightCenter);
+    expect(await fabSliding(page)).toBe(false);
+    // 上滑进"松开取消"也照旧不挪
+    await page.mouse.move(fab.x + 18, fab.y + 18 - 70);
+    await page.waitForTimeout(100);
+    expect(await fabCenter()).toEqual(rightCenter);
+    await page.mouse.up();
+    await page.waitForTimeout(30);
+    expect(await fabSliding(page)).toBe(true);
+    await page.waitForTimeout(400);
+    expect(await fabAt(page)).toMatchObject({ x: 16, y: CORNER_390.y });
+    expect((await postedOf(page)).filter((m) => m.type === "corner-voice").map((m) => m.phase)).toEqual(["press", "start", "cancel"]);
     await page.close();
   });
 

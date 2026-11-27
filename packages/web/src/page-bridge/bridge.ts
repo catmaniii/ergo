@@ -44,6 +44,8 @@
 // 看得见的部分的右下角（placeCornerButton：让开宿主说的手势区 fab.inset、网页的安全区、网页自己固定在屏幕上的底部栏和按钮），不然不显示。
 // 右下角的按钮就是同一个按钮：大小、样子、点一下打字、按住说话都一样，报 corner-open、corner-voice（带这一页，不带框），气泡的 fieldId 是
 // PAGE_CORNER_ID、贴着按钮放（在它上面）。只有它在时不每帧对位置：看得见的部分变了、用户滚了页面、隔一阵（网页的底部栏后来才出来）再量。
+// 左手握手机时（486，鸿蒙的智感握姿，宿主随 fab 交来 side: "left"）常驻的按钮摆到左下角，让开的规矩一样；换边时滑过去（很短的过渡），
+// 正按着（说话、"松开取消"）时不挪，松手再挪；挂在框上、让给圆钮时不受影响。
 // 用到的内置函数（JSON、原型上的 setter、DataTransfer、File、atob……）都在注入的那一刻记下来，网页的脚本之后再改它们也碍不着。
 import type { PageField, PageFieldKind } from "@ergo/protocol";
 import { BUBBLE_STYLE, bubbleViewOf, createBubble, nameTagStyle } from "./bubble.ts";
@@ -53,7 +55,24 @@ import { createFab, FAB_STYLE } from "./fab.ts";
 import { createMapChips, MAP_CHIPS_STYLE } from "./map-chips.ts";
 import { createPickWindow, PICK_STYLE, pickViewOf } from "./pick.ts";
 import { PAGE_CORNER_ID, type PageBridgeApi, type PageBridgeEvent, type PageBridgeMark, type PageBubbleAction, type PageBubbleView, type PageInfo, type PageNamedText, type PagePickView } from "./protocol.ts";
-import { BUBBLE_GAP, BUTTON_SIZE, cleanLabel, FIELD_VALUE_MAX, type FabSpot, fabSpot, inVoiceCancelZone, isSensitiveField, placeButton, placeCornerButton, type Rect, TEXT_INPUT_TYPES, tidyPageText } from "./rules.ts";
+import {
+  BUBBLE_GAP,
+  BUTTON_SIZE,
+  cleanLabel,
+  CORNER_SLIDE_MS,
+  type CornerSide,
+  FIELD_VALUE_MAX,
+  type FabSpot,
+  fabSpot,
+  inVoiceCancelZone,
+  isSensitiveField,
+  placeButton,
+  placeCornerButton,
+  type Rect,
+  sideAfter,
+  TEXT_INPUT_TYPES,
+  tidyPageText,
+} from "./rules.ts";
 import { bridgeTextsOf, createBridgeTexts } from "./texts.ts";
 
 /** 一页最多列多少个框（和协议的 PAGE_FIELDS_MAX 一样；这里不引用协议包的值，页面桥的脚本里只有类型） */
@@ -84,10 +103,13 @@ const CORNER_SCROLL_MS = 250;
 /** 量网页自己固定在屏幕上的东西：每个点往上找几层（position: fixed / sticky 的那一层） */
 const CORNER_PROBE_DEPTH = 12;
 
-// 按钮的样子在 fab.ts（地图的二狗按钮也用）；safe-probe 量网页的安全区（手势区）有多高
+// 按钮的样子在 fab.ts（地图的二狗按钮也用）；slide 是常驻的按钮换边时滑过去（只在换边那一下加上，跟着框走时不拖后腿）；
+// safe-probe 量网页的安全区（手势区）有多高
 const STYLE = `
 :host { all: initial; }
 ${FAB_STYLE}
+.fab.slide { transition: left ${CORNER_SLIDE_MS}ms ease, top ${CORNER_SLIDE_MS}ms ease, transform .12s ease; }
+@media (prefers-reduced-motion: reduce) { .fab.slide { transition: transform .12s ease; } }
 .safe-probe { position: fixed; left: 0; bottom: 0; width: 0; height: env(safe-area-inset-bottom, 0px); visibility: hidden; pointer-events: none; }
 ${BUBBLE_STYLE}
 ${MAP_CHIPS_STYLE}
@@ -460,6 +482,10 @@ export function installPageBridge(win: BridgeWindow, nonce: string, post: (json:
   /** 宿主交来的：没挂在框上时常驻右下角（浏览侧边栏关着）、底下再让开多少（手势区） */
   let corner = false;
   let cornerInset = 0;
+  /** 常驻的按钮这一刻在哪一边、宿主要的是哪一边（左手握手机时左下角；正按着时先不换，见 applySide）；换边时滑过去的计时 */
+  let cornerSide: CornerSide = "right";
+  let wantedSide: CornerSide = "right";
+  let slideTimer: number | undefined;
   /** 按钮这一刻在哪（place 定的）：贴着框（或让给圆钮）、在右下角、不显示 */
   let spot: FabSpot = "none";
   /** 右下角的位置（量网页自己固定在屏幕上的东西要读布局，不每帧量）：看得见的部分变了、要重量（stale）时才再算 */
@@ -521,16 +547,16 @@ export function installPageBridge(win: BridgeWindow, nonce: string, post: (json:
    */
   const cornerAt = (area: Rect): { x: number; y: number } => {
     const inset = Math.max(cornerInset, safeBottom());
-    const key = `${Math.round(area.left)},${Math.round(area.top)},${Math.round(area.right)},${Math.round(area.bottom)},${Math.round(inset)}`;
+    const key = `${cornerSide},${Math.round(area.left)},${Math.round(area.top)},${Math.round(area.right)},${Math.round(area.bottom)},${Math.round(inset)}`;
     if (!cornerStale && cornerCache?.key === key) return cornerCache.at;
     cornerStale = false;
     const obstacles: Rect[] = [];
-    let at = placeCornerButton(area, inset, obstacles);
+    let at = placeCornerButton(area, inset, obstacles, BUTTON_SIZE, cornerSide);
     for (let round = 0; round < 3; round++) {
       const more = fixedOver({ left: at.x, top: at.y, right: at.x + BUTTON_SIZE, bottom: at.y + BUTTON_SIZE }, area);
       if (more.length === 0) break;
       obstacles.push(...more);
-      const next = placeCornerButton(area, inset, obstacles);
+      const next = placeCornerButton(area, inset, obstacles, BUTTON_SIZE, cornerSide);
       if (next.y === at.y) break;
       at = next;
     }
@@ -639,11 +665,36 @@ export function installPageBridge(win: BridgeWindow, nonce: string, post: (json:
   };
 
   /**
-   * 宿主交来的右下角常驻（随 texts 的 fab）：变了按钮跟着出现、消失（圆钮、框上的不受影响）；不常驻了而气泡是右下角那个按钮的
-   * （没在听）就收起——用户打开了侧边栏，在那边说
+   * 常驻的按钮换到宿主要的那一边（左手握手机时左下角）：正按着（说话、"松开取消"）时不挪，松手时再来一次（finish）。换了回 true：
+   * 位置要重算；按钮正在角上的话这一下滑过去
    */
-  const setCorner = (on: boolean, inset: number) => {
-    if (on === corner && inset === cornerInset) return;
+  const applySide = (): boolean => {
+    const next = sideAfter(cornerSide, wantedSide, press !== undefined);
+    if (next === cornerSide) return false;
+    cornerSide = next;
+    cornerStale = true;
+    if (spot === "corner") {
+      fab.classList.add("slide");
+      if (slideTimer !== undefined) clearTimer(slideTimer);
+      slideTimer = setTimer(() => {
+        slideTimer = undefined;
+        fab.classList.remove("slide");
+      }, CORNER_SLIDE_MS + 60);
+    }
+    return true;
+  };
+
+  /**
+   * 宿主交来的右下角常驻（随 texts 的 fab）：变了按钮跟着出现、消失（圆钮、框上的不受影响）；不常驻了而气泡是右下角那个按钮的
+   * （没在听）就收起——用户打开了侧边栏，在那边说。side 是常驻的按钮要在哪一边（左手握手机时 left）
+   */
+  const setCorner = (on: boolean, inset: number, side: CornerSide) => {
+    wantedSide = side;
+    const moved = applySide();
+    if (on === corner && inset === cornerInset) {
+      if (moved) startTracking();
+      return;
+    }
     corner = on;
     cornerInset = inset;
     cornerStale = true;
@@ -966,6 +1017,8 @@ export function installPageBridge(win: BridgeWindow, nonce: string, post: (json:
     const cancel = how === "cancel" || press.cancel;
     press = undefined;
     if (timer !== undefined) clearTimer(timer);
+    // 按着的时候握手机的手换了：松了手再挪过去
+    if (applySide()) startTracking();
     const command = onCorner ? undefined : commandOf();
     if (!onCorner && !command) return;
     const target = command ? command.field.id : PAGE_CORNER_ID;
@@ -1188,9 +1241,9 @@ export function installPageBridge(win: BridgeWindow, nonce: string, post: (json:
         mapChips.relabel();
         bubble.relabel();
         pickWindow.relabel();
-        // 右下角常驻（浏览侧边栏关着）随这几句交来；没交（旧版网页）是不常驻
+        // 右下角常驻（浏览侧边栏关着）随这几句交来，左手握手机时多一个 side（左下角）；没交（旧版网页）是不常驻
         const fabLook = texts.fab();
-        setCorner(fabLook?.corner === true, fabLook?.inset ?? 0);
+        setCorner(fabLook?.corner === true, fabLook?.inset ?? 0, fabLook?.side ?? "right");
       }
       return reply({ ok: true });
     },

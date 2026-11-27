@@ -16,6 +16,7 @@ import {
 } from "./native-app.ts";
 import type { AppUpdateScope } from "./native-app-update.ts";
 import type { NativeBrowserScope } from "./native-browser.ts";
+import type { HoldingHandScope } from "./native-hand.ts";
 import type { NativeVoiceScope } from "./native-voice.ts";
 import { pageBack } from "./page-back.ts";
 import { pageTheme } from "./page-theme.ts";
@@ -26,7 +27,7 @@ let detected: { app: NativeApp | undefined } | undefined;
 export function pageNativeApp(): NativeApp | undefined {
   // 没有页面（组件在 Node 里只画样子）：不在 App 里
   if (typeof window === "undefined") return undefined;
-  detected ??= { app: detectNativeApp(window as { ergoNative?: unknown } & NativeVoiceScope & NativeBrowserScope & AppUpdateScope) };
+  detected ??= { app: detectNativeApp(window as { ergoNative?: unknown } & NativeVoiceScope & NativeBrowserScope & AppUpdateScope & HoldingHandScope) };
   return detected.app;
 }
 

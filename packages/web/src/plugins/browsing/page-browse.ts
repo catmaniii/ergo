@@ -16,7 +16,8 @@
 // 气泡、挑图片窗口里说到助理用用户起的名字、画成名字标签——usePageButtonSync 把 store 里的名字、换了语言告诉气泡那一层
 // 和挑图片窗口，视觉风格（连同主色）变了把名字标签的颜色告诉气泡那一层（随页面桥自己的那几句重交）。
 // 悬浮按钮常驻网页右下角（浏览侧边栏关着时，开着时只在选中的框旁边）：侧边栏开合、右下角要让开的手势区（BrowsePage 量好告诉这里，
-// setBrowseFabInset）变了也告诉气泡那一层，随页面桥自己的那几句交过去（fab）。
+// setBrowseFabInset）变了也告诉气泡那一层，随页面桥自己的那几句交过去（fab）。鸿蒙 App 里左手握手机时（486，app/page-hand.ts）
+// fab 里多一个 side: "left"，常驻的按钮摆到左下角；握手机的手、开关变了同样重交。
 // 是浏览插件的（网页插件 plugins/browsing/plugin.tsx）：开场接上（connectBrowsing）由插件第一次装上时做（组合根建插件宿主时把
 // 页面的连接和 HTTP 交给插件，ctx.page）；插件装上、停用跟着变（turnBrowsingOn：页面里的外链改不改到"浏览"里打开、内置浏览器在
 // App 里开不开原生浏览器；停用时 App 接住的主页面外链交给系统浏览器——App 那边 attach 了收不回来，鸿蒙 App 不用改）。
@@ -53,6 +54,8 @@ import { ElementFiles } from "./element-files.ts";
 import type { Connection } from "../../app/connection.ts";
 import { type BridgeLook, nameTagColors, PageBubbleSync } from "./page-bubble.ts";
 import { PageCommands, pageVoiceOver } from "./page-commands.ts";
+import { fabSideOf } from "../../app/native-hand.ts";
+import { pageHoldingHand } from "../../app/page-hand.ts";
 import { pageNativeApp } from "../../app/page-native.ts";
 import { pageVoicePlayer } from "../../app/page-voice.ts";
 import { PagePickSync } from "./page-pick.ts";
@@ -286,6 +289,9 @@ let mapAvailable = false;
 /** 右下角的悬浮按钮底下再让开多少（BrowsePage 量的：宽屏网页延伸到手势条底下时那一截） */
 let fabInset = 0;
 
+/** 常驻的悬浮按钮在哪一边（486）：左手握手机时 left；不在鸿蒙 App 里、旧版 App 一直是 right */
+const fabSideNow = () => fabSideOf(pageHoldingHand()?.snapshot());
+
 /**
  * 页面桥的外观：名字、名字标签的颜色、只能打字；有浏览侧边栏时还有悬浮按钮常驻右下角没有（侧边栏关着为真）和让开多少。
  * 没有侧边栏（旧版 App）不说，页面桥照旧不常驻（右下角的按钮发消息要侧边栏那一份的浏览器编号）
@@ -294,7 +300,7 @@ const pageLook = (): BridgeLook => ({
   name: assistantNameNow(),
   ...(tagColors ? { tag: tagColors } : {}),
   ...(voiceAvailable ? {} : { typeOnly: true }),
-  ...(side ? { corner: !side.snapshot().open, inset: fabInset } : {}),
+  ...(side ? { corner: !side.snapshot().open, inset: fabInset, ...(fabSideNow() === "left" ? { side: "left" as const } : {}) } : {}),
   ...(mapAvailable ? { map: true } : {}),
 });
 
@@ -368,6 +374,8 @@ export function connectPageCommands(http: Pick<DaemonHttp, "pageVoice" | "mapFin
     look: pageLook,
   });
   bubbleSync = bubble;
+  // 握手机的手换了、开关拨了：常驻的按钮换边（随页面桥自己的那几句重交，一样的不重交）
+  pageHoldingHand()?.subscribe(() => bubble.lookChanged());
   created.setVoice(voiceAvailable);
   browser.subscribe((event) => {
     created.handle(event);

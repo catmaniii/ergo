@@ -474,7 +474,8 @@ function MapScreen({ item, sub, navigate, onBack }: { item: string | undefined; 
             notice={here.note === undefined ? undefined : { text: here.note, onClose: here.busy ? undefined : here.closeNote }}
           />
           <LocateButton here={here} />
-          <MapFab talk={talk} chatOpen={chatOpen} stageRef={stageRef} dock={dock} onExpand={() => layout.setChatOpen(true)} />
+          {/* 左手握手机时二狗按钮在左下角（486）：宽的时候左边那一栏开着，摆在那一栏右边 */}
+          <MapFab talk={talk} chatOpen={chatOpen} stageRef={stageRef} dock={dock} leftRoom={panelShown && wide ? FOOTPRINT_PANEL_W : 0} onExpand={() => layout.setChatOpen(true)} />
           {!drawnMode && (
             <FootprintPanel
               fp={fp}

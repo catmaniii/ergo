@@ -236,7 +236,23 @@ export function fabSpot(at: { selected: boolean; sideOpen: boolean }): FabSpot {
   return at.sideOpen ? "none" : "corner";
 }
 
-/** 右下角的按钮离右边、底边多远（CSS 像素）：照谷歌地图右下角的按钮 */
+/**
+ * 常驻的按钮在哪一边的下角（486，智感握姿）：左手握手机时 left（左下角），别的时候（右手握、双手握、没握着、不知道、开关关着）right。
+ * 浏览和地图共用
+ */
+export type CornerSide = "left" | "right";
+
+/**
+ * 按钮这一刻摆在哪一边：正按着（说话、"松开取消"，点一下没松手也算）时不挪，照旧是现在那一边；松了手才换到要的那一边
+ */
+export function sideAfter(current: CornerSide, wanted: CornerSide, pressing: boolean): CornerSide {
+  return pressing ? current : wanted;
+}
+
+/** 换边时按钮滑过去多久（毫秒）：很短，不要一闪 */
+export const CORNER_SLIDE_MS = 220;
+
+/** 右下角的按钮离右边、底边多远（CSS 像素）：照谷歌地图右下角的按钮；在左下角时离左边、底边一样远 */
 export const CORNER_GAP = 16;
 /** 让开网页自己的底部栏、悬浮按钮时最多往上挪看得见的部分的几成：再高就不让了（盖住一点，不跑到屏幕中间去） */
 export const CORNER_LIFT_SHARE = 0.4;
@@ -247,10 +263,10 @@ const CORNER_CLEARANCE = 8;
  * 右下角的按钮摆在哪（左上角，视口坐标）：area 是看得见的部分；inset 是底下再让开多少（系统手势区：网页延伸到手势条底下时那一截）；
  * obstacles 是网页自己固定在屏幕上的东西（底部栏、右下角的客服按钮……，宿主量好的视口坐标）——盖住按钮的就挪到它上面，
  * 挪了再看有没有盖住的，最多往上挪看得见的部分的 CORNER_LIFT_SHARE；挪不下就留在原处（盖住一点，不跑到屏幕中间）。
- * 按钮不拖动，固定在右下角
+ * side 是 left 时摆在左下角（离左边 CORNER_GAP），让开的规矩一样。按钮不拖动，固定在那个角上
  */
-export function placeCornerButton(area: Rect, inset = 0, obstacles: readonly Rect[] = [], size = BUTTON_SIZE): { x: number; y: number } {
-  const x = Math.max(area.left + EDGE, area.right - CORNER_GAP - size);
+export function placeCornerButton(area: Rect, inset = 0, obstacles: readonly Rect[] = [], size = BUTTON_SIZE, side: CornerSide = "right"): { x: number; y: number } {
+  const x = side === "left" ? Math.max(area.left + EDGE, Math.min(area.left + CORNER_GAP, area.right - EDGE - size)) : Math.max(area.left + EDGE, area.right - CORNER_GAP - size);
   const base = Math.max(area.top + EDGE, area.bottom - CORNER_GAP - Math.max(0, inset) - size);
   const highest = Math.max(area.top + EDGE, base - (area.bottom - area.top) * CORNER_LIFT_SHARE);
   let y = base;

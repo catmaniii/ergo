@@ -424,6 +424,20 @@ describe("右下角常驻的悬浮按钮（浏览侧边栏关着时）", () => {
     look = { ...look, corner: true, inset: 20 };
     sync.lookChanged();
     expect(page.sentTexts.at(-1)?.fab).toEqual({ corner: true, inset: 20 });
+    // 鸿蒙 App 里左手握手机（486）：重交，多一个 side: left；换回右手去掉
+    look = { ...look, side: "left" };
+    sync.lookChanged();
+    expect(page.sentTexts.at(-1)?.fab).toEqual({ corner: true, inset: 20, side: "left" });
+    look = { ...look, side: undefined };
+    sync.lookChanged();
+    expect(page.sentTexts.at(-1)?.fab).toEqual({ corner: true, inset: 20 });
+  });
+
+  test("页面桥认交来的 side（486）：只认 left，别的当右下角（不写）", () => {
+    expect(bridgeTextsOf({ fab: { corner: true, inset: 0, side: "left" } })?.fab).toEqual({ corner: true, inset: 0, side: "left" });
+    expect(bridgeTextsOf({ fab: { corner: true, inset: 0, side: "right" } })?.fab).toEqual({ corner: true, inset: 0 });
+    expect(bridgeTextsOf({ fab: { corner: true, inset: 0, side: "middle" } })?.fab).toEqual({ corner: true, inset: 0 });
+    expect(bridgeTexts({ name: "二狗", side: "left" }).fab).toBeUndefined();
   });
 });
 

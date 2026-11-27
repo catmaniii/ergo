@@ -10,6 +10,7 @@
 // - 没交来（旧版网页）用默认的名字"二狗"、经典风格的颜色（bubble.ts 的样式表里写着）。
 // 悬浮按钮常驻右下角（fab：浏览侧边栏关着时 corner 为真；inset 是右下角底下再让开多少）也随这几句交来——和名字、颜色一样是二狗的网页
 // 交给页面桥的外观，不另加页面桥的操作：两个 App 的操作白名单都不用改，只是页面桥重新打包进 App。旧版页面桥不认 fab，照旧不常驻。
+// 鸿蒙 App 认出左手握手机时（486，智感握姿）fab 里多一个 side: "left"，常驻的按钮摆到左下角；没有 side 是右下角。
 // 选中的地址旁边给不给"在地图上看""怎么去"（map：二狗的网页能接这两个动作——地图插件开着、网页够新，447）也随这几句交来；
 // 没交来（旧版网页、守护进程还没有"在地图上看"的接口）不给。
 import ZH from "../../../protocol/locales/zh-CN/bridge.json" with { type: "json" };
@@ -46,11 +47,12 @@ export interface BridgeAssistant {
 
 /**
  * 悬浮按钮怎么摆（二狗的网页交来的）：corner 没挂在框上时常驻右下角（浏览侧边栏关着）；inset 是右下角底下再让开多少
- * （CSS 像素：宽屏上网页延伸到了手势条底下时那一截）
+ * （CSS 像素：宽屏上网页延伸到了手势条底下时那一截）；side 是 left 时常驻的按钮摆在左下角（左手握手机），没有是右下角
  */
 export interface BridgeFabLook {
   corner: boolean;
   inset: number;
+  side?: "left";
 }
 
 /** 二狗的网页交来的：key → 当前语言的句子（说到助理的那几句名字已经换好）；还有 assistant、fab，能不能接地图那两个动作（map） */
@@ -95,13 +97,13 @@ function assistantOf(value: unknown): BridgeAssistant | undefined {
 /** 右下角的按钮让开多少最多认多少（宿主是可信的，这里只防写错） */
 const INSET_MAX = 400;
 
-/** 交来的悬浮按钮怎么摆：corner 要是布尔；inset 不是数当 0，夹在 0–400 */
+/** 交来的悬浮按钮怎么摆：corner 要是布尔；inset 不是数当 0，夹在 0–400；side 只认 left（别的都是右下角） */
 function fabLookOf(value: unknown): BridgeFabLook | undefined {
   if (typeof value !== "object" || value === null) return undefined;
   const v = value as Record<string, unknown>;
   if (typeof v.corner !== "boolean") return undefined;
   const inset = typeof v.inset === "number" && Number.isFinite(v.inset) ? Math.max(0, Math.min(INSET_MAX, Math.round(v.inset))) : 0;
-  return { corner: v.corner, inset };
+  return { corner: v.corner, inset, ...(v.side === "left" ? { side: "left" as const } : {}) };
 }
 
 /** 交来的（JSON 解出来的）：只收认得的 key、是字符串的句子，和助理、悬浮按钮怎么摆；什么都没有是 undefined */

@@ -52,10 +52,12 @@ export interface BridgeLook {
   typeOnly?: boolean;
   /**
    * 悬浮按钮常驻网页右下角（浏览侧边栏关着）；没给（没有浏览侧边栏）不交，页面桥照旧不常驻。
-   * inset 是右下角底下再让开多少（宽屏网页延伸到手势条底下时那一截，CSS 像素）
+   * inset 是右下角底下再让开多少（宽屏网页延伸到手势条底下时那一截，CSS 像素）；side 是 left 时常驻的按钮在左下角
+   * （鸿蒙 App 里左手握手机，486），没给是右下角
    */
   corner?: boolean;
   inset?: number;
+  side?: "left";
   /** 能接"在地图上看""怎么去"（地图插件开着，447）：随这几句告诉页面桥（map），选中的地址旁边才给那两个按钮 */
   map?: boolean;
 }
@@ -73,7 +75,7 @@ export function bridgeTexts(look: BridgeLook = { name: defaultAssistantName() })
     templates["bridge.fab.label"] = t("app.pageCommands.fabTypeOnly");
   }
   texts.assistant = { name: look.name, ...(look.tag ? { tag: look.tag } : {}), templates };
-  if (look.corner !== undefined) texts.fab = { corner: look.corner, inset: Math.max(0, Math.round(look.inset ?? 0)) };
+  if (look.corner !== undefined) texts.fab = { corner: look.corner, inset: Math.max(0, Math.round(look.inset ?? 0)), ...(look.side === "left" ? { side: "left" as const } : {}) };
   if (look.map) texts.map = true;
   return texts;
 }

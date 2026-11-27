@@ -11,10 +11,11 @@
 //   超过上限时先列哪些（屏幕上看得见的、上半屏的优先，再按离屏幕远近；交出去的照页面上的先后）、哪些 target 会开新窗口。
 // -哪些种类是框（文本框、上传框、下拉框）、现在的值怎么截（空白并成一个、前 40 字、空的不写）、下拉框的选项怎么收拾。
 // - 悬浮按钮这一刻在哪（四种情况：侧边栏开合 × 选没选中）；右下角的按钮摆在哪（离右边、底边 16，让开手势区，网页的底部栏、
-//   右下角的按钮盖住它就挪到上面，最多挪看得见的部分的四成，挪不下留在原处）。
+//   右下角的按钮盖住它就挪到上面，最多挪看得见的部分的四成，挪不下留在原处）；左手握手机时（486）摆在左下角，让开的规矩一样；
+//   正按着时不换边，松手再换。
 // - 选中的地址用地图（447）：选中的字像不像地址（拿不准也给）、交给地图服务查的写法、"在地图上看""怎么去"那一行摆在哪。
 import { describe, expect, test } from "vitest";
-import { BUTTON_SIZE, cleanElementLabel, CORNER_GAP, ELEMENT_LABEL_MAX, elementSourceOf, fabSpot, guessAddress, MAP_CHIPS_GAP, mapQueryOf, offersMapActions, placeCornerButton, placeElementButton, placeMapChips,
+import { BUTTON_SIZE, cleanElementLabel, CORNER_GAP, ELEMENT_LABEL_MAX, elementSourceOf, fabSpot, guessAddress, MAP_CHIPS_GAP, mapQueryOf, offersMapActions, placeCornerButton, placeElementButton, placeMapChips, sideAfter,
   BUBBLE_EDGE,
   BUBBLE_GAP,
   BUBBLE_MAX_HEIGHT,
@@ -405,6 +406,34 @@ describe("右下角的按钮摆在哪", () => {
     const bar = { left: 0, top: 780, right: 390, bottom: 844 };
     const help = { left: 320, top: 700, right: 380, bottom: 760 };
     expect(placeCornerButton(phone, 0, [bar, help])).toEqual({ x: corner.x, y: 700 - 8 - BUTTON_SIZE });
+  });
+
+  test("左手握手机（486）：摆在左下角，离左边、底边各 16；手势区、看得见的部分挪了、网页的底部栏和左下角的按钮照样让开；挪不下留在原处", () => {
+    const left = { x: CORNER_GAP, y: corner.y };
+    expect(placeCornerButton(phone, 0, [], BUTTON_SIZE, "left")).toEqual(left);
+    expect(placeCornerButton(phone, 24, [], BUTTON_SIZE, "left")).toEqual({ x: left.x, y: left.y - 24 });
+    expect(placeCornerButton({ left: 100, top: 200, right: 300, bottom: 600 }, 0, [], BUTTON_SIZE, "left")).toEqual({ x: 116, y: 600 - 16 - BUTTON_SIZE });
+    // 底部栏盖住了：挪到它上面；再碰到左下角网页自己的按钮，再挪
+    const bar = { left: 0, top: 780, right: 390, bottom: 844 };
+    expect(placeCornerButton(phone, 0, [bar], BUTTON_SIZE, "left")).toEqual({ x: left.x, y: 780 - 8 - BUTTON_SIZE });
+    const help = { left: 8, top: 700, right: 64, bottom: 772 };
+    expect(placeCornerButton(phone, 0, [bar, help], BUTTON_SIZE, "left")).toEqual({ x: left.x, y: 700 - 8 - BUTTON_SIZE });
+    // 右下角的东西碍不着左下角
+    const rightButton = { left: 330, top: 790, right: 380, bottom: 840 };
+    expect(placeCornerButton(phone, 0, [rightButton], BUTTON_SIZE, "left")).toEqual(left);
+    // 一大块浮层：不挪，留在原处
+    const sheet = { left: 0, top: 300, right: 390, bottom: 844 };
+    expect(placeCornerButton(phone, 0, [sheet], BUTTON_SIZE, "left")).toEqual(left);
+    // 窄得放不下边距：不出看得见的部分
+    expect(placeCornerButton({ left: 0, top: 0, right: 40, bottom: 400 }, 0, [], BUTTON_SIZE, "left").x).toBe(4);
+  });
+
+  test("换边：正按着（说话、松开取消，点一下没松手也算）时照旧在原来那一边，松手才换到要的那一边", () => {
+    expect(sideAfter("right", "left", false)).toBe("left");
+    expect(sideAfter("right", "left", true)).toBe("right");
+    expect(sideAfter("left", "right", true)).toBe("left");
+    expect(sideAfter("left", "right", false)).toBe("right");
+    expect(sideAfter("left", "left", true)).toBe("left");
   });
 
   test("要挪得比看得见的部分的四成还高（网页底部一大块浮层）就不挪，留在原处", () => {
