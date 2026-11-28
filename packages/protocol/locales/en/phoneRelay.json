@@ -1,0 +1,19 @@
+{
+  "phoneRelay.tool": "Ask you to handle a web page on your phone",
+  "phoneRelay.notify.title": "{agent} needs you on {site}",
+  "phoneRelay.notify.hidden": "A web page needs you",
+  "phoneRelay.siteUnknown": "a web page",
+  "phoneRelay.card.text": "{agent} needs you on {site}: {ask} (open ergo and tap \"Handle it\" to do it yourself on your phone)",
+  "phoneRelay.card.ended": "The page {agent} asked you to handle on {site}: {outcome}",
+  "phoneRelay.outcome.done": "Done",
+  "phoneRelay.outcome.cannot": "Not done (you said you couldn't)",
+  "phoneRelay.outcome.timeout": "Timed out before you handled it",
+  "phoneRelay.outcome.cancelled": "Cancelled",
+  "phoneRelay.outcome.user": "You took over in ego on your computer",
+  "phoneRelay.outcome.failed": "Couldn't bring the page to your phone",
+  "phoneRelay.gone": "This remote takeover has ended",
+  "phoneRelay.elsewhere": "Being handled on another device",
+  "phoneRelay.agent.task": "The owner of task \"{title}\"",
+  "phoneRelay.agent.project": "The owner of project \"{name}\"",
+  "phoneRelay.agent.other": "An agent working in the background"
+}

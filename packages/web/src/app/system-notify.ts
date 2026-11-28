@@ -24,6 +24,8 @@ export interface SystemNotice {
   readonly body: string;
   /** 点了去哪：页面地址（#/inbox/<事项>、#/secretary/at/<消息>……） */
   readonly route: string;
+  /** 通知里不显示内容开着时正文换成的那句（远程接手写"有个网页要你来一下"，488）；不给用固定的那句 */
+  readonly hiddenBody?: string;
 }
 
 /** 标题、正文最多多少字（含末尾的省略号）：通知栏里本来也只露一两行，太长的截短 */
@@ -61,9 +63,9 @@ export function hiddenNoticeWords(title: string | undefined): HiddenNoticeWords 
   return { title: title ?? t("app.systemNotify.hiddenTitle"), body: t("app.systemNotify.hiddenBody") };
 }
 
-/** 换掉标题、正文；id、地址不变（同一件事照旧只发一条，点了照旧去那一项） */
+/** 换掉标题、正文（这一条自己给了换成哪句的用它的）；id、地址不变（同一件事照旧只发一条，点了照旧去那一项） */
 export function hideNoticeContent(notice: SystemNotice, words: HiddenNoticeWords): SystemNotice {
-  return { ...notice, title: words.title, body: words.body };
+  return { ...notice, title: words.title, body: notice.hiddenBody ?? words.body };
 }
 
 /**
@@ -72,8 +74,12 @@ export function hideNoticeContent(notice: SystemNotice, words: HiddenNoticeWords
  * 名字占位换成名字本身（plain）
  */
 export function alertNotice(alert: PageAlert, plain: (text: string) => string): SystemNotice {
-  const route = alert.secretary ? toHash({ tab: "secretary", at: alert.secretary.at }) : toHash(alert.itemId ? { tab: "inbox", itemId: alert.itemId } : { tab: "inbox" });
-  return { id: alert.id, title: plain(alert.title), body: plain(alert.body ?? ""), route };
+  const route = alert.secretary
+    ? toHash({ tab: "secretary", at: alert.secretary.at })
+    : alert.route && isNoticeRoute(alert.route)
+      ? alert.route
+      : toHash(alert.itemId ? { tab: "inbox", itemId: alert.itemId } : { tab: "inbox" });
+  return { id: alert.id, title: plain(alert.title), body: plain(alert.body ?? ""), route, ...(alert.hiddenBody ? { hiddenBody: alert.hiddenBody } : {}) };
 }
 
 /** 浏览器通知用到的那一点（页面上是 window.Notification） */

@@ -96,6 +96,9 @@ const PAGES = [
   // 设置里删除素材的旧地址：跳到记忆 · 素材
   "#/more/materials",
   "#/more/materials/mat-fake-recent-1",
+  // 远程接手（488）：原型里那一次（假画面现画的），和没有这一次的
+  "#/relay/r-demo-relay",
+  "#/relay/r-no-such",
 ];
 
 /**
@@ -131,6 +134,8 @@ const EN_DONE: { hash: string; selector: string; except?: string; wideOnly?: boo
   // 处理过的卡在对话里收成一行，卡上处理过的结果在详情里：先点开那一行（open）
   { hash: "#/projects/p-ledger/chat", selector: ".auth-result", open: '.chat-line[data-card-type="mcp_change"]' },
   { hash: "#/inbox", selector: ".notify-permission" },
+  // 远程接手那一页（488）：按钮、输入框、提示（要你做什么那一句是 agent 写的，不查）
+  { hash: "#/relay/r-demo-relay", selector: ".topbar, .relay-type, .relay-finish" },
   // 待办通知的动作按钮：存的是中文原字（按字认），显示时换成当前语言（协议包的 inboxActionText）
   { hash: "#/inbox/i-sjob", selector: ".auth-actions" },
   { hash: "#/inbox/i-backup", selector: ".auth-actions" },

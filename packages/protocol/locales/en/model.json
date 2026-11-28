@@ -115,5 +115,6 @@
   "model.cards.type.scheduleTask": "Scheduled task",
   "model.cards.type.skillChange": "Skill change",
   "model.cards.type.map": "Map",
-  "model.cards.type.folderGrantRequest": "Folder grant request"
+  "model.cards.type.folderGrantRequest": "Folder grant request",
+  "model.cards.type.phoneRelay": "Remote takeover"
 }

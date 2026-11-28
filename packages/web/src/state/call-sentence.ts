@@ -128,6 +128,8 @@ export const TOOL_LABELS: Readonly<Record<string, string>> = labelTable(
     request_mcp_change: "state.callSentence.tool.request_mcp_change",
     // 申请目录授权（464：只出申请卡）
     request_folder_grant: "state.callSentence.tool.request_folder_grant",
+    // 请你在手机上处理 ego 里的一页（488：远程接手）
+    ego_ask_user: "state.callSentence.tool.ego_ask_user",
     // 秘书带参调一个登记过的 MCP 工具
     mcp_call: "state.callSentence.tool.mcp_call",
     // 提交 skill

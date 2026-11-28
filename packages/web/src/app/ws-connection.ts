@@ -33,6 +33,9 @@
 // -（浏览侧边栏）：这台设备上浏览器的样子（browser_status）只记最后一次，连着就发，重新订阅上了再发一次（守护进程按连接认浏览器，
 //   连接断了它就当浏览器关了）；守护进程推来的 browser_request（秘书会话频道上的临时事件）不进状态层，交给登记的那一处办，
 //   办完的结果（browser_reply）连着才发、不重发。这两种请求都不带幂等键、不进 outbox。
+// -（远程接手，488）：phone_relay_watch、phone_relay_finish 像只读的查询那样等结果（不进 outbox、断了不重发，页面重连后自己再看）；
+//   手势、不看了只管发；守护进程只推给这条连接的 phone_relay（活动状态频道上的临时事件：画面一帧、另一台设备打开了、结束了）
+//   不进状态层，交给登记的那一处（画面一秒二十来帧，进状态层会让整页跟着重算）。
 import type {
   CardActionRequest,
   Connection,
@@ -67,7 +70,7 @@ import type {
   UpdateWatchCategoriesRequest,
 } from "./connection.ts";
 import { requestErrorText } from "./request-error.ts";
-import { type AccessInfo, type BrowserOutcome, type BrowserReplyParams, type BrowserRequest, type BrowserStatusParams, type CardActionParams, closeReasonText, type ConvertTaskParams, type CreateReminderParams, type DaemonInfo, type DaemonInfoParams, type DeviceBatchActionParams, type DeviceBatchActionResult, EVENT_TYPES, type EventFrame, FRONTEND_PROTOCOL_VERSION, type InboxActionParams, isEphemeralEventType, type MarkReadParams, type Method, METHODS, type NewProjectParams, nowIso, type ProjectActionParams, type ProjectServicesActionParams, type QueuedMessageActionParams, type RequestEffectUndoParams, type RequestEffectUndoResult, type RequestFrame, type ReportAppVersionParams, type RescheduleJobParams, type RescheduleJobResult, type ResetMaintainerParams, type ResponseFrame, type RetryVoiceParams, type RollbackSessionParams, type RollbackSessionResult, type RunJobNowParams, type RunJobNowResult, type ScheduledJobActionParams, type SendMessageParams, type SetProjectVoiceAnnounceParams, type SetProjectVoiceAnnounceResult, type RenameProjectParams, type RenameProjectResult, type SetToolkitParams, type SetVoiceAnnounceParams, type SetVoiceAnnounceResult, type StartTaskParams, type StopReplyParams, type SubscribeParams, type SubscribeResult, type SwitchBranchParams, type SwitchBranchResult, t, type TaskActionParams, type TaskBatchActionParams, type TaskBatchActionResult, type ReminderActionParams, type ReminderActionResult, type UiInput } from "../state/index.ts";
+import { type PhoneRelayEvent, type PhoneRelayFinishParams, type PhoneRelayInfo, type PhoneRelayInputParams, type PhoneRelayLeaveParams, type PhoneRelayWatchParams, type AccessInfo, type BrowserOutcome, type BrowserReplyParams, type BrowserRequest, type BrowserStatusParams, type CardActionParams, closeReasonText, type ConvertTaskParams, type CreateReminderParams, type DaemonInfo, type DaemonInfoParams, type DeviceBatchActionParams, type DeviceBatchActionResult, EVENT_TYPES, type EventFrame, FRONTEND_PROTOCOL_VERSION, type InboxActionParams, isEphemeralEventType, type MarkReadParams, type Method, METHODS, type NewProjectParams, nowIso, type ProjectActionParams, type ProjectServicesActionParams, type QueuedMessageActionParams, type RequestEffectUndoParams, type RequestEffectUndoResult, type RequestFrame, type ReportAppVersionParams, type RescheduleJobParams, type RescheduleJobResult, type ResetMaintainerParams, type ResponseFrame, type RetryVoiceParams, type RollbackSessionParams, type RollbackSessionResult, type RunJobNowParams, type RunJobNowResult, type ScheduledJobActionParams, type SendMessageParams, type SetProjectVoiceAnnounceParams, type SetProjectVoiceAnnounceResult, type RenameProjectParams, type RenameProjectResult, type SetToolkitParams, type SetVoiceAnnounceParams, type SetVoiceAnnounceResult, type StartTaskParams, type StopReplyParams, type SubscribeParams, type SubscribeResult, type SwitchBranchParams, type SwitchBranchResult, t, type TaskActionParams, type TaskBatchActionParams, type TaskBatchActionResult, type ReminderActionParams, type ReminderActionResult, type UiInput } from "../state/index.ts";
 
 /** 浏览器 WebSocket 里用到的那部分（测试换成假的） */
 export interface SocketLike {
@@ -168,6 +171,8 @@ export class WebSocketConnection implements Connection {
   private appVersion: ReportAppVersionParams | undefined;
   /** 办 browser_request 的 */
   private readonly browserListeners = new Set<(request: BrowserRequest) => void>();
+  /** 收远程接手推来的 */
+  private readonly relayListeners = new Set<(event: PhoneRelayEvent) => void>();
   /** 现在这条连接上收到了几帧（任何帧都算）：回到前台后看它有没有动静 */
   private heard = 0;
   /** 回到前台后在等动静 */
@@ -433,6 +438,27 @@ export class WebSocketConnection implements Connection {
     this.fireAndForget(METHODS.browserReply, params);
   }
 
+  phoneRelayWatch(params: PhoneRelayWatchParams): Promise<PhoneRelayInfo> {
+    return this.query<PhoneRelayInfo>(METHODS.phoneRelayWatch, params);
+  }
+
+  phoneRelayInput(params: PhoneRelayInputParams): void {
+    this.fireAndForget(METHODS.phoneRelayInput, params);
+  }
+
+  async phoneRelayFinish(params: PhoneRelayFinishParams): Promise<void> {
+    await this.query<unknown>(METHODS.phoneRelayFinish, params);
+  }
+
+  phoneRelayLeave(params: PhoneRelayLeaveParams): void {
+    this.fireAndForget(METHODS.phoneRelayLeave, params);
+  }
+
+  onPhoneRelay(listener: (event: PhoneRelayEvent) => void): () => void {
+    this.relayListeners.add(listener);
+    return () => void this.relayListeners.delete(listener);
+  }
+
   /** 只管发的请求：不带幂等键、不进 outbox、不重发，没连着就算了；响应不看 */
   private fireAndForget(method: Method, params: unknown): void {
     if (!this.online || !this.socket) return;
@@ -661,6 +687,11 @@ export class WebSocketConnection implements Connection {
       // 秘书的网页工具要这台设备办的事：不进状态层
       if (frame.type === EVENT_TYPES.browserRequest) {
         for (const listener of this.browserListeners) listener(frame.payload as BrowserRequest);
+        return;
+      }
+      // 远程接手的画面这些：不进状态层
+      if (frame.type === EVENT_TYPES.phoneRelay) {
+        for (const listener of this.relayListeners) listener(frame.payload as PhoneRelayEvent);
         return;
       }
       if (!isEphemeralEventType(frame.type)) this.cursors[frame.channel] = Math.max(this.cursors[frame.channel] ?? 0, frame.seq);

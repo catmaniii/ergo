@@ -10926,3 +10926,97 @@ label.pf-suggest-item input {
   font-size: var(--fs-s);
   overflow-wrap: anywhere;
 }
+
+/* 远程接手（488，pages/PhoneRelayPage.tsx）：上面一句要你做什么，中间是电脑上那一页的实时画面（按比例放得下、居中），
+   下面输字的一行、「好了」「弄不了」。画面上不让浏览器自己处理手势（滚动、缩放、长按菜单、拖图片），点、拖都转给那一页 */
+.relay-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px var(--space-page) 16px;
+  overflow-y: auto;
+  /* 下面输字的一行按这一栏的宽度排 */
+  container: page / inline-size;
+}
+.relay-wide .relay-body {
+  width: 100%;
+  max-width: 960px;
+  margin: 0 auto;
+}
+.relay-ask {
+  margin: 0;
+  font-size: var(--fs-m);
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+.relay-screen {
+  position: relative;
+  flex: 1;
+  min-height: 240px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--fill);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-m);
+  overflow: hidden;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+.relay-screen.relay-live {
+  border-color: var(--primary);
+}
+.relay-frame {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  pointer-events: none;
+  -webkit-user-drag: none;
+}
+.relay-note {
+  position: absolute;
+  inset: auto 12px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 14px;
+  text-align: center;
+  font-size: var(--fs-s);
+  color: var(--muted);
+  background: var(--surface);
+  border-radius: var(--radius-m);
+}
+.relay-type {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.relay-type .input {
+  flex: 1 1 180px;
+  min-width: 0;
+}
+.relay-finish {
+  display: flex;
+  gap: 8px;
+}
+.relay-finish .btn {
+  flex: 1;
+  min-height: 44px;
+}
+.relay-card-hint {
+  font-size: var(--fs-s);
+}
+/* 窄的时候：输入框占一整行，发送、退格、回车并排在下一行 */
+@container page (max-width: 560px) {
+  .relay-type .input {
+    flex-basis: 100%;
+  }
+  .relay-type .btn {
+    flex: 1;
+  }
+}

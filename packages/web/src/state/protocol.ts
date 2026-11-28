@@ -1055,6 +1055,21 @@ export { BROWSER_PAGE_TEXT_MAX, browsingLabel, browsingMarkOf, CHOOSER_TEXT, PAG
 // "浏览"的搜索引擎的结果页地址（挪到协议包：守护进程也要拼）
 export { BROWSE_SEARCH_ENGINE_IDS, BROWSE_SEARCH_ENGINES, browseSearchEngineOf, browseSearchUrl, DEFAULT_BROWSE_SEARCH_ENGINE } from "@ergo/protocol";
 export type { BrowseSearchEngineId } from "@ergo/protocol";
+// 远程接手（488）：网页看、点 agent 在 ego 里那一页——请求、推来的画面、这次接手的样子、对话里的远程接手卡
+export type {
+  PhoneRelayCardPayload,
+  PhoneRelayEvent,
+  PhoneRelayFinishParams,
+  PhoneRelayInfo,
+  PhoneRelayInput,
+  PhoneRelayInputParams,
+  PhoneRelayKey,
+  PhoneRelayLeaveParams,
+  PhoneRelayOutcome,
+  PhoneRelayView,
+  PhoneRelayWatchParams,
+} from "@ergo/protocol";
+export { PHONE_RELAY_INPUT_MAX, PHONE_RELAY_OUTCOMES, PHONE_RELAY_TEXT_MAX, phoneRelayRoute } from "@ergo/protocol";
 // 存进二狗的素材："浏览"的 ⋮ 菜单里存一页网页的请求和结果、存下的网页的素材的情境标签
 export type { SaveWebPageBody, SaveWebPageResult } from "@ergo/protocol";
 export { SAVED_WEB_PAGE_CONTEXT } from "@ergo/protocol";

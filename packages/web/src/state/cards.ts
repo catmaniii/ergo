@@ -41,6 +41,7 @@ export const CARD_TYPE_LABEL: Readonly<Record<CardType, string>> = tTable({
   schedule_task: "model.cards.type.scheduleTask",
   map: "model.cards.type.map",
   folder_grant_request: "model.cards.type.folderGrantRequest",
+  phone_relay: "model.cards.type.phoneRelay",
 });
 
 /** 卡片动作处理完以后显示的结果文字 */
@@ -90,8 +91,11 @@ export function cardTypeLabel(type: string): string {
   return isCardType(type) ? CARD_TYPE_LABEL[type] : t("state.chatItems.card");
 }
 
-/** 卡片没处理时等你做什么：确认（默认）、批准、回答、决定（几个选一个）、核对、挑、过目；不用你做决定的（提醒、服务入口）是 null */
-export type CardAsk = "confirm" | "approve" | "answer" | "decide" | "check" | "pick" | "review";
+/**
+ * 卡片没处理时等你做什么：确认（默认）、批准、回答、决定（几个选一个）、核对、挑、过目、亲手处理（远程接手：去那一页弄）；
+ * 不用你做决定的（提醒、服务入口）是 null
+ */
+export type CardAsk = "confirm" | "approve" | "answer" | "decide" | "check" | "pick" | "review" | "handle";
 
 /**
  * 各种卡没处理时等你做什么（没列的、不认识的卡是"确认"）：对话里那一行的状态（chat-look.ts 的 cardStatus），
@@ -118,6 +122,8 @@ export const CARD_ASK: Readonly<Partial<Record<CardType, CardAsk | null>>> = {
   personal_file_suggest: "check",
   interview_files: "check",
   browse_pick: "pick",
+  // 远程接手（488）：去那一页亲手处理
+  phone_relay: "handle",
   progress: "review",
   reminder: null,
   service_entry: null,

@@ -85,6 +85,7 @@
 // - apps.ts：守护进程转发本机服务的页面——/apps/<应用名>/ 的写法、应用名的规矩、前缀约定的环境变量和请求头。
 // - page-commands.ts：网页上下指令——页面桥报的框（选中的框带着框里的内容）、悬浮按钮上说的一段送识别、要交的文件、授权的文件夹（叫这个名字）和列子文件夹。
 // - browsing.ts：浏览侧边栏——侧边栏里、悬浮按钮上发的消息带的网页上下文、设备报的浏览器样子、秘书的网页工具转给设备的请求和结果、网页候选卡。
+// - phone-relay.ts：远程接手（488）——网页看 agent 在 ego 里那一页的画面、转手势、「好了」「弄不了」的请求，只推给在看的那条连接的画面，对话里的远程接手卡。
 // - project-services.ts：项目的服务——上线到哪了、在不在线、入口的说法和能不能点开（守护进程和 Web 共用）。
 // - service-events-schema.ts：项目的服务报事件的请求体；地址、结局的说法在 project-services.ts。
 // - project-ops-mcp-schema.ts：项目自动转的 MCP：转发程序问守护进程的请求体和回话（ADR-0045）。
@@ -249,6 +250,7 @@ export * from "./backup-schema.ts";
 export * from "./apps.ts";
 export * from "./page-commands.ts";
 export * from "./browsing.ts";
+export * from "./phone-relay.ts";
 export * from "./project-services.ts";
 export * from "./service-events-schema.ts";
 export * from "./project-ops-mcp-schema.ts";

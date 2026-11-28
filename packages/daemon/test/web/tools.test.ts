@@ -2,7 +2,7 @@
 // engine 多了 deepseek、browser、tavily；DeepSeek 的结果写长摘要、站点、日期和"优质""权威"的提示，json 给原样的字段；
 // 换了路的写一句说明；DeepSeek 成了的调用（计费的）交给 onBilled 记账，记在发起调用的 agent 名下。
 // 工具说明、能写的 engine 跟着设置里的队列（停用了的、没 key 的不写，Tavily 配了 key 才写）；ego 浏览器 在队列里的位置写进
-// 说明（排第一先用它、排中间/最后什么时候用、停用了别拿它搜、只启用了它时别调 web_search；要登录、过验证码的交给用户）；466：找不到 ego-browser 时写"没装"、去哪装；结果的标题行写明用了哪种；
+// 说明（排第一先用它、排中间/最后什么时候用、停用了别拿它搜、只启用了它时别调 web_search；要登录、过验证码的先用 ego_ask_user 请用户在手机上处理，不行再交给用户，488）；466：找不到 ego-browser 时写"没装"、去哪装；结果的标题行写明用了哪种；
 // 只用 ego 浏览器、指定的方式停用了、试到 ego 浏览器 为止、读网页都没读到时的说法。
 import type { WebMethod } from "@ergo/protocol";
 import { describe, expect, it } from "vitest";
@@ -224,14 +224,14 @@ const found = (engine: "ddg" | "tavily") => fakeWebAccess({ search: () => ({ eng
 const searchKeys = (tools: ReturnType<typeof webTools>) => Object.keys((byName(tools, TOOL.web_search).spec.parameters as { properties: object }).properties);
 
 describe("工具说明、能写的 engine 跟着设置里的队列", () => {
-  it("初始顺序：写明顺序，各种方式都写；ego 浏览器排最后、都没搜成时用它，要登录、过验证码的交给用户", () => {
+  it("初始顺序：写明顺序，各种方式都写；ego 浏览器排最后、都没搜成时用它，要登录、过验证码的先请用户在手机上处理、不行再交给用户", () => {
     const text = webSearchDescription({ queue: ALL, tavily: false }, true);
     expect(text).toContain("用户在设置里排的联网搜索顺序：DeepSeek → 浏览器 → ego 浏览器，排前面的先用。不填 engine 时按这个顺序试，没搜成自动换下一个，结果里写明用了哪种、前面的为什么没成。");
     expect(text).toContain("deepseek：DeepSeek 的搜索接口");
     expect(text).toContain("browser：浏览器真实渲染搜索结果页");
     expect(text).not.toContain("tavily");
     expect(text).toContain("web_search 都没搜成时再用 ego 浏览器（ego-browser 命令：在 bash 里跑脚本，操作用户电脑上的 ego lite，用的是用户登录好的网站；用法见 ego-browser skill，或先在 bash 里跑 ego-browser skill）搜。");
-    expect(text).toContain("用 ego 浏览器时要登录、过验证码的交给用户（task.handOff()，告诉用户去电脑上的 ego 里操作），不猜密码、不绕过验证；ego lite 没开着不用管，跑 ego-browser 时二狗会替用户打开；打不开时命令输出会说原因，照着请用户自己打开。");
+    expect(text).toContain("用 ego 浏览器时遇到验证码、滑块、短信验证码、要用户自己登录的页面：先调 ego_ask_user 请用户在手机上亲手处理（调之前别 handOff），它说不行再交给电脑前的用户（task.handOff()，告诉用户去电脑上的 ego 里操作）；不猜密码、不绕过验证；ego lite 没开着不用管，跑 ego-browser 时二狗会替用户打开；打不开时命令输出会说原因，照着请用户自己打开。");
     expect(text).toContain("下载图片、PDF 这类文件，或者要用用户登录好的网站时，用 ego 浏览器或 bash（web_fetch 只读文字、不带登录）。");
   });
 
@@ -259,7 +259,7 @@ describe("工具说明、能写的 engine 跟着设置里的队列", () => {
     );
     const off = webSearchDescription({ queue: ["deepseek", "browser"], tavily: false }, true);
     expect(off).toContain("ego 浏览器在设置里停用了联网搜索：别拿它来搜索；操作网页、下载文件、用用户登录好的网站照旧能用它。");
-    expect(off).toContain("要登录、过验证码的交给用户（task.handOff()");
+    expect(off).toContain("先调 ego_ask_user 请用户在手机上亲手处理（调之前别 handOff），它说不行再交给电脑前的用户（task.handOff()");
     const only = webSearchDescription({ queue: ["ego-browser"], tavily: false }, true);
     expect(only).toContain("用户在设置里只启用了 ego 浏览器来联网搜索：用 ego 浏览器（ego-browser 命令：在 bash 里跑脚本，操作用户电脑上的 ego lite，用的是用户登录好的网站；用法见 ego-browser skill，或先在 bash 里跑 ego-browser skill）搜索、下载，不要调 web_search（会直接回“只用 ego 浏览器”）；读网页可以先用 web_fetch。");
     expect(only).not.toContain("用户在设置里排的联网搜索顺序");
@@ -318,7 +318,7 @@ describe("工具说明、能写的 engine 跟着设置里的队列", () => {
 
   it("只用 ego 浏览器、指定的方式停用了 / 没 key：按出错交回，说清楚怎么办", async () => {
     expect(await searchWith(new OnlyEgoBrowser(true))).toEqual({
-      text: "联网搜索现在只用 ego 浏览器（用户在设置里只启用了它）：用 ego 浏览器（ego-browser 命令：在 bash 里跑脚本，操作用户电脑上的 ego lite，用的是用户登录好的网站；用法见 ego-browser skill，或先在 bash 里跑 ego-browser skill）搜。用 ego 浏览器时要登录、过验证码的交给用户（task.handOff()，告诉用户去电脑上的 ego 里操作），不猜密码、不绕过验证；ego lite 没开着不用管，跑 ego-browser 时二狗会替用户打开；打不开时命令输出会说原因，照着请用户自己打开。",
+      text: "联网搜索现在只用 ego 浏览器（用户在设置里只启用了它）：用 ego 浏览器（ego-browser 命令：在 bash 里跑脚本，操作用户电脑上的 ego lite，用的是用户登录好的网站；用法见 ego-browser skill，或先在 bash 里跑 ego-browser skill）搜。用 ego 浏览器时遇到验证码、滑块、短信验证码、要用户自己登录的页面：先调 ego_ask_user 请用户在手机上亲手处理（调之前别 handOff），它说不行再交给电脑前的用户（task.handOff()，告诉用户去电脑上的 ego 里操作）；不猜密码、不绕过验证；ego lite 没开着不用管，跑 ego-browser 时二狗会替用户打开；打不开时命令输出会说原因，照着请用户自己打开。",
       isError: true,
     });
     expect(await searchWith(new OnlyEgoBrowser(false))).toEqual({
@@ -331,10 +331,10 @@ describe("工具说明、能写的 engine 跟着设置里的队列", () => {
 
   it("试到 ego 浏览器 为止都没成：写明接下来用 ego 浏览器（排中间的再写还不成时指定哪种）", async () => {
     expect((await searchWith(new AllSearchesFailed("DeepSeek：DeepSeek 没搜到结果", { method: "ego-browser", rest: ["browser"] }))).text).toBe(
-      "没搜到「x」（DeepSeek：DeepSeek 没搜到结果）。设置里接下来是 ego 浏览器：用它（在 bash 里跑 ego-browser，用法见 ego-browser skill，或先在 bash 里跑 ego-browser skill）搜；还不成再调 web_search，engine 写 browser。用 ego 浏览器时要登录、过验证码的交给用户（task.handOff()，告诉用户去电脑上的 ego 里操作），不猜密码、不绕过验证；ego lite 没开着不用管，跑 ego-browser 时二狗会替用户打开；打不开时命令输出会说原因，照着请用户自己打开。",
+      "没搜到「x」（DeepSeek：DeepSeek 没搜到结果）。设置里接下来是 ego 浏览器：用它（在 bash 里跑 ego-browser，用法见 ego-browser skill，或先在 bash 里跑 ego-browser skill）搜；还不成再调 web_search，engine 写 browser。用 ego 浏览器时遇到验证码、滑块、短信验证码、要用户自己登录的页面：先调 ego_ask_user 请用户在手机上亲手处理（调之前别 handOff），它说不行再交给电脑前的用户（task.handOff()，告诉用户去电脑上的 ego 里操作）；不猜密码、不绕过验证；ego lite 没开着不用管，跑 ego-browser 时二狗会替用户打开；打不开时命令输出会说原因，照着请用户自己打开。",
     );
     expect((await searchWith(new AllSearchesFailed("DeepSeek：DeepSeek 没搜到结果", { method: "ego-browser", rest: [] }))).text).toBe(
-      "没搜到「x」（DeepSeek：DeepSeek 没搜到结果）。设置里接下来是 ego 浏览器：用它（在 bash 里跑 ego-browser，用法见 ego-browser skill，或先在 bash 里跑 ego-browser skill）搜。用 ego 浏览器时要登录、过验证码的交给用户（task.handOff()，告诉用户去电脑上的 ego 里操作），不猜密码、不绕过验证；ego lite 没开着不用管，跑 ego-browser 时二狗会替用户打开；打不开时命令输出会说原因，照着请用户自己打开。",
+      "没搜到「x」（DeepSeek：DeepSeek 没搜到结果）。设置里接下来是 ego 浏览器：用它（在 bash 里跑 ego-browser，用法见 ego-browser skill，或先在 bash 里跑 ego-browser skill）搜。用 ego 浏览器时遇到验证码、滑块、短信验证码、要用户自己登录的页面：先调 ego_ask_user 请用户在手机上亲手处理（调之前别 handOff），它说不行再交给电脑前的用户（task.handOff()，告诉用户去电脑上的 ego 里操作）；不猜密码、不绕过验证；ego lite 没开着不用管，跑 ego-browser 时二狗会替用户打开；打不开时命令输出会说原因，照着请用户自己打开。",
     );
   });
 
@@ -419,7 +419,7 @@ describe("鸿蒙 App 的内置浏览器", () => {
     );
     const afterAb = await secretarySearch(thrower(new AllSearchesFailed("DeepSeek：DeepSeek 没搜到结果；浏览器：ddg：没有结果", { method: "ego-browser", rest: ["app-browser"] })), FOUR).run({ query: "x" }, CALL);
     expect(afterAb.text).toBe(
-      "没搜到「x」（DeepSeek：DeepSeek 没搜到结果；浏览器：ddg：没有结果）。设置里接下来是 ego 浏览器：用它（在 bash 里跑 ego-browser，用法见 ego-browser skill，或先在 bash 里跑 ego-browser skill）搜；还不成用鸿蒙 App 的内置浏览器（browse_open 打开 https://cn.bing.com/search?q=x）。用 ego 浏览器时要登录、过验证码的交给用户（task.handOff()，告诉用户去电脑上的 ego 里操作），不猜密码、不绕过验证；ego lite 没开着不用管，跑 ego-browser 时二狗会替用户打开；打不开时命令输出会说原因，照着请用户自己打开。",
+      "没搜到「x」（DeepSeek：DeepSeek 没搜到结果；浏览器：ddg：没有结果）。设置里接下来是 ego 浏览器：用它（在 bash 里跑 ego-browser，用法见 ego-browser skill，或先在 bash 里跑 ego-browser skill）搜；还不成用鸿蒙 App 的内置浏览器（browse_open 打开 https://cn.bing.com/search?q=x）。用 ego 浏览器时遇到验证码、滑块、短信验证码、要用户自己登录的页面：先调 ego_ask_user 请用户在手机上亲手处理（调之前别 handOff），它说不行再交给电脑前的用户（task.handOff()，告诉用户去电脑上的 ego 里操作）；不猜密码、不绕过验证；ego lite 没开着不用管，跑 ego-browser 时二狗会替用户打开；打不开时命令输出会说原因，照着请用户自己打开。",
     );
   });
 

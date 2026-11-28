@@ -244,6 +244,7 @@ const CARD_ASK_TEXT: Readonly<Record<CardAsk, string>> = tTable({
   check: "state.chatLook.cardAsk.check",
   pick: "state.chatLook.cardAsk.pick",
   review: "state.chatLook.cardAsk.review",
+  handle: "state.chatLook.cardAsk.handle",
 });
 
 /** 卡片纯文本开头的"<种类>："、"<种类>（…）："（守护进程的写法；种类可能是简称，"计划："之于"计划确认"） */

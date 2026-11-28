@@ -30,6 +30,8 @@
 //   已配对设备的连接在心跳时复查凭证，被吊销时立即关掉（关闭码 WS_CLOSE_UNPAIRED）。
 //   浏览侧边栏：连接报的浏览器（browser_status）、回的结果（browser_reply）交给 browsing/browser-links.ts，
 //   秘书的网页工具要这台设备办的事（browser_request）只推给报过那个浏览器的连接；连接断了告诉它。
+//   远程接手（488，phone-relay/）：网页看、点 agent 在 ego 里那一页（phone_relay_watch / input / finish / leave）交给 phone-relay 的那一份，
+//   画面只推给在看的那条连接（临时事件 phone_relay，不广播）；连接断了它在看的都当不看了。
 import http from "node:http";
 import type { AddressInfo } from "node:net";
 import path from "node:path";
@@ -73,6 +75,7 @@ import {
   type PairedDevice,
   type ParsedRequest,
   parseRequest,
+  type PhoneRelayEvent,
   type ProjectActionParams,
   type ProjectActionResult,
   type ProjectServicesActionParams,
@@ -128,6 +131,7 @@ import {
 import { type PerMessageDeflateOptions, WebSocket, WebSocketServer } from "ws";
 import type { AppProxy, AppRequestContext } from "../apps/proxy.ts";
 import { type BrowserLinks, type BrowserPeer, browsingOff } from "../browsing/api.ts";
+import type { PhoneRelayPeer, PhoneRelays } from "../phone-relay/index.ts";
 import type { MapService } from "../map/api.ts";
 import { firstReplayAfter, isConversationChannel, replayPins } from "../conversation/history.ts";
 import { type AttachmentLookup, type MessageScope, postUserMessage, type VoiceIntake } from "../conversation/messages.ts";
@@ -299,6 +303,8 @@ export interface GatewayOptions {
   browsers?: () => BrowserLinks | undefined;
   /** 地图插件的服务：/tiles/、/_AMapService/ 交给它（现取，插件没启用时回 undefined）；不给就当没启用 */
   map?: () => MapService | undefined;
+  /** 远程接手（488）：网页看、点 agent 在 ego 里那一页；不给就不认 phone_relay_* */
+  phoneRelays?: Pick<PhoneRelays, "watch" | "input" | "finish" | "leave" | "drop">;
   /**
    * 本机来的也要配对（469）：设置（每个请求现取）和本机程序的令牌怎么认。不给就和以前一样：本机端口来的一律信任，
    * 没有 /api/local-pairing
@@ -596,12 +602,14 @@ export async function startGateway(options: GatewayOptions): Promise<Gateway> {
   const accept = (req: http.IncomingMessage, socket: Duplex, head: Buffer, deviceId: string | undefined) => {
     wss.handleUpgrade(req, socket, head, (ws) => {
       const device: DeviceSession | undefined = deviceId === undefined ? undefined : { deviceId, refresh: () => pairing.refresh(deviceId) };
-      const connection = new FrontendConnection(ws, store, options.requests, options.attachments, webVersion, options.snapshot ?? (() => []), log, device, options.browsers);
+      const connection = new FrontendConnection(ws, store, options.requests, options.attachments, webVersion, options.snapshot ?? (() => []), log, device, options.browsers, options.phoneRelays);
       connections.add(connection);
       ws.on("close", () => {
         connections.delete(connection);
         // 它报过的浏览器都当关了，正等着它回的事回"断开了"
         options.browsers?.()?.drop(connection);
+        // 它在看的远程接手都当不看了（不再截图）
+        options.phoneRelays?.drop(connection);
       });
     });
   };
@@ -736,7 +744,7 @@ export function acceptsGzip(header: string | undefined): boolean {
  * 存储的接口是同步的（node:sqlite），读补发的事件和登记订阅在同一段同步代码里完成，中间不会插进新事件，
  * 所以补发和实时推送之间不重不漏。
  */
-class FrontendConnection implements BrowserPeer {
+class FrontendConnection implements BrowserPeer, PhoneRelayPeer {
   /** 订阅的频道 → 已经推给这个前端的最后一个落盘事件序号 */
   private readonly subscriptions = new Map<string, number>();
   private readonly ws: WebSocket;
@@ -752,6 +760,8 @@ class FrontendConnection implements BrowserPeer {
   private readonly device: DeviceSession | undefined;
   /** 浏览侧边栏：这条连接报的浏览器、回的结果交给它（现取，浏览插件没启用时是 undefined） */
   private readonly browsers: (() => BrowserLinks | undefined) | undefined;
+  /** 远程接手：这条连接看、点的交给它 */
+  private readonly phoneRelays: GatewayOptions["phoneRelays"];
   /** 上一次 ping 之后收到过 pong */
   private alive = true;
   /** 交给 ws、还没写出去的帧有几帧（压缩中的、排在它后面的） */
@@ -771,6 +781,7 @@ class FrontendConnection implements BrowserPeer {
     log: (line: string) => void,
     device?: DeviceSession,
     browsers?: () => BrowserLinks | undefined,
+    phoneRelays?: GatewayOptions["phoneRelays"],
   ) {
     this.ws = ws;
     this.store = store;
@@ -781,6 +792,7 @@ class FrontendConnection implements BrowserPeer {
     this.log = log;
     this.device = device;
     this.browsers = browsers;
+    this.phoneRelays = phoneRelays;
     ws.on("pong", () => {
       this.alive = true;
     });
@@ -832,6 +844,16 @@ class FrontendConnection implements BrowserPeer {
   /** 秘书的网页工具要这台设备办的一件事：秘书会话频道上的临时事件，只推给这条连接（不看订阅、不广播） */
   sendBrowserRequest(request: BrowserRequest): void {
     this.send({ channel: CHANNELS.secretary, seq: this.store.lastSeq(CHANNELS.secretary), type: EVENT_TYPES.browserRequest, payload: request });
+  }
+
+  /** 远程接手的画面一帧、"已在另一台设备上处理"、结束了：活动状态频道上的临时事件，只推给这条连接（不看订阅、不广播） */
+  sendPhoneRelay(event: PhoneRelayEvent): void {
+    this.send({ channel: CHANNELS.activity, seq: this.store.lastSeq(CHANNELS.activity), type: EVENT_TYPES.phoneRelay, payload: event });
+  }
+
+  /** 交给这条连接、还没写出去的字节（远程接手据此不往写不出去的连接上堆画面） */
+  phoneRelayBacklog(): number {
+    return this.ws.bufferedAmount;
   }
 
   /** 心跳：上一轮没回 pong 的断掉；已配对设备复查凭证 */
@@ -1025,6 +1047,21 @@ class FrontendConnection implements BrowserPeer {
         links.reply(this, request.params);
         return this.respond({ id: request.id, ok: true, result: {} });
       }
+      case METHODS.phoneRelayWatch:
+        if (!this.phoneRelays) return this.fail(request.id, { code: "not_implemented", message: t("gateway.ws.phoneRelay") });
+        return this.respond({ id: request.id, ok: true, result: this.phoneRelays.watch(this, request.params) });
+      case METHODS.phoneRelayInput:
+        if (!this.phoneRelays) return this.fail(request.id, { code: "not_implemented", message: t("gateway.ws.phoneRelay") });
+        this.phoneRelays.input(this, request.params);
+        return this.respond({ id: request.id, ok: true, result: {} });
+      case METHODS.phoneRelayFinish:
+        if (!this.phoneRelays) return this.fail(request.id, { code: "not_implemented", message: t("gateway.ws.phoneRelay") });
+        this.phoneRelays.finish(this, request.params);
+        return this.respond({ id: request.id, ok: true, result: {} });
+      case METHODS.phoneRelayLeave:
+        if (!this.phoneRelays) return this.fail(request.id, { code: "not_implemented", message: t("gateway.ws.phoneRelay") });
+        this.phoneRelays.leave(this, request.params);
+        return this.respond({ id: request.id, ok: true, result: {} });
       case METHODS.reportAppVersion:
         // 本机端口的连接没有设备，没地方记：页面自己的提示条照常看本机版本
         if (this.deviceId !== undefined) this.requests.reportAppVersion(this.deviceId, request.params);

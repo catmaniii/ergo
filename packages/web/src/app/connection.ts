@@ -7,6 +7,12 @@
 // 用哪个实现由 App.tsx 注入（StoreProvider 的 connection）：安装版是 WebSocket 实现（ws-connection.ts），
 // 演示页是原型的假实现（prototype/fake-connection.ts）。
 import type {
+  PhoneRelayEvent,
+  PhoneRelayFinishParams,
+  PhoneRelayInfo,
+  PhoneRelayInputParams,
+  PhoneRelayLeaveParams,
+  PhoneRelayWatchParams,
   BrowserOutcome,
   BrowserRequest,
   BrowserStatusParams,
@@ -363,6 +369,19 @@ export interface Connection {
   browserReply?(id: string, result: BrowserOutcome): void;
   /** 页面开在手机 App 里：报 App 的版本。只管发：记下来，连上、重连后自己再报。原型的假连接没有 */
   reportAppVersion?(report: ReportAppVersionParams): void;
+  /**
+   * 远程接手（488）：开始看一次接手（要处理的那块或整页），这条连接成了唯一在看、在点的那一处；回这次接手的样子。
+   * 只读的查询那样：没连上、守护进程太旧、这次接手没有了都拒绝，不进 ui.failures；断线重连后要再看一次（页面自己再调）
+   */
+  phoneRelayWatch?(params: PhoneRelayWatchParams): Promise<PhoneRelayInfo>;
+  /** 远程接手：发几个手势。只管发、不重发，没连着就算了（别的设备上点的不认，守护进程回的拒绝不看） */
+  phoneRelayInput?(params: PhoneRelayInputParams): void;
+  /** 远程接手：「好了，接着做」「弄不了」；被拒（已在另一台设备上处理、已经结束了）时拒绝 */
+  phoneRelayFinish?(params: PhoneRelayFinishParams): Promise<void>;
+  /** 远程接手：不看了（离开那一页、切到后台）。只管发 */
+  phoneRelayLeave?(params: PhoneRelayLeaveParams): void;
+  /** 收守护进程只推给这条连接的远程接手画面、"已在另一台设备上处理"、结束了（不进状态层）；返回退订 */
+  onPhoneRelay?(listener: (event: PhoneRelayEvent) => void): () => void;
 }
 
 /** 这次打开以来的连接情况 */

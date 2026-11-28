@@ -2084,5 +2084,10 @@
   "ui.plugins.amap.brings.basemap": "地图页的高德底图（国内自动用，国外能在地图切换里选）",
   "ui.plugins.openstreetmap.title": "OpenStreetMap",
   "ui.plugins.openstreetmap.brings.basemap": "地图页的 OpenStreetMap 底图（不用 Key，页面自己画；聊天卡片的缩略图也用它）",
-  "ui.plugins.googleMaps.credit": "Google 地图"
+  "ui.plugins.googleMaps.credit": "Google 地图",
+  "ui.cards.phoneRelay.title": "{agent} 在 {site} 要你来一下",
+  "ui.cards.phoneRelay.someSite": "一个网页",
+  "ui.cards.phoneRelay.go": "去处理",
+  "ui.cards.phoneRelay.expired": "已经过点了",
+  "ui.cards.phoneRelay.hint": "在手机上看着那一页亲手点、拖、输字，电脑上的那一页跟着动"
 }

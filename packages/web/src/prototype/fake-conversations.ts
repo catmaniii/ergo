@@ -37,6 +37,7 @@ import {
   type MemoryDeleteCardPayload,
   type PersonalFileCardPayload,
   type PersonalFileSuggestCardPayload,
+  type PhoneRelayCardPayload,
   type FolderGrantRequestCardPayload,
   type MemoryRecall,
   type MessageEnvelope,
@@ -89,6 +90,7 @@ import {
 } from "./fake-media.ts";
 import { LONG_TASK_CARDS, LONG_TASK_HISTORY, markOf } from "./fake-long-tasks.ts";
 import { WORKFLOW_CARDS, WORKFLOW_HISTORY } from "./fake-workflow.ts";
+import { FAKE_RELAY_ASK, FAKE_RELAY_EXPIRES, FAKE_RELAY_ID, FAKE_RELAY_SITE } from "./fake-phone-relay.ts";
 
 /** 时间：月-日 + 时:分（2026 年，东八区） */
 export function at(md: string, hm: string): string {
@@ -187,7 +189,7 @@ function card(id: string, type: CardType, payload: unknown, o: Partial<Card> = {
 function fakeCardText(type: CardType, payload: unknown): string {
   const p = (payload ?? {}) as Record<string, unknown>;
   const first = type === "questions" && Array.isArray(p.questions) ? (p.questions[0] as { question?: unknown } | undefined)?.question : undefined;
-  const what = [p.title, p.name, p.taskTitle, p.goal, p.stageTitle, p.toolTitle, first, type === "reminder" ? p.text : undefined].find((x): x is string => typeof x === "string" && x !== "");
+  const what = [p.title, p.name, p.taskTitle, p.goal, p.stageTitle, p.toolTitle, first, type === "reminder" ? p.text : undefined, type === "phone_relay" ? p.ask : undefined].find((x): x is string => typeof x === "string" && x !== "");
   return what ? `${CARD_TYPE_LABEL[type]}：${what}` : "（原型的假卡片）";
 }
 
@@ -500,6 +502,20 @@ const FAKE_SKILL_DESCRIPTION = "你说「整理这周的笔记」时用: 按日�
 const MAP_DAY_DATE = shiftMapDate(localDate(new Date()), -1);
 
 export const FAKE_CARDS: Card[] = [
+  // 远程接手（488）：秘书在 ego 里办值机遇到滑块验证，请你在手机上来一下；「去处理」打开 #/relay/r-demo-relay。
+  // 下面那张是早些时候处理好了的
+  card(
+    "c-relay-demo",
+    "phone_relay",
+    { relayId: FAKE_RELAY_ID, agentName: ASSISTANT_NAME_MARK, site: FAKE_RELAY_SITE, ask: FAKE_RELAY_ASK, focus: true, expiresAt: FAKE_RELAY_EXPIRES } satisfies PhoneRelayCardPayload,
+    { createdAt: at("10-07", "21:40") },
+  ),
+  card(
+    "c-relay-done",
+    "phone_relay",
+    { relayId: "r-demo-relay-done", agentName: ASSISTANT_NAME_MARK, site: FAKE_RELAY_SITE, ask: FAKE_RELAY_ASK, focus: true, expiresAt: at("10-07", "21:20"), outcome: "done" } satisfies PhoneRelayCardPayload,
+    { createdAt: at("10-07", "21:10"), status: "handled", version: 2 },
+  ),
   card("c-rem-1", "reminder", {
     reminderId: "r-rent",
     text: "交房租",
@@ -2301,7 +2317,11 @@ const SECRETARY_ATTACHMENTS: MessageEnvelope[] = [
     parts: [text("纪要看过了，三件事都记下了。合同加了密码，我这边打不开；扫描件不完整，有空再传一次。")],
   },
   msg(S, "agent", at("10-07", "18:40"), text("全年的账单流水导出来了，文件比较大，预览只显示开头一部分："), FAKE_LEDGER_PART),
+  // 远程接手（488）：id 写死，不经 msg() 编号。先是早些时候处理好了的一次（卡上写着结局），再是现在等你的一次
+  { id: "msg-relay-done", conversation: S, speaker: "agent", time: at("10-07", "21:10"), parts: [text("登录要过一个滑块验证，麻烦你在手机上来一下："), cardRef("c-relay-done")] },
+  { id: "msg-relay-done-after", conversation: S, speaker: "agent", time: at("10-07", "21:14"), parts: [text("验证过了，接着把值机办完了。")] },
   msg(S, "agent", at("10-07", "21:30"), text("今天的日报整理好了："), FAKE_DAILY.part),
+  { id: "msg-relay-card", conversation: S, speaker: "agent", time: at("10-07", "21:40"), parts: [text("值机网站要过一个滑块验证，我这边不能替你过，麻烦你在手机上来一下："), cardRef("c-relay-demo")] },
 ];
 /**
  * 秘书先发附件、再写一大段话（真实的先后：附件那条消息在发附件那次调用的记录前面，话在最后），

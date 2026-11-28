@@ -11,7 +11,7 @@
 //   （模型看到说明里有 deepseek 就自己去指定），Tavily 配了 key 才写；
 // - ego 浏览器是模型自己在 bash 里用 ego-browser 操作用户电脑上的 ego lite，它在队列里的位置写进说明（这个 agent 有 bash、
 //   这台电脑找得到 ego-browser 时，web/ego-browser.ts）：排第一先用它、排中间 / 最后什么时候用、停用了别拿它搜（skill 照旧能操作网页、
-//   下载文件）、只启用了它时别调 web_search；都附上"要登录、过验证码的交给用户"。有 bash 却找不到 ego-browser 时写"ego 浏览器没装"
+//   下载文件）、只启用了它时别调 web_search；都附上"要登录、过验证码的先用 ego_ask_user 请用户在手机上处理，不行再交给用户"（488）。有 bash 却找不到 ego-browser 时写"ego 浏览器没装"
 //   （去哪装），web_search 当它不在队列里；
 // - 结果的标题行写明用了哪种；只用 ego 浏览器、指定的方式停用了、试到 ego 浏览器为止、读网页都没读到时说清楚接下来怎么办。
 // 队列多第四种"鸿蒙 App 的内置浏览器"：秘书在浏览侧边栏、悬浮按钮那一轮用 browse_* 工具在用户手机上的浏览器里搜：
@@ -74,7 +74,9 @@ export type EgoBrowserUse = boolean | "missing";
 const NAME: Readonly<Record<WebMethod, string>> = { deepseek: "DeepSeek", browser: "浏览器", "ego-browser": "ego 浏览器", "app-browser": "鸿蒙 App 的内置浏览器" };
 const EGO = "ego 浏览器（ego-browser 命令：在 bash 里跑脚本，操作用户电脑上的 ego lite，用的是用户登录好的网站；用法见 ego-browser skill，或先在 bash 里跑 ego-browser skill）";
 const EGO_USE = "在 bash 里跑 ego-browser，用法见 ego-browser skill，或先在 bash 里跑 ego-browser skill";
-const EGO_NOTE = "用 ego 浏览器时要登录、过验证码的交给用户（task.handOff()，告诉用户去电脑上的 ego 里操作），不猜密码、不绕过验证；ego lite 没开着不用管，跑 ego-browser 时二狗会替用户打开；打不开时命令输出会说原因，照着请用户自己打开。";
+// 488：要用户动手的页面先请用户在手机上远程接手（ego_ask_user，有 ego 浏览器的 agent 都配着），工具说不行再 handOff
+const EGO_NOTE =
+  "用 ego 浏览器时遇到验证码、滑块、短信验证码、要用户自己登录的页面：先调 ego_ask_user 请用户在手机上亲手处理（调之前别 handOff），它说不行再交给电脑前的用户（task.handOff()，告诉用户去电脑上的 ego 里操作）；不猜密码、不绕过验证；ego lite 没开着不用管，跑 ego-browser 时二狗会替用户打开；打不开时命令输出会说原因，照着请用户自己打开。";
 const EGO_MISSING = "这台电脑没装 ego lite（找不到 ego-browser 命令）";
 const EGO_INSTALL = `用户要用时告诉他去 ${EGO_LITE_URL} 装 ego lite、走完首次引导（二狗下次拉起 agent 时会重新找）`;
 const ENABLE_OTHERS = "要联网查资料，告诉用户去设置 · 浏览与填框里启用别的方式。";

@@ -1826,5 +1826,13 @@
   "state.callSentence.tool.map_route": "查路线",
   "state.callSentence.tool.map_geocode": "查地址在哪",
   "state.callSentence.tool.map_reverse_geocode": "查某处的地址",
-  "state.callSentence.tool.map_my_places": "看常去的地方"
+  "state.callSentence.tool.map_my_places": "看常去的地方",
+  "state.chatLook.cardAsk.handle": "等你处理",
+  "state.callSentence.tool.ego_ask_user": "请你在手机上处理网页",
+  "state.phoneRelay.outcome.done": "处理好了",
+  "state.phoneRelay.outcome.cannot": "没弄（你说弄不了）",
+  "state.phoneRelay.outcome.timeout": "超时了，没等到你处理",
+  "state.phoneRelay.outcome.cancelled": "取消了",
+  "state.phoneRelay.outcome.user": "你在电脑上的 ego 里接手了",
+  "state.phoneRelay.outcome.failed": "没能把那一页转到手机上"
 }

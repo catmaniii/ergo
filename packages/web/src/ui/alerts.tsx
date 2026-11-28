@@ -33,7 +33,7 @@ function notificationsSupported(): boolean {
  * 秘书新消息去秘书会话里那一条（onSecretary，定位并闪一下）。
  * "查看""关闭"、自动收起都是整个收起（框里的几条都在待办里；秘书的在秘书会话里，"秘书"页签亮着红点）
  */
-export function AlertsView({ onOpen, onInbox, onSecretary }: { onOpen(itemId: string): void; onInbox(): void; onSecretary(at: string): void }) {
+export function AlertsView({ onOpen, onInbox, onSecretary, onRoute }: { onOpen(itemId: string): void; onInbox(): void; onSecretary(at: string): void; onRoute(route: string): void }) {
   const { ui, seeAlert } = useStore();
   const plain = useNamedPlain();
   // 系统通知：每条发一次；点了通知（浏览器通知、App 通知栏里的）出口去那一项的地址，这里把这一条从顶上收起
@@ -109,6 +109,7 @@ export function AlertsView({ onOpen, onInbox, onSecretary }: { onOpen(itemId: st
           className="btn primary"
           onClick={() => {
             if (alert.secretary) onSecretary(alert.secretary.at);
+            else if (alert.route) onRoute(alert.route);
             else if (alert.itemId) onOpen(alert.itemId);
             else onInbox();
             collapse();

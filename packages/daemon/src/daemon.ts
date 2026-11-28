@@ -315,6 +315,7 @@ import {
   type WebSettingsService,
   webTools,
 } from "./web/index.ts";
+import { clearPhoneRelayScripts, createPhoneRelays, egoAskUserTool, phoneRelayCardType, type PhoneRelayLauncher, realPhoneRelayLauncher } from "./phone-relay/index.ts";
 import type { SessionTools } from "./conversation/session-tools.ts";
 // 语音（是插件，按插件清单装）：组合根只登记内核的数据契约（语音对象的两个视图、设置里成批删除时没有素材的语音），
 // 语音回复、输入队列的挡板、本机接口经语音插件对外的服务现取（voice/api.ts 的 VOICE）
@@ -563,6 +564,13 @@ export interface StartDaemonOptions {
    * PATH、用户 PATH、默认位置；每次拉起 agent 现找）。拉起 agent 时它的目录放到 PATH 最前面，联网工具的说明、体检也看它（466）
    */
   egoBrowser?: () => EgoBrowserFound | undefined;
+  /**
+   * 测试用：远程接手（488）的中转进程怎么起——起 ego-browser 的命令（可以是 node 加一个假的 ego-browser 脚本），后面接 `nodejs -e …`；
+   * 给了就不找 ego-browser、不替用户打开 ego lite。不填按 phone-relay/launcher.ts（找 ego-browser、确保 ego lite 开着）
+   */
+  phoneRelayCommand?: () => readonly string[];
+  /** 测试用：远程接手里一分钟算多少毫秒（等用户的超时跟着它）；不填 60 秒 */
+  phoneRelayMinuteMs?: number;
   /**
    * 测试用：按设置里的"模型"拉起的目录模型（DeepSeek）和连通测试，请求都发到这个地址（本机的假 DeepSeek 服务），
    * 不连真的 DeepSeek；正式的不给
@@ -2214,6 +2222,34 @@ export async function startDaemon(options: StartDaemonOptions): Promise<Daemon> 
     // 用得了带上那台设备"浏览"里的搜索引擎（拼结果页的地址）。由浏览插件判（BROWSING），插件没在运行时联网搜索不算它：
     // 装配时就不提（秘书按插件的贡献变了重新装配），装配之后插件停了的那一轮回 undefined
     const appBrowserTurn = (call: HostToolCall): AppBrowserTurn | undefined => plugins.service(BROWSING)?.appBrowserTurn(call);
+    // 远程接手（488，phone-relay/）：agent 在 ego 里遇到验证码、要用户自己登录的页面时，请用户在手机上看着那一页亲手处理
+    // （ego_ask_user，和 ego 浏览器同一个口径配：有 bash、找得到 ego-browser）。中转进程直接起真的 ego-browser（先确保 ego lite 开着，
+    // 和 agent 的 shim 共用"正在开"的占位）；卡放进 agent 自己的会话，通知走手机本地提醒的那条路（inbox 频道的临时事件 notify）。
+    // 网页看、点经网关（phone_relay_*），画面只推给在看的那条连接
+    clearPhoneRelayScripts(layout.phoneRelay);
+    registry.register(phoneRelayCardType());
+    const relayLauncher: PhoneRelayLauncher = options.phoneRelayCommand
+      ? { prepare: async () => ({ command: options.phoneRelayCommand!() }) }
+      : realPhoneRelayLauncher({ find: egoBrowser, env: options.env, homeDir: options.homeDir, lockDir: layout.egoBrowserShim });
+    const relayAgentName = (agentId: string): string => {
+      if (agentId === SECRETARY_AGENT_ID) return ASSISTANT_NAME_MARK;
+      const project = projectDirectory.ofMaintainer(agentId)?.project;
+      if (project) return t("phoneRelay.agent.project", { name: project.name });
+      const task = tasks.ofMaintainer(agentId);
+      if (task) return t("phoneRelay.agent.task", { title: task.title });
+      return t("phoneRelay.agent.other");
+    };
+    const phoneRelays = createPhoneRelays({
+      dir: layout.phoneRelay,
+      launcher: relayLauncher,
+      cards,
+      store,
+      notify: (payload) => notifications.publish({ channel: CHANNELS.inbox, seq: store.lastSeq(CHANNELS.inbox), type: EVENT_TYPES.notify, payload }),
+      agentName: relayAgentName,
+      ...(options.phoneRelayMinuteMs === undefined ? {} : { minuteMs: options.phoneRelayMinuteMs }),
+      log,
+    });
+    teardown.push(() => phoneRelays.close());
     const sessionTools: SessionTools = {
       web: (agent) =>
         webTools(webAccess, {
@@ -2222,7 +2258,7 @@ export async function startDaemon(options: StartDaemonOptions): Promise<Daemon> 
           // ego 浏览器：有 bash、找得到 ego-browser 才用得了；有 bash 找不到时说明里写"没装"
           egoBrowser: agent.bash ? (egoBrowser() ? true : "missing") : false,
           ...(agent.browse && plugins.service(BROWSING) ? { appBrowser: appBrowserTurn } : {}),
-        }),
+        }).concat(agent.bash && egoBrowser() ? [egoAskUserTool(phoneRelays)] : []),
       onWebChange: (listener) => webSettings.onChange(listener),
       // 语音回复、输入队列的挡板：语音插件在运行时由它给（现取：停用了是 undefined，挡板按内核的）；
       // 它运行中停用、启用了，秘书手头这一条处理完按新的重新装配，各会话再看一眼队首
@@ -3282,6 +3318,8 @@ export async function startDaemon(options: StartDaemonOptions): Promise<Daemon> 
       browsers: () => plugins.service(BROWSING)?.links,
       // 地图：瓦片转发、高德安全密钥代理（交给地图插件，现取；没启用时回"地图插件没启用"）
       map: () => plugins.service(MAP),
+      // 远程接手：网页看、点 agent 在 ego 里那一页
+      phoneRelays,
       log,
     });
     teardown.push(() => gateway.close());

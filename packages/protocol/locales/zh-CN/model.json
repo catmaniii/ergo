@@ -113,5 +113,6 @@
   "model.cards.type.scheduleTask": "定时任务",
   "model.cards.type.skillChange": "skill 变更",
   "model.cards.type.map": "地图",
-  "model.cards.type.folderGrantRequest": "目录授权申请"
+  "model.cards.type.folderGrantRequest": "目录授权申请",
+  "model.cards.type.phoneRelay": "远程接手"
 }

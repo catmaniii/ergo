@@ -31,6 +31,7 @@ import { SetToolkitParams } from "./toolkit-schema.ts";
 import { RescheduleJobParams, RunJobNowParams, ScheduledJobActionParams } from "./scheduled-job-schema.ts";
 import { DaemonInfoParams } from "./debug-schema.ts";
 import { BrowserReplyParams, BrowserStatusParams } from "./browsing.ts";
+import { PhoneRelayFinishParams, PhoneRelayInputParams, PhoneRelayLeaveParams, PhoneRelayWatchParams } from "./phone-relay.ts";
 import { RequestEffectUndoParams, RollbackSessionParams, SwitchBranchParams } from "./session-branches.ts";
 import { paramsRejectedMessage } from "./request-rejection.ts";
 
@@ -71,6 +72,10 @@ export const PARAM_SCHEMAS = {
   [METHODS.switchBranch]: SwitchBranchParams,
   [METHODS.requestEffectUndo]: RequestEffectUndoParams,
   [METHODS.reportAppVersion]: ReportAppVersionParams,
+  [METHODS.phoneRelayWatch]: PhoneRelayWatchParams,
+  [METHODS.phoneRelayInput]: PhoneRelayInputParams,
+  [METHODS.phoneRelayFinish]: PhoneRelayFinishParams,
+  [METHODS.phoneRelayLeave]: PhoneRelayLeaveParams,
 } as const;
 
 /** 每个方法的参数类型（由 PARAM_SCHEMAS 推出） */
