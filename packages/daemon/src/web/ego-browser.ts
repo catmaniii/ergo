@@ -11,8 +11,9 @@
 // 没找到不一直记着：用户后来装上的，下次拉起 agent 时要找得到。探测要便宜：找到了记住，下次只看那个文件还在不在（stat 一次）；
 // 没找到的结果只记 MISS_TTL_MS（这期间连着拉起几个 agent 不重复读注册表）；读注册表是进程内调 RegGetValueW，不起子进程。
 //
-// ego 自己的东西二狗只读不碰：不关 ego lite，不在里面开 TaskSpace（那是 agent 经 ego-browser 做的事）。唯一的例外是 agent 要用、它又没开着时，
-// 像用户自己打开那样替他打开（466 返修，web/ego-open.ts、ego-shim.ts）。
+// ego 自己的东西二狗只读不碰：不关 ego lite，不在里面开 TaskSpace（那是 agent 经 ego-browser 做的事）。例外有两个：agent 要用、它又没开着时，
+// 像用户自己打开那样替他打开（466 返修，web/ego-open.ts、ego-shim.ts）；远程接手（488，phone-relay/）——不开新空间，只在 agent 请用户
+// 接手（ego_ask_user）、agent 停着等的时候，进 agent 那个空间、对那一页截图和转发用户的手势，不调 finish、不 handOff，空间还是 agent 的。
 import fs from "node:fs";
 import path from "node:path";
 import { processImagePaths, processSnapshot } from "../process/process-list.ts";

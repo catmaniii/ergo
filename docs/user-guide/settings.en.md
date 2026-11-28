@@ -246,7 +246,7 @@ Four methods in a list; the higher ones go first. If one fails (error, timeout, 
 |---|---|
 | DeepSeek paid search | Charged per call, fastest, search and read only. Can't be turned on without a DeepSeek key |
 | Ergo's built-in browser search | Free, medium speed, search and read only |
-| ego browser | Free, uses the sites you're signed in to in ego lite, can download files and operate web pages; hands a page to you when it needs a sign-in or a CAPTCHA |
+| ego browser | Free, uses the sites you're signed in to in ego lite, can download files and operate web pages; when it needs a sign-in or a CAPTCHA it first asks you to handle it on your phone, and hands the page to you otherwise |
 | Built-in browser in the phone app | Free, runs on your phone where you can see it, can click, fill boxes and hand over files. Only available in a turn from the browse sidebar or floating button |
 
 - **Reordering:** Click up or down on each one. On a computer you can also drag by the handle on the left.
@@ -260,7 +260,12 @@ The ego browser is ego lite on your computer; agents operate it with the `ego-br
 
 - **Installing:** Download it from https://lite.ego.app/, open it and finish the first-run setup. Ergo looks for the command again every time it starts an agent, so there's no need to restart ergo. Until it's installed, it stays in the list and web access skips it.
 - **No need to keep it open:** If ego lite isn't open when an agent needs it, ergo opens it for you, just as if you'd opened it yourself: restarting or stopping ergo never closes it, and it's never cleaned up as a leftover process. If it really can't be opened (say your desktop hasn't started yet), the agent asks you to open it yourself.
-- **Sign-ins and CAPTCHAs:** When a page needs a sign-in, a CAPTCHA or two-step verification, the agent hands that page to you and asks you in the conversation to deal with it in ego on your computer and reply when done. It never guesses passwords, never touches payments and never clears cookies.
+- **Sign-ins and CAPTCHAs:** When a page has a CAPTCHA, a slider, an SMS code or needs you to sign in yourself, the agent first asks you to handle it on your phone (remote takeover, below). If you say you can't or don't get to it, it hands that page to you and asks you in the conversation to deal with it in ego on your computer and reply when done. It never guesses passwords, never touches payments and never clears cookies, and only you ever solve a CAPTCHA.
+- **Handling it on your phone (remote takeover):** Your phone shows a notification "<its name> needs you on <site>", and a card appears in the conversation. Tap the notification or **Handle it** on the card to open a live view of the page: it's zoomed to the part that needs you (the CAPTCHA, the slider) and **Whole page** at the top right shows all of it. Tap and drag right on the view and the page in ego on your computer follows; for an SMS code and the like, type in the box below and tap **Send**, with **Backspace** and **Enter** next to it. When you're done tap **Done, carry on** and it continues; if you can't, tap **I can't** and it asks you to do it on your computer instead. It waits up to 10 minutes (the agent can ask for longer or shorter); if time runs out it also asks you to do it on your computer.
+  - Only one place handles it at a time: open the same page on another device (your computer's browser, say) and the first one says "Being handled on another device"; tap **Handle it on this device** to take it back.
+  - While it waits for you it doesn't touch the page. You can also take over in ego on your computer directly; it stops and waits for you to reply.
+  - The live view and what you type travel only over the connection between the ergo app (or browser) and your computer. They're not saved, not written to any record or log, and never shown to the model. Only the page it asked you to handle can be operated this way, and the connection closes when it's over.
+  - The notification is sent by the phone app itself: if the app has been suspended in the background or swiped away, it won't arrive, so open ergo and look for the card in the conversation. With **Hide content in notifications** on, the notification only says "A web page needs you".
 - If it can't be found or is installed elsewhere, see `web.egoBrowserPath` in [Config files](../architecture/README.en.md#data-directory-and-config). The **ego browser** item under **ergo itself** in Health check shows where it was found, its version and whether it's open.
 
 The bottom line of the page, **Folder grants**, links to that page in the Data & devices group below (its top section is the authorized folders). For how to use the built-in browser, see [Built-in browser](browser.en.md).
@@ -478,7 +483,7 @@ Three ways to delete: Forget, Delete completely, Don't infer. See [Memory](memor
 **What notifications look like when it's on:**
 
 - The title is this copy of ergo's name. If you haven't changed anything, that's **ergo**; if you've configured several instances on one computer and given one of them its own page title, it's that title.
-- The body is just **You have a new notification. Open to take a look.** It doesn't say who it's from, what kind it is or when it's due.
+- The body is just **You have a new notification. Open to take a look.** It doesn't say who it's from, what kind it is or when it's due. The one asking you to handle a web page on your phone ([remote takeover](#browsing--form-filling)) says **A web page needs you**, without the site or what it needs.
 - Tapping the notification still opens the item it was about (that reminder, that message), and each thing still sends only one notification.
 
 **With the phone's app lock:** In the phone's system settings, put an app lock on the ergo app (on HarmonyOS it's called **App lock**). Then anyone looking at the lock screen or notification bar only sees that there's a new notification; opening it asks you to unlock first, and only then do you see the content.

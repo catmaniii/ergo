@@ -498,13 +498,13 @@ describe("Claude Code 适配子进程（假 SDK）", () => {
     expect((await prompt(fresh, "in-1", "新开")).query.options.cwd).toBe(workdir);
   });
 
-  it("交给 claude 的环境：去掉 ANTHROPIC_API_KEY 和从别的 Claude Code 会话继承来的会话变量，带上客户端标识，别的照拷", async () => {
+  it("交给 claude 的环境：去掉 ANTHROPIC_API_KEY 和从别的 Claude Code 会话继承来的会话变量，带上客户端标识、一天的 MCP 工具超时（488：远程接手要等很久），别的照拷", async () => {
     const child = startChild({
       env: { PATH: "C:\\Windows", ANTHROPIC_API_KEY: "sk-ant-should-not-pass", anthropic_api_key: "sk-ant-lowercase", CLAUDECODE: "1", CLAUDE_CODE_SESSION_ID: "parent", ERGO_LANGUAGE: "zh-CN" },
     });
     await child.log.next("ready");
     const { query } = await prompt(child, "in-1", "你好");
-    expect(query.options.env).toEqual({ PATH: "C:\\Windows", ERGO_LANGUAGE: "zh-CN", CLAUDE_AGENT_SDK_CLIENT_APP: "ergo" });
+    expect(query.options.env).toEqual({ PATH: "C:\\Windows", ERGO_LANGUAGE: "zh-CN", CLAUDE_AGENT_SDK_CLIENT_APP: "ergo", MCP_TOOL_TIMEOUT: String(24 * 60 * 60 * 1000) });
   });
 
   it("还没做的命令：范围审视回没做成、会话回退（没接撤回用的会话函数）回没挪成、守卫判定和工具结果回没有在等的、贡献清单和 yield 收下不管、工单回 unsupported；exit 时手头有一轮先打断再关掉", async () => {

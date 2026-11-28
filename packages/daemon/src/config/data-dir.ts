@@ -193,6 +193,8 @@ export interface DataDirLayout {
    * 随时能重新写出来
    */
   egoBrowserShim: string;
+  /** 远程接手的中转脚本（488，phone-relay/）：每一段写一份，跑完就删；起来时清掉上次留下的 */
+  phoneRelay: string;
 }
 
 /**
@@ -290,6 +292,7 @@ export function dataDirLayout(dataDir: string): DataDirLayout {
     mapTiles: path.join(root, "cache", "map-tiles"),
     slashTranslationsFile: path.join(root, "cache", "slash-translations.json"),
     egoBrowserShim: path.join(root, "cache", "ego-browser"),
+    phoneRelay: path.join(root, "cache", "phone-relay"),
   };
 }
 

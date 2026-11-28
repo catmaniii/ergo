@@ -65,6 +65,15 @@ import type { DaemonHttp, NewAgentRole } from "./daemon-http.ts";
 import { useLocale } from "./locale.ts";
 import type { PageSnapshots } from "./open-snapshot.ts";
 
+/** 远程接手（488）连接上的那几样（连接没有时 Store 里是 undefined）：看、发手势、「好了」「弄不了」、不看了、收推来的画面 */
+export interface PhoneRelayLink {
+  watch: NonNullable<Connection["phoneRelayWatch"]>;
+  input: NonNullable<Connection["phoneRelayInput"]>;
+  finish: NonNullable<Connection["phoneRelayFinish"]>;
+  leave: NonNullable<Connection["phoneRelayLeave"]>;
+  on: NonNullable<Connection["onPhoneRelay"]>;
+}
+
 /** 打开时先用了什么（Debug 工具集）：本机快照、换了一版后本机存的事件（重新折了几条）、什么都没有（从头补） */
 export type OpenedFrom = { readonly kind: "snapshot" } | { readonly kind: "events"; readonly events: number } | { readonly kind: "scratch" };
 
@@ -205,6 +214,8 @@ interface Store {
   chatCacheStats(): ChatCacheStats | undefined;
   /** Debug 工具集的"断开重连" */
   reconnect(): void;
+  /** 远程接手（488）：连接上的那几样；连接没有（不认远程接手的连接）时是 undefined */
+  phoneRelay: PhoneRelayLink | undefined;
 }
 
 /** 网页的版本那几样输入 */
@@ -552,6 +563,18 @@ export function StoreProvider({ connection, http, snapshots, chatCache, children
   );
 
   const daemonInfo = useCallback(() => connection.daemonInfo(), [connection]);
+  // 远程接手：连接认得才有（五样都要有）
+  const phoneRelay = useMemo((): PhoneRelayLink | undefined => {
+    const { phoneRelayWatch, phoneRelayInput, phoneRelayFinish, phoneRelayLeave, onPhoneRelay } = connection;
+    if (!phoneRelayWatch || !phoneRelayInput || !phoneRelayFinish || !phoneRelayLeave || !onPhoneRelay) return undefined;
+    return {
+      watch: (params) => phoneRelayWatch.call(connection, params),
+      input: (params) => phoneRelayInput.call(connection, params),
+      finish: (params) => phoneRelayFinish.call(connection, params),
+      leave: (params) => phoneRelayLeave.call(connection, params),
+      on: (listener) => onPhoneRelay.call(connection, listener),
+    };
+  }, [connection]);
   const connectionStats = useCallback(() => ({ ...connection.stats(), ...(openedFrom.current === undefined ? {} : { openedFrom: openedFrom.current }) }), [connection]);
   const chatCacheStats = useCallback(() => chatCache?.stats(), [chatCache]);
   const reconnect = useCallback(() => connection.reconnect(), [connection]);
@@ -617,8 +640,9 @@ export function StoreProvider({ connection, http, snapshots, chatCache, children
       connectionStats,
       chatCacheStats,
       reconnect,
+      phoneRelay,
     }),
-    [ui, sendMessage, cardAction, inboxAction, deviceBatchAction, startTask, createReminder, taskAction, taskBatchAction, reminderAction, updateWatchCategories, newProject, convertTaskToProject, projectAction, projectServicesAction, resetMaintainer, watchChannels, retryVoice, stopReply, rollbackSession, switchBranch, requestEffectUndo, loadBranch, removeQueued, reorderQueued, setToolkit, scheduledJobAction, rescheduleJob, runJobNow, setVoiceAnnounce, setProjectVoiceAnnounce, renameProject, seeRead, markRead, showAlert, seeSecretaryTurn, seeAlert, seeFailure, seeAgentVoiceArrival, notePageUpdate, loadOlder, loadCalendarMonth, loadVoiceModels, loadAgentRoles, createAgentRole, setAgentRoleVoice, updateAgentRole, deleteAgentRole, setDefaultAgentRole, assignAgentRole, loadUserName, saveUserName, quoteCard, unquoteCard, http, daemonInfo, connectionStats, chatCacheStats, reconnect],
+    [phoneRelay, ui, sendMessage, cardAction, inboxAction, deviceBatchAction, startTask, createReminder, taskAction, taskBatchAction, reminderAction, updateWatchCategories, newProject, convertTaskToProject, projectAction, projectServicesAction, resetMaintainer, watchChannels, retryVoice, stopReply, rollbackSession, switchBranch, requestEffectUndo, loadBranch, removeQueued, reorderQueued, setToolkit, scheduledJobAction, rescheduleJob, runJobNow, setVoiceAnnounce, setProjectVoiceAnnounce, renameProject, seeRead, markRead, showAlert, seeSecretaryTurn, seeAlert, seeFailure, seeAgentVoiceArrival, notePageUpdate, loadOlder, loadCalendarMonth, loadVoiceModels, loadAgentRoles, createAgentRole, setAgentRoleVoice, updateAgentRole, deleteAgentRole, setDefaultAgentRole, assignAgentRole, loadUserName, saveUserName, quoteCard, unquoteCard, http, daemonInfo, connectionStats, chatCacheStats, reconnect],
   );
   return <StoreContext.Provider value={store}>{children}</StoreContext.Provider>;
 }

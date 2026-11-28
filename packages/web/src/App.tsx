@@ -32,7 +32,7 @@ import { SIDE_MODE } from "./app/side-mode.ts";
 import { fetchAccess, httpPairingApi } from "./app/pairing-api.ts";
 import type { PairingApi } from "./app/pairing-flow.ts";
 import { revokedMark } from "./app/revoked-mark.ts";
-import { type Navigate, navItemOf, type Route, toHash, useRoute } from "./app/route.ts";
+import { type Navigate, navItemOf, parseHash, type Route, toHash, useRoute } from "./app/route.ts";
 import { StoreProvider, useStore } from "./app/store.tsx";
 import { useDaemonLocale, useLocale } from "./app/locale.ts";
 import { useSecretaryAlerts } from "./app/secretary-unread.ts";
@@ -42,6 +42,7 @@ import { MorePage } from "./pages/MorePage.tsx";
 import { PairingApprove, PairingWait } from "./pages/PairingPages.tsx";
 import { ProjectsPage } from "./pages/ProjectsPage.tsx";
 import { ReportPage } from "./pages/ReportPage.tsx";
+import { PhoneRelayPage } from "./pages/PhoneRelayPage.tsx";
 import { SecretaryPage } from "./pages/SecretaryPage.tsx";
 import { SetupBanner } from "./pages/SetupWizard.tsx";
 import { TasksPage } from "./pages/TasksPage.tsx";
@@ -370,6 +371,8 @@ function Shell({ width }: { width: number }) {
   const openInbox = useCallback(() => navigate({ tab: "inbox" }), [navigate]);
   // 秘书新消息的提醒："查看"去秘书会话里那一条
   const openSecretaryAt = useCallback((at: string) => navigate({ tab: "secretary", at }), [navigate]);
+  // 不是待办里一项的通知（远程接手）："查看"去它说的那一页
+  const openRoute = useCallback((to: string) => navigate(parseHash(to)), [navigate]);
   // 鸿蒙 App 里（新版 App 有原生的内置浏览器）导航多"浏览"（还要浏览插件在用）；在用的网页插件的页面（记忆）按 order 插进来
   const plugins = usePlugins();
   const [nativeBrowser] = useState(() => pageNativeApp()?.browser !== undefined);
@@ -420,7 +423,7 @@ function Shell({ width }: { width: number }) {
   // 到点的提醒、秘书新消息：在任意页面顶上提示；被拒的请求在底部提示原因。插件的页签在主框架里挂的也放在这里（不画东西）
   const notices = (
     <>
-      <AlertsView onOpen={openInboxItem} onInbox={openInbox} onSecretary={openSecretaryAt} />
+      <AlertsView onOpen={openInboxItem} onInbox={openInbox} onSecretary={openSecretaryAt} onRoute={openRoute} />
       <FailureToasts />
       {tabs.map(({ id, Mount }) => (Mount ? <Mount key={id} watching={watcherOf(id)} /> : null))}
     </>
@@ -504,6 +507,9 @@ function Page({ route, wide, folded, navigate }: { route: Route; wide: boolean; 
     case "report":
       // 报告页：文本类附件渲染着看；不属于主导航的哪一项
       return <ReportPage mediaId={route.mediaId} />;
+    case "relay":
+      // 远程接手：agent 在 ego 里请你处理的那一页；不属于主导航的哪一项
+      return <PhoneRelayPage key={route.relayId} relayId={route.relayId} wide={wide} />;
     case "pair-wait":
       // 演示页的配对预览在 Shell 里就画了；安装版没有这个预览，老地址落到已配对设备
       return <MorePage wide={wide} page="devices" folded={folded} navigate={navigate} />;

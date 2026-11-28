@@ -1,6 +1,6 @@
 // 页面路由的地址（纯函数，不碰 window，测试在 Node 里直接用）：页面有哪些、地址怎么拆（parseHash）、怎么拼（toHash）、
 // 这一页属于主导航的哪一项（navItemOf）。盯着地址变化的 React 钩子在 route.ts。
-import { type ActivityJump, cardWebPath, type InboxJump, isAppName, type NavItem, parseLocalDate, parseMonthKey } from "../state/index.ts";
+import { type ActivityJump, cardWebPath, type InboxJump, isAppName, type NavItem, parseLocalDate, parseMonthKey, phoneRelayRoute } from "../state/index.ts";
 
 export type Tab = "secretary" | "tasks" | "projects" | "inbox" | "browse" | "calendar" | "more";
 
@@ -114,7 +114,12 @@ export type Route =
    * 内置浏览器：守护进程转发的本机服务的页面（/apps/<应用名>/<path>），整页叠层盖在原来的页面上。
    * path 是前缀下面的那一段（不带开头的斜杠，可以带查询串和页内锚点），原样写进地址：#/apps/<应用名>/<path>。刷新后还在、能发给自己别的设备
    */
-  | { tab: "app"; app: string; path?: string };
+  | { tab: "app"; app: string; path?: string }
+  /**
+   * 远程接手（488）：agent 在 ego 里请你处理的那一页的实时画面，点、拖、输字转过去；通知、对话里的卡"去处理"点过来。
+   * #/relay/<编号>，不属于主导航的哪一项
+   */
+  | { tab: "relay"; relayId: string };
 
 /** 设置下面的几页（最前面还有"设置向导"） */
 const SETTINGS_PAGES: readonly MorePage[] = ["setup", "roles", "language", "appearance", "models", "watch", "workday-rules", "skills", "prompts", "browsing", "devices", "plugins", "components", "claude-code", "codex", "data-sources", "folder-grants", "backup", "materials-delete", "doctor", "services", "about", "debug"];
@@ -141,6 +146,7 @@ export function navItemOf(route: Route): NavItem | "more" | undefined {
     case "pair-wait":
     case "report":
     case "app":
+    case "relay":
       return undefined;
   }
 }
@@ -188,6 +194,8 @@ export function parseHash(hash: string): Route {
       return a ? { tab: "card", cardId: a } : { tab: "secretary" };
     case "report":
       return a ? { tab: "report", mediaId: a } : { tab: "secretary" };
+    case "relay":
+      return a ? { tab: "relay", relayId: a } : { tab: "secretary" };
     case "pair":
       if (a === "approve" && b) return { tab: "pair-approve", cardId: b };
       if (a === "wait") return { tab: "pair-wait" };
@@ -230,6 +238,8 @@ export function toHash(r: Route): string {
       return `#/report/${encodeURIComponent(r.mediaId)}`;
     case "app":
       return `#/apps/${r.app}${r.path ? `/${r.path}` : ""}`;
+    case "relay":
+      return phoneRelayRoute(r.relayId);
   }
 }
 

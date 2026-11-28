@@ -252,6 +252,13 @@ export interface StartTestDaemonOptions {
    */
   egoBrowser?: string | (() => string | undefined);
   /**
+   * 远程接手（488）的中转进程：起"ego-browser"的命令（fake-ego-browser.ts 的 fakeEgoBrowserCommand：本机 node 跑假的 ego-browser，
+   * 收手势、交假画面）；不填按正式的找 ego-browser——测试里不给 egoBrowser 时就是"没装"，起不了
+   */
+  phoneRelayCommand?: readonly string[];
+  /** 远程接手里一分钟算多少毫秒（测超时） */
+  phoneRelayMinuteMs?: number;
+  /**
    * 按设置里的"模型"拉起的几类 agent：列出的不给 faux 剧本，守护进程按设置取目录模型（DeepSeek），请求都发到
    * catalogBaseUrl（本机的假 DeepSeek，fake-deepseek.ts）；maintainer 是任务、项目、定时作业的负责人。不列的照旧是 faux
    */
@@ -430,6 +437,9 @@ export async function startTestDaemon(options: StartTestDaemonOptions = {}): Pro
       const file = typeof options.egoBrowser === "function" ? options.egoBrowser() : options.egoBrowser;
       return file === undefined ? undefined : { path: file, dir: path.dirname(file), source: "config" as const };
     },
+    // 远程接手的中转进程：测试一律不碰真的 ego——没给假的就起不了（回"没有"，不去找 ego-browser、不替谁打开 ego lite）
+    phoneRelayCommand: () => options.phoneRelayCommand ?? [path.join(dataDir, "no-ego-browser.exe")],
+    ...(options.phoneRelayMinuteMs === undefined ? {} : { phoneRelayMinuteMs: options.phoneRelayMinuteMs }),
     log: options.log ?? (() => {}),
   });
   started = daemon;

@@ -22,6 +22,7 @@ import { EN_MEDIA } from "./fake-media.ts";
 import { EN_MEMORY_GRAPH } from "./fake-memory-graph.ts";
 import { EN_OPERATIONS } from "./fake-operations.ts";
 import { EN_PERSONAL_FILES } from "./fake-personal-files.ts";
+import { EN_PHONE_RELAY } from "./fake-phone-relay.ts";
 import { EN_RUNTIMES } from "./fake-runtimes.ts";
 import { EN_STANDARD } from "./fake-standard.ts";
 import { EN_SYSTEM_PROMPTS } from "./fake-system-prompts.ts";
@@ -56,6 +57,7 @@ export const EN_PHRASES: Phrases = {
   ...EN_MEMORY_GRAPH,
   ...EN_OPERATIONS,
   ...EN_PERSONAL_FILES,
+  ...EN_PHONE_RELAY,
   ...EN_RUNTIMES,
   ...EN_STANDARD,
   ...EN_SYSTEM_PROMPTS,

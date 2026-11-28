@@ -36,6 +36,7 @@ import { PersonalFileCard } from "./PersonalFileCard.tsx";
 import { PersonalFileSuggestCard } from "./PersonalFileSuggestCard.tsx";
 import { PlanCard } from "./PlanCard.tsx";
 import { PlanChangeCard } from "./PlanChangeCard.tsx";
+import { PhoneRelayCard } from "./PhoneRelayCard.tsx";
 import { RuntimeQuestionCard } from "./RuntimeQuestionCard.tsx";
 import { ScheduleTaskCard } from "./ScheduleTaskCard.tsx";
 import { WorkflowPlanCard } from "./WorkflowPlanCard.tsx";
@@ -81,6 +82,8 @@ const BY_TYPE: Partial<Record<CardType, ComponentType<CardProps<never>>>> = {
   schedule_task: ScheduleTaskCard,
   // 目录授权申请：助理、负责人自己申请登记一个目录，你可以去掉几样、改多久再同意（464）
   folder_grant_request: FolderGrantRequestCard,
+  // 远程接手：agent 请你在手机上处理 ego 里的一页，「去处理」打开那一页（488）
+  phone_relay: PhoneRelayCard,
   // 网页候选卡（browse_pick）是浏览插件登记的
 };
 

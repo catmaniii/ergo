@@ -2163,5 +2163,10 @@
   "ui.plugins.amap.brings.basemap": "The AMap basemap on the map page (automatic in mainland China; pick it abroad in the map switch)",
   "ui.plugins.openstreetmap.title": "OpenStreetMap",
   "ui.plugins.openstreetmap.brings.basemap": "The OpenStreetMap basemap on the map page (no key, drawn by the page itself; chat card thumbnails use it too)",
-  "ui.plugins.googleMaps.credit": "Google Maps"
+  "ui.plugins.googleMaps.credit": "Google Maps",
+  "ui.cards.phoneRelay.title": "{agent} needs you on {site}",
+  "ui.cards.phoneRelay.someSite": "a web page",
+  "ui.cards.phoneRelay.go": "Handle it",
+  "ui.cards.phoneRelay.expired": "This has expired",
+  "ui.cards.phoneRelay.hint": "Tap, drag and type on a live view of the page; the page on your computer follows"
 }

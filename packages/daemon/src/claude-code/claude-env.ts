@@ -5,7 +5,9 @@
 //   · ANTHROPIC_API_KEY：claude 在非交互模式下只要看到它就改用 API key 按量计费，不走本机登录的订阅额度（Remote Control 也只认订阅登录）；
 //   · 从别的 Claude Code 会话里继承来的会话变量（不剥掉的话 claude 可能把父会话的 RC 会话号、会话 id 当成自己的，
 //     CLAUDE_CODE_CHILD_SESSION 还会让它不写记录）。守护进程的白名单本来就不带这些，这里再兜一层。
-//   另加 CLAUDE_AGENT_SDK_CLIENT_APP（SDK 文档建议：请求的 User-Agent 里写明是哪个程序）。
+//   另加 CLAUDE_AGENT_SDK_CLIENT_APP（SDK 文档建议：请求的 User-Agent 里写明是哪个程序），
+//   和 MCP_TOOL_TIMEOUT（没给时一天）：二狗的工具经进程内 MCP 服务交给 claude，超时由二狗这边按工具管（宿主工具的 timeoutMs，
+//   远程接手 ego_ask_user 要等到 32 分钟，488），claude 那一侧的 MCP 调用超时放到和 Codex 的 tool_timeout_sec 一样，免得它先断。
 // - 可执行文件：Windows 上自己找本机装的 claude.exe（Node 在 Windows 上起进程不搜 PATHEXT；官方安装器装在 %USERPROFILE%\.local\bin），
 //   和用户终端里是同一个版本（接管、Remote Control 互转用的也是它）；找不到用 SDK 自带的（版本跟 SDK 锁死）。别的系统用 SDK 自带的。
 import fs from "node:fs";
@@ -25,13 +27,17 @@ export const STRIPPED_CLAUDE_ENV = [
 
 const stripped = new Set<string>(STRIPPED_CLAUDE_ENV);
 
-/** claude 进程的环境：适配子进程自己的环境去掉上面那些，加上客户端标识 */
+/** claude 那一侧 MCP 工具调用的超时（毫秒）：一天，超时由二狗这边按工具管 */
+export const CLAUDE_MCP_TOOL_TIMEOUT_MS = 24 * 60 * 60 * 1000;
+
+/** claude 进程的环境：适配子进程自己的环境去掉上面那些，加上客户端标识、MCP 工具调用的超时 */
 export function claudeProcessEnv(parent: Readonly<Record<string, string | undefined>>): Record<string, string> {
   const env: Record<string, string> = {};
   for (const [name, value] of Object.entries(parent)) {
     if (value !== undefined && !stripped.has(name.toUpperCase())) env[name] = value;
   }
   env.CLAUDE_AGENT_SDK_CLIENT_APP = "ergo";
+  if (!Object.keys(env).some((name) => name.toUpperCase() === "MCP_TOOL_TIMEOUT")) env.MCP_TOOL_TIMEOUT = String(CLAUDE_MCP_TOOL_TIMEOUT_MS);
   return env;
 }
 

@@ -46,6 +46,7 @@
   "gateway.ws.stopReply": "这个版本还不能停止回复",
   "gateway.ws.browsers": "这个版本还没有浏览侧边栏",
   "gateway.ws.daemonInfo": "这个版本还不能报守护进程的版本",
+  "gateway.ws.phoneRelay": "这个版本还没有远程接手",
   "gateway.http.badUploadStart": "建上传的参数不对：{message}",
   "gateway.http.needOffset": "写分片要带偏移：?{offset}=<非负整数>",
   "gateway.http.badUploadFinish": "收尾的参数不对：{message}",

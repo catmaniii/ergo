@@ -946,6 +946,10 @@ export const NotifyEventPayload = Type.Object({
   body: Type.Optional(Type.String()),
   /** 对应的待我处理事项 */
   itemId: Type.Optional(Type.String()),
+  /** 点了去哪（页面地址 #/…）：不是待办里的一项时给（远程接手去那一页，488）；不给按 itemId 去待办 */
+  route: Type.Optional(Type.String({ maxLength: 512 })),
+  /** 通知里不显示内容开着时（478）正文换成的那句：不给用固定的"有一条新通知"（远程接手写"有个网页要你来一下"） */
+  hiddenBody: Type.Optional(Type.String({ maxLength: 200 })),
 });
 export type NotifyEventPayload = Static<typeof NotifyEventPayload>;
 

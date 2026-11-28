@@ -1915,5 +1915,13 @@
   "state.callSentence.tool.map_route": "Find a route",
   "state.callSentence.tool.map_geocode": "Locate an address",
   "state.callSentence.tool.map_reverse_geocode": "Address of a spot",
-  "state.callSentence.tool.map_my_places": "View frequent places"
+  "state.callSentence.tool.map_my_places": "View frequent places",
+  "state.chatLook.cardAsk.handle": "Needs you",
+  "state.callSentence.tool.ego_ask_user": "Ask you to handle a page on your phone",
+  "state.phoneRelay.outcome.done": "Done",
+  "state.phoneRelay.outcome.cannot": "Not done (you said you couldn't)",
+  "state.phoneRelay.outcome.timeout": "Timed out before you handled it",
+  "state.phoneRelay.outcome.cancelled": "Cancelled",
+  "state.phoneRelay.outcome.user": "You took over in ego on your computer",
+  "state.phoneRelay.outcome.failed": "Couldn't bring the page to your phone"
 }

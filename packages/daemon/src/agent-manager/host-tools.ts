@@ -34,6 +34,11 @@ export interface HostToolCall {
    * 跑得久的工具（跑测试、构建……）据此结束它起的进程；只产生卡片的工具不用理会
    */
   signal?: AbortSignal;
+  /**
+   * 调用还没完就要卡片出现在聊天里（远程接手卡：用户点卡上的"去处理"才接着得下去，488）：拉起这个 agent 的模块马上往它的会话里
+   * 追加一条只有卡片引用的消息（和交回的 cardIds 一样，只是不等调用结束）。接上会话的才有
+   */
+  postCards?: (cardIds: string[]) => void;
 }
 
 /** 工具执行完交回的：给模型看的文字、是否出错；只产生卡片的工具另外给出要出现在聊天里的卡片 */
@@ -223,6 +228,7 @@ export function serveHostTools(agent: AgentLink, tools: readonly HostTool[] | ((
       ...(report.interjected?.length ? { interjected: report.interjected } : {}),
       toolCallId: report.toolCallId,
       signal: controller.signal,
+      ...(options.onCards ? { postCards: (cardIds: string[]) => options.onCards?.(cardIds) } : {}),
     };
     const scope = { agentId: agent.agentId, toolCallId: report.toolCallId, toolName: report.toolName, active: true };
     Promise.resolve()

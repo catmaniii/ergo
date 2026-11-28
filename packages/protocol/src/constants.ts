@@ -311,12 +311,17 @@ export const EVENT_TYPES = {
    * 改了再推一条；网页发系统通知时按它换掉标题、正文
    */
   notifySettings: "notify_settings",
+  /**
+   * 活动状态频道（临时）：远程接手（488）的画面一帧、"已在另一台设备上处理"、结束了（PhoneRelayEvent，phone-relay.ts）。
+   * 不广播、不看订阅：只推给正在看这次接手的那条连接（phone_relay_watch），不落盘
+   */
+  phoneRelay: "phone_relay",
 } as const;
 
 /** 事件类型的名字（EVENT_TYPES 里的值） */
 export type EventType = (typeof EVENT_TYPES)[keyof typeof EVENT_TYPES];
 
-export const EPHEMERAL_EVENT_TYPES: readonly string[] = [EVENT_TYPES.stream, EVENT_TYPES.notify, EVENT_TYPES.activityProgress, EVENT_TYPES.voiceModels, EVENT_TYPES.webVersion, EVENT_TYPES.projectServices, EVENT_TYPES.browserRequest, EVENT_TYPES.locale, EVENT_TYPES.pluginStatus, EVENT_TYPES.externalCalendar, EVENT_TYPES.backgroundAgents, EVENT_TYPES.safetySettings, EVENT_TYPES.notifySettings];
+export const EPHEMERAL_EVENT_TYPES: readonly string[] = [EVENT_TYPES.stream, EVENT_TYPES.notify, EVENT_TYPES.activityProgress, EVENT_TYPES.voiceModels, EVENT_TYPES.webVersion, EVENT_TYPES.projectServices, EVENT_TYPES.browserRequest, EVENT_TYPES.locale, EVENT_TYPES.pluginStatus, EVENT_TYPES.externalCalendar, EVENT_TYPES.backgroundAgents, EVENT_TYPES.safetySettings, EVENT_TYPES.notifySettings, EVENT_TYPES.phoneRelay];
 
 export function isEphemeralEventType(type: string): boolean {
   return EPHEMERAL_EVENT_TYPES.includes(type);
@@ -412,6 +417,17 @@ export const METHODS = {
    * 不带幂等键（覆盖"现在的样子"）；本机端口的连接没有设备，报了也不记
    */
   reportAppVersion: "report_app_version",
+  /**
+   * 远程接手（488）：这条连接开始看一次接手（要处理的那块或整页），成了唯一在看、在点的那一处（前一处收到"已在另一台设备上处理"）；
+   * 回这次接手的样子。不带幂等键
+   */
+  phoneRelayWatch: "phone_relay_watch",
+  /** 远程接手：用户在画面上的点、拖、敲字、退格和回车，守护进程按原来的节奏转到电脑上 ego 里的那一页。只认在看的那一处，不带幂等键 */
+  phoneRelayInput: "phone_relay_input",
+  /** 远程接手：「好了，接着做」「弄不了」，agent 那次工具调用随之返回。只认在看的那一处，不带幂等键 */
+  phoneRelayFinish: "phone_relay_finish",
+  /** 远程接手：这条连接不看了（离开那一页、切到后台），不再截图。不带幂等键 */
+  phoneRelayLeave: "phone_relay_leave",
 } as const;
 
 export type Method = (typeof METHODS)[keyof typeof METHODS];
@@ -657,6 +673,11 @@ export const CARD_TYPES = [
    * 已经登记了什么；你可以去掉几样操作、改多久再同意，同意了才登记（464）
    */
   "folder_grant_request",
+  /**
+   * 远程接手卡：agent 在 ego 浏览器里遇到要你动手的页面（验证码、滑块、登录），请你在手机上看着那一页亲手处理——谁、哪个网站、
+   * 要你做什么，"去处理"打开那一页；结束后写明结局（处理好了、没弄、超时……）（488）
+   */
+  "phone_relay",
 ] as const;
 
 export type CardType = (typeof CARD_TYPES)[number];
@@ -747,6 +768,8 @@ export const CARD_TYPE_VERSIONS: Readonly<Record<CardType, number>> = {
   map: 1,
   /** agent 自己申请的目录授权（464） */
   folder_grant_request: 1,
+  /** 远程接手（488） */
+  phone_relay: 1,
 };
 
 /** 卡片上的按钮动作（"对卡片做动作"请求里的动作名） */

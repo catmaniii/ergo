@@ -46,6 +46,7 @@
   "gateway.ws.stopReply": "This version can't stop replies yet",
   "gateway.ws.browsers": "This version doesn't have the browsing sidebar yet",
   "gateway.ws.daemonInfo": "This version can't report the daemon's version yet",
+  "gateway.ws.phoneRelay": "This version doesn't have remote takeover yet",
   "gateway.http.badUploadStart": "Bad parameters for starting an upload: {message}",
   "gateway.http.needOffset": "Writing a chunk needs an offset: ?{offset}=<non-negative integer>",
   "gateway.http.badUploadFinish": "Bad parameters for finishing the upload: {message}",

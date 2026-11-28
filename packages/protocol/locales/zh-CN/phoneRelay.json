@@ -1,0 +1,19 @@
+{
+  "phoneRelay.tool": "请你在手机上处理网页",
+  "phoneRelay.notify.title": "{agent} 在 {site} 要你来一下",
+  "phoneRelay.notify.hidden": "有个网页要你来一下",
+  "phoneRelay.siteUnknown": "一个网页",
+  "phoneRelay.card.text": "{agent} 在 {site} 要你来一下：{ask}（打开二狗点「去处理」，在手机上亲手弄）",
+  "phoneRelay.card.ended": "{agent} 在 {site} 请你处理的那一页：{outcome}",
+  "phoneRelay.outcome.done": "处理好了",
+  "phoneRelay.outcome.cannot": "没弄（你说弄不了）",
+  "phoneRelay.outcome.timeout": "超时了，没等到你处理",
+  "phoneRelay.outcome.cancelled": "取消了",
+  "phoneRelay.outcome.user": "你在电脑上的 ego 里接手了",
+  "phoneRelay.outcome.failed": "没能把那一页转到手机上",
+  "phoneRelay.gone": "这次远程接手已经结束了",
+  "phoneRelay.elsewhere": "已在另一台设备上处理",
+  "phoneRelay.agent.task": "任务「{title}」的负责人",
+  "phoneRelay.agent.project": "项目「{name}」的负责人",
+  "phoneRelay.agent.other": "后台的一个 agent"
+}

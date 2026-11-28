@@ -62,6 +62,11 @@ import type {
   UpdateWatchCategoriesRequest,
 } from "../app/connection.ts";
 import {
+  type PhoneRelayEvent,
+  type PhoneRelayFinishParams,
+  type PhoneRelayInfo,
+  type PhoneRelayInputParams,
+  type PhoneRelayWatchParams,
   type ActivityEventPayload,
   applyWorkdayChange,
   type PluginAction,
@@ -235,7 +240,8 @@ import {
 } from "../state/index.ts";
 import { nowIso } from "../util/time.ts";
 import { fakeRuntimes } from "./fake-runtimes.ts";
-import { fakeText } from "./fake-content.ts";
+import { fakeText, localized } from "./fake-content.ts";
+import { FakePhoneRelay } from "./fake-phone-relay.ts";
 import { fakeCalendarMonth } from "./fake-calendar.ts";
 import { FakePlugins } from "./fake-plugins.ts";
 import { appendRollbackDemo, type FakeBranchLog, fakeBranchView, fakeEffectUndo, fakeRollback, fakeRollbackPreview, fakeSwitchBranch } from "./fake-branches.ts";
@@ -267,6 +273,8 @@ export const FAKE_SAFETY_START: SafetySettingsView = { conversationApprovals: fa
 export const FAKE_NOTIFY_SETTINGS_START: NotifySettingsView = { hideContent: false };
 
 export class FakeConnection implements Connection {
+  /** 远程接手（488）：#/relay/r-demo-relay 那一次，假画面现画 */
+  private readonly relay = new FakePhoneRelay();
   /** 两个开关现在的样子：假 HTTP 改了交过来，和守护进程一样推给网页 */
   private safety = FAKE_SAFETY_START;
   /** 通知里不显示内容（478）：假 HTTP 改了交过来，和守护进程一样推给网页 */
@@ -551,6 +559,30 @@ export class FakeConnection implements Connection {
     if (seq <= (this.readMarks.get(req.conversation) ?? -1)) return;
     this.readMarks.set(req.conversation, seq);
     later(100, () => this.emit(CHANNELS.readMarks, EVENT_TYPES.readMark, { conversation: req.conversation, seq, time: nowIso() } satisfies ReadMarkEventPayload));
+  }
+
+  /** 远程接手：看、发手势、「好了」「弄不了」、不看了、收画面（fake-phone-relay.ts） */
+  phoneRelayWatch(params: PhoneRelayWatchParams): Promise<PhoneRelayInfo> {
+    return this.relay.watch(params.relayId, params.view).then(
+      (info) => localized(info),
+      (err: unknown) => Promise.reject(new Error(fakeText(err instanceof Error ? err.message : String(err)))),
+    );
+  }
+
+  phoneRelayInput(params: PhoneRelayInputParams): void {
+    this.relay.input(params);
+  }
+
+  phoneRelayFinish(params: PhoneRelayFinishParams): Promise<void> {
+    return this.relay.finish(params);
+  }
+
+  phoneRelayLeave(): void {
+    this.relay.leave();
+  }
+
+  onPhoneRelay(listener: (event: PhoneRelayEvent) => void): () => void {
+    return this.relay.on(listener);
   }
 
   /** 守护进程的版本（关于页、Debug 工具集）：原型里就是这个页面的版本，3 小时 12 分钟前起来的；回得慢一点，"测一次延迟"有个数 */
