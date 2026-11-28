@@ -5,7 +5,7 @@ import { filterSlashCommands, nextSlashIndex, type SlashCommandEntry, slashGroup
 const LIST: SlashCommandEntry[] = [
   { kind: "command", text: "/流程", name: "流程", description: "发起一个流程" },
   { kind: "command", text: "/任务", name: "任务", description: "发起一个长程任务" },
-  { kind: "skill", text: "/agent-browser", name: "agent-browser", description: "浏览器自动化" },
+  { kind: "skill", text: "/meeting-notes", name: "meeting-notes", description: "整理会议纪要" },
   { kind: "skill", text: "/mp-tdd", name: "mp-tdd", description: "测试驱动", collection: "mp" },
   { kind: "skill", text: "/poteto-mode", name: "Poteto Mode", description: "入口", collection: "pstack" },
   { kind: "skill", text: "/pstack:tdd", name: "tdd", description: "pstack 的 tdd", collection: "pstack" },

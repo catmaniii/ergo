@@ -287,8 +287,8 @@ export const DEFAULT_SETUP_CONFIG: Readonly<SetupConfig> = Object.freeze({ forma
 
 /**
  * 浏览器：联网搜索、读网页用 playwright-core 驱动它（不下载浏览器）。browserPath 是 Chrome / Edge 的可执行文件的绝对路径，
- * 写了就排最前；不写就按固定的候选顺序找（web/browser-path.ts：环境变量 AGENT_BROWSER_EXECUTABLE_PATH、agent-browser 自带的那份签名的
- * Chrome、系统 Chrome、系统 Edge）。egoBrowserPath 是 ego lite 的 ego-browser 命令的绝对路径（466），写了就排最前；不写按 PATH、
+ * 写了就排最前；不写就按固定的候选顺序找（web/browser-path.ts：系统 Chrome、系统 Edge；487 起不再认 AGENT_BROWSER_EXECUTABLE_PATH、
+ * 不再借 agent-browser 自带的那份 Chrome，想换浏览器写这一项）。egoBrowserPath 是 ego lite 的 ego-browser 命令的绝对路径（466），写了就排最前；不写按 PATH、
  * 用户 PATH、默认位置找（web/ego-browser.ts）。示例配置里是占位符（`<…>`），原样用时当没写
  */
 export interface WebConfig {

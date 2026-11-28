@@ -23,9 +23,6 @@ export {
   type ResultSelectors,
 } from "./browser.ts";
 export {
-  AGENT_BROWSER_ENV,
-  agentBrowserCandidates,
-  agentBrowserDir,
   type BrowserCandidate,
   browserCandidates,
   type BrowserLocator,

@@ -252,7 +252,7 @@
 - 效果：所有设备共用，下一次搜索就按新的。停用 ego 浏览器只是不拿它来搜索，下载文件、操作网页照旧。
 - 以前排的 agent-browser：升级后原位换成 ego 浏览器，开关照旧。
 
-二狗自带的浏览器搜索用这台电脑上的 Chrome 或 Edge，会自动找。找不到或者想指定一个，见[配置文件](../architecture/README.md#配置文件)里的 `web.browserPath`。
+二狗自带的浏览器搜索在后台用这台电脑上的 Chrome（没装 Chrome 用 Edge），会自动找，不用装 agent-browser。找不到或者想指定一个，见[配置文件](../architecture/README.md#配置文件)里的 `web.browserPath`；以前用环境变量 `AGENT_BROWSER_EXECUTABLE_PATH` 指定的，二狗不再认它，改写这一项。
 
 ego 浏览器是你电脑上的 ego lite，agent 在 bash 里用 `ego-browser` 命令操作它：
 

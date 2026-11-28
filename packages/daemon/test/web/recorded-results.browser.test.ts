@@ -5,7 +5,6 @@
 // 摘要为空的根因：DDG 的摘要容器改成了 data-result="snippet"，skill 认的 data-testid="result-snippet" 一个都选不中；
 // Google 的标题选择器 a h3 选中的是 h3，skill 取 h3 的 href（没有），每条都被丢掉，一条结果都没有。
 import { readFileSync } from "node:fs";
-import os from "node:os";
 import type { Browser } from "playwright-core";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import {
@@ -26,7 +25,7 @@ const QUERY = "Node.js 最新版本";
 const HOSTS: Record<string, SearchEngine> = { "duckduckgo.com": "ddg", "www.bing.com": "bing", "www.google.com": "google" };
 const recorded = (engine: SearchEngine) => readFileSync(new URL(`../fixtures/web/${engine}.html`, import.meta.url), "utf8");
 
-const executable = createBrowserLocator({ homeDir: os.homedir(), env: process.env, log: () => undefined }).path();
+const executable = createBrowserLocator({ env: process.env, log: () => undefined }).path();
 const SKIP_NOTE = "本机找不到 Chrome / Edge：录下的结果页要在真浏览器里跑正式的取法，跳过";
 
 /**

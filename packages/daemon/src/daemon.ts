@@ -555,7 +555,7 @@ export interface StartDaemonOptions {
   serviceThumbnail?: (url: string, signal: AbortSignal) => Promise<Buffer>;
   /**
    * 测试用：浏览器路径的探测换成假的（返回 undefined 是没找到）；不填按 web/browser-path.ts 找（配置的 web.browserPath、
-   * 环境变量 AGENT_BROWSER_EXECUTABLE_PATH、agent-browser 自带的签名 Chrome、系统 Chrome、系统 Edge；一个进程只探一次）。联网搜索、读网页用它
+   * 系统 Chrome、系统 Edge；一个进程只探一次）。联网搜索、读网页用它
    */
   browserPath?: () => string | undefined;
   /**
@@ -1808,9 +1808,8 @@ export async function startDaemon(options: StartDaemonOptions): Promise<Daemon> 
       log,
     });
     wiring.ledger = ledger;
-    // 浏览器：联网搜索、读网页用的一处探测（配置的 web.browserPath → 守护进程环境里的 AGENT_BROWSER_EXECUTABLE_PATH
-    // → agent-browser 自带的签名 Chrome → 系统 Chrome → 系统 Edge），找到了就记住
-    const browserLocator = createBrowserLocator({ configured: config.web.browserPath, homeDir: options.homeDir, env: options.env, log });
+    // 浏览器：联网搜索、读网页用的一处探测（配置的 web.browserPath → 系统 Chrome → 系统 Edge），找到了就记住
+    const browserLocator = createBrowserLocator({ configured: config.web.browserPath, env: options.env, log });
     const browserPath = options.browserPath ?? (() => browserLocator.path());
     // ego 浏览器（466）：agent 在 bash 里用的 ego-browser 命令。每次拉起 agent 现找（配置的 web.egoBrowserPath → PATH → 用户 PATH → 默认位置，
     // 没找到的只记一会儿），找到了在 agent 子进程 PATH 的最前面放一个薄的 ego-browser（Windows：缓存区里二狗写的 shim，先确保 ego lite

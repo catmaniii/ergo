@@ -1,5 +1,5 @@
 // 页面桥里"看能点的东西、按编号点"（秘书在"浏览"里点不了链接和按钮，希望像 CDP 那样自己点；
-// 照 agent-browser 的 snapshot 给可交互元素编号 @e1、click @e1 按编号点的形状）。宿主经页面桥的 snapshot、click 调（带口令）。
+// 给能点的元素编号 @e1、按编号点）。宿主经页面桥的 snapshot、click 调（带口令）。
 // - 看（snapshot）：走一遍文档（连同网页自己开放的 shadow root；页面桥自己那一层是封闭的 shadow root，悬浮按钮、气泡、挑图片窗口
 //   都在里面，不列），收链接、按钮、role 是按钮/链接/菜单项/标签页的、提交和按钮样子的 input、summary；不列看不见的（没有大小、
 //   visibility 藏起来、offsetParent 是空的又不是 fixed/sticky）、禁用的、aria-hidden 和 inert 里的、pointer-events:none 的、密码框；

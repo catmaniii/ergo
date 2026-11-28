@@ -134,7 +134,7 @@ const SnapshotParams = Type.Object(
   { max: Type.Optional(Type.Integer({ minimum: 1, maximum: PAGE_ELEMENTS_MAX, description: toolText.snapshot.param })) },
   { additionalProperties: false },
 );
-// 编号照 agent-browser 的写法前面带 @ 的也认
+// 编号前面带 @ 的（@e1）也认
 const ELEMENT_REF = "^@?e\\d{1,6}$";
 const ClickParams = Type.Object(
   {
