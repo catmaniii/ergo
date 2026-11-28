@@ -10118,6 +10118,11 @@ a.ops-sum-row-in:hover {
 .mem-setting-switch:disabled {
   cursor: not-allowed;
 }
+/* 设置顶上"按钮跟着握手机的手换边"（486，pages/more/NativeAppInfo.tsx）：这台手机不支持时整行灰着 */
+.hand-setting[data-unsupported] {
+  cursor: default;
+  color: var(--muted);
+}
 /* 安全和预算的两个开关（pages/more/SafetySwitches.tsx）：样子同上；下面那句"开着……"、"关掉……"各起一行 */
 .safety-setting small {
   white-space: pre-line;

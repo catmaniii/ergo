@@ -22,12 +22,15 @@
 // 安卓 onShowCustomView、鸿蒙 onFullScreenEnter），视频播放器的全屏按钮点了是真全屏；旧版 App 没有，播放器藏掉全屏按钮（videoFullscreenAllowed）。
 // 有 openNavigation（新版鸿蒙 App，票 434）时 NativeApp.navigation 是它的包装（native-navigation.ts）：地图卡片上"用手机地图导航"
 // 拉起系统的"选导航应用"面板；没有时（旧版鸿蒙 App、安卓 App）地图插件另想办法（安卓 geo: 交给系统，别的打开导航网址）。
+// 有 holdingHand、holdingHandFollow（新版鸿蒙 App，票 486）时 NativeApp.hand 是它的包装（native-hand.ts）：握手机的是哪只手（智感握姿），
+// 左手握时地图和"浏览"里的二狗按钮摆到左下角，设置里有这个开关；没有时（旧版鸿蒙 App、安卓 App）按钮照旧在右下角、没有开关。
 // App 的版本（nativeAppReport）：连上守护进程后报上去，够不够新由守护进程判断（ADR-0047）；页面上的提示条看本机版本和协议包的最低版本。
 import { activeLocale, APP_VERSION_MAX_LENGTH, appPlatformOf, type AppPlatform, onLocaleChange, type ReportAppVersionParams, t, type ThemeChoice } from "../state/index.ts";
 import { appObject, exposeToApp } from "./app-names.ts";
 import { type AppUpdateScope, type NativeAppUpdate, wrapNativeAppUpdate } from "./native-app-update.ts";
 import type { BackRegistry } from "./back-registry.ts";
 import { type NativeBrowser, type NativeBrowserScope, wrapNativeBrowser } from "./native-browser.ts";
+import { type HoldingHand, type HoldingHandScope, wrapNativeHand } from "./native-hand.ts";
 import { type NativeNavigation, wrapNativeNavigation } from "./native-navigation.ts";
 import { type NativeNotify, wrapNativeNotify } from "./native-notify.ts";
 import { type NativePhone, wrapNativePhone } from "./native-phone.ts";
@@ -66,6 +69,8 @@ export interface NativeApp {
   readonly videoFullscreen?: true;
   /** 拉起系统的"选导航应用"面板（新版鸿蒙 App，票 434）；旧版鸿蒙 App、安卓 App 没有 */
   readonly navigation?: NativeNavigation;
+  /** 握手机的是哪只手（智感握姿，新版鸿蒙 App，票 486）；旧版鸿蒙 App、安卓 App 没有 */
+  readonly hand?: HoldingHand;
   /**
    * 用手机的系统浏览器打开（安卓，票 386）：只收 https 地址，下载、安装交给系统。回打开了没有：
    * 不是 https、手机上没有浏览器、App 出错都回 false，调用方照旧打开。旧版 App 和鸿蒙没有
@@ -172,9 +177,9 @@ function wrapSystemBrowser(bridge: BridgeObject): ((url: string) => Promise<bool
 
 /**
  * 页面的全局对象里有没有 App 注入的原生桥；没有、形状不对、App 拒绝了这个页面都返回 undefined。
- * 有原生录音时在 scope 上登记 App 推送用的 __ergoVoice，有原生浏览器时登记 __ergoBrowser。
+ * 有原生录音时在 scope 上登记 App 推送用的 __ergoVoice，有原生浏览器时登记 __ergoBrowser，有握持手时登记 __ergoHand。
  */
-export function detectNativeApp(scope: { ergoNative?: unknown } & UserAgentScope & NativeVoiceScope & NativeBrowserScope & AppUpdateScope): NativeApp | undefined {
+export function detectNativeApp(scope: { ergoNative?: unknown } & UserAgentScope & NativeVoiceScope & NativeBrowserScope & AppUpdateScope & HoldingHandScope): NativeApp | undefined {
   const bridge = appObject(scope, "ergoNative");
   if (typeof bridge !== "object" || bridge === null) return undefined;
   const raw = bridge as BridgeObject;
@@ -192,6 +197,7 @@ export function detectNativeApp(scope: { ergoNative?: unknown } & UserAgentScope
   const videoFullscreen = typeof raw[NATIVE_VIDEO_FULLSCREEN_METHOD] === "function";
   const navigation = wrapNativeNavigation(raw);
   const openSystemBrowser = wrapSystemBrowser(raw);
+  const hand = wrapNativeHand(raw, scope);
   return {
     platform: appPlatformOf(scope.navigator?.userAgent ?? ""),
     version,
@@ -209,6 +215,7 @@ export function detectNativeApp(scope: { ergoNative?: unknown } & UserAgentScope
     ...(videoFullscreen ? { videoFullscreen: true as const } : {}),
     ...(navigation ? { navigation } : {}),
     ...(openSystemBrowser ? { openSystemBrowser } : {}),
+    ...(hand ? { hand } : {}),
   };
 }
 

@@ -49,12 +49,29 @@
 .map-fab[hidden] {
   display: none;
 }
+/* 换边（486，左手握手机时在左下角）时滑过去：只在换边那一小会儿有过渡，跟着抽屉、改大小时不拖后腿 */
+.map-fab[data-moving] {
+  transition:
+    left 0.22s ease,
+    top 0.22s ease;
+}
+@media (prefers-reduced-motion: reduce) {
+  .map-fab[data-moving] {
+    transition: none;
+  }
+}
 /* 二狗按钮在最右下，"回到我现在的位置"排在它上面（中线对齐：钮宽 38、二狗按钮 36、离右边 16） */
 .map-stage .map-locate {
   right: 15px;
 }
 .map-stage[data-fab] .map-locate {
   bottom: calc(80px + var(--map-dock, 0px));
+}
+/* 左手握手机、按钮在左下角时（486）：下面那句提示（map.css 的 .map-stage .map-hint 右边让开 60 给按钮）换成左边让开，
+   宽的时候再让开左边那一栏（--map-fab-left-room，MapPage.tsx 给），右边贴回 10 */
+.map-stage:has(> .map-fab[data-side="left"]:not([hidden])) .map-hint {
+  left: calc(60px + var(--map-fab-left-room, 0px));
+  right: 10px;
 }
 
 /* ---- 按钮上方的气泡：跟着风格的底色、字色、圆角 ---- */

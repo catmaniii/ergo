@@ -727,6 +727,27 @@ const FAKE_MIC = [
   `  osc.frequency.value = 440; osc.connect(dest); osc.start(); return dest.stream;`,
   `};`,
 ].join("\n");
+/**
+ * 假的鸿蒙 App 原生桥带智感握姿（486）：开场是 start 的样子；拨开关记进 window.__follows、关着报 none；App 推的用 pushHand。
+ * supported 为假是这台手机不支持
+ */
+const handApp = (start: { supported: boolean; enabled: boolean; hand: string }) =>
+  [
+    `window.__follows = []; window.__hand = ${JSON.stringify(start)};`,
+    `const handState = () => JSON.stringify({ ...window.__hand, hand: window.__hand.enabled && window.__hand.supported ? window.__hand.hand : "none" });`,
+    `window.ergoNative = { appVersion: () => "99.0.0", log() {}, holdingHand: handState,`,
+    `  holdingHandFollow: (on) => { window.__follows.push(on); if (window.__hand.supported) window.__hand.enabled = on; return handState(); } };`,
+  ].join("\n");
+/** 设置顶上"按钮跟着握手机的手换边"那一行 */
+const handRow = (page: Page) => page.locator('[data-native="holding-hand"]');
+/** App 推过来握手机的手变了（window.__ergoHand） */
+const pushHand = (page: Page, hand: string) => page.evaluate(`window.__ergoHand(${JSON.stringify(JSON.stringify({ supported: true, enabled: true, hand }))})`);
+/** 二狗按钮的中心（按着时按钮缩一点，比中心） */
+async function fabCenter(page: Page) {
+  const fab = (await boxOf(page, ".map-fab"))!;
+  return { x: Math.round(fab.x + fab.width / 2), y: Math.round(fab.y + fab.height / 2) };
+}
+
 /** 按住二狗按钮 ms 毫秒再松开 */
 async function holdFab(page: Page, ms: number) {
   const fab = (await boxOf(page, ".map-fab"))!;
@@ -2217,6 +2238,137 @@ describe.skipIf(!CHROME)("打开页面不崩（构建产物在真的 Chrome 里�
     }
     expect(outside).toEqual([]);
     expect(errors).toEqual([]);
+  }, 60_000);
+
+  // 智感握姿（486）：鸿蒙 App（假的原生桥 handApp）报左手握时地图的二狗按钮在左下角，别的时候右下角；按着说话时换了手不挪，松手才挪
+  test("鸿蒙 App 里左手握手机：地图的二狗按钮在左下角、气泡和它左边对齐；换成双手握滑回右下角；按住说话时换手不挪，松手才挪", async () => {
+    const { context, page, errors, outside } = await openMap({ width: 390, height: 844 }, { init: `${FAKE_MIC}\n${handApp({ supported: true, enabled: true, hand: "left" })}` });
+    try {
+      const stage = (await boxOf(page, ".map-stage"))!;
+      let fab = (await boxOf(page, ".map-fab"))!;
+      expect(Math.round(fab.x - stage.x)).toBe(16);
+      expect(await page.locator(".map-fab").getAttribute("data-side")).toBe("left");
+      // 一开始就在左下角：没有滑过去的过渡；"回到我现在的位置"照旧在右边
+      expect(await page.locator(".map-fab[data-moving]").count()).toBe(0);
+      const locateBox = (await boxOf(page, ".map-locate"))!;
+      expect(locateBox.x).toBeGreaterThan(stage.x + stage.width / 2);
+      // 点一下：气泡在按钮上方、左边和按钮对齐
+      await page.locator(".map-fab").click();
+      const bubble = page.locator(".map-talk");
+      await bubble.locator("textarea").waitFor({ timeout: 5000 });
+      const bubbleBox = (await bubble.boundingBox())!;
+      expect(Math.round(bubbleBox.x)).toBe(Math.round(fab.x));
+      expect(bubbleBox.y + bubbleBox.height).toBeLessThanOrEqual(fab.y);
+      await bubble.locator('button[aria-label="收起"]').click();
+      // 双手握：滑回右下角（这一下有过渡，滑完拿掉）
+      await pushHand(page, "none");
+      await page.locator(".map-fab[data-moving]").waitFor({ timeout: 2000 });
+      await expect.poll(() => page.locator(".map-fab[data-moving]").count(), { timeout: 2000 }).toBe(0);
+      fab = (await boxOf(page, ".map-fab"))!;
+      expect(Math.round(stage.x + stage.width - (fab.x + fab.width))).toBe(16);
+      const right = await fabCenter(page);
+      // 按住说话时换成左手：不挪；松手才挪到左下角
+      await page.mouse.move(right.x, right.y);
+      await page.mouse.down();
+      await page.locator('.map-talk[data-kind="listening"]').waitFor({ timeout: 5000 });
+      await pushHand(page, "left");
+      await page.waitForTimeout(400);
+      expect(await fabCenter(page)).toEqual(right);
+      expect(await page.locator(".map-fab").getAttribute("data-side")).toBe("right");
+      await page.mouse.up();
+      await expect.poll(() => page.locator(".map-fab").getAttribute("data-side"), { timeout: 2000 }).toBe("left");
+      await expect.poll(async () => Math.round((await boxOf(page, ".map-fab"))!.x - stage.x), { timeout: 2000 }).toBe(16);
+    } finally {
+      await context.close();
+    }
+    expect(outside).toEqual([]);
+    expect(errors).toEqual([]);
+  }, 60_000);
+
+  // 486 模拟器上看到的：左手握时按钮挪到左下角，下面那句提示（"填了高德 Key…"、定位的说明）还是右边让开、左边贴边，被按钮盖住开头
+  test("鸿蒙 App 里左手握手机：地图下面那句提示左边让开二狗按钮；换成双手握又右边让开", async () => {
+    const { context, page, errors, outside } = await openMap(
+      { width: 390, height: 844 },
+      { search: "?demo-plugins-off=phone", footprintsOff: true, init: handApp({ supported: true, enabled: true, hand: "left" }) },
+    );
+    try {
+      await locate(page);
+      const note = page.locator(".map-locate-note");
+      await note.waitFor({ timeout: 5000 });
+      const stage = (await boxOf(page, ".map-stage"))!;
+      let fab = (await boxOf(page, ".map-fab"))!;
+      let box = (await boxOf(page, ".map-locate-note"))!;
+      expect(Math.round(fab.x - stage.x)).toBe(16);
+      // 提示的左边在按钮右边（中间空 8），右边离边 10
+      expect(Math.round(box.x - (fab.x + fab.width))).toBe(8);
+      expect(Math.round(stage.x + stage.width - (box.x + box.width))).toBe(10);
+      // 双手握：按钮滑回右下角，提示回到左边离边 10、右边让开按钮
+      await pushHand(page, "none");
+      await expect.poll(() => page.locator(".map-fab[data-moving]").count(), { timeout: 2000 }).toBe(0);
+      fab = (await boxOf(page, ".map-fab"))!;
+      box = (await boxOf(page, ".map-locate-note"))!;
+      expect(Math.round(box.x - stage.x)).toBe(10);
+      expect(box.x + box.width).toBeLessThan(fab.x);
+    } finally {
+      await context.close();
+    }
+    expect(outside).toEqual([]);
+    expect(errors).toEqual([]);
+  }, 60_000);
+
+  test("鸿蒙 App 里设置顶上有开关（默认开）：拨关交给 App，地图的二狗按钮回右下角；这台手机不支持时灰着；安卓 App、浏览器里没有这一行", async () => {
+    const PHONE = { width: 390, height: 844 };
+    const row = handRow;
+    // 鸿蒙 App、左手握：开着
+    const app = await browser!.newContext({ viewport: PHONE });
+    await app.addInitScript(handApp({ supported: true, enabled: true, hand: "left" }));
+    try {
+      const page = await app.newPage();
+      const errors: string[] = [];
+      page.on("pageerror", (err) => errors.push(String(err)));
+      await page.goto(pageUrl + "#/more/settings");
+      await row(page).waitFor({ timeout: 5000 });
+      expect(await row(page).innerText()).toMatch(/二狗按钮跟着握手机的手换边\s*左手握手机时，地图和「浏览」里的二狗按钮挪到左下角/);
+      const toggle = row(page).locator('input[role="switch"]');
+      expect(await toggle.isChecked()).toBe(true);
+      expect(await toggle.isDisabled()).toBe(false);
+      await toggle.uncheck();
+      expect(await page.evaluate("window.__follows")).toEqual([false]);
+      expect(await toggle.isChecked()).toBe(false);
+      // 关着：地图的二狗按钮在右下角
+      await page.evaluate(`window.location.hash = "#/more/map"`);
+      await page.locator(".map-fab:not([hidden])").waitFor({ timeout: 5000 });
+      expect(await page.locator(".map-fab").getAttribute("data-side")).toBe("right");
+      expect(errors).toEqual([]);
+    } finally {
+      await app.close();
+    }
+    // 这台手机不支持：灰着，写明
+    const unsupported = await browser!.newContext({ viewport: PHONE });
+    await unsupported.addInitScript(handApp({ supported: false, enabled: true, hand: "none" }));
+    try {
+      const page = await unsupported.newPage();
+      await page.goto(pageUrl + "#/more/settings");
+      await row(page).waitFor({ timeout: 5000 });
+      expect(await row(page).innerText()).toContain("这台手机不支持");
+      expect(await row(page).locator("input").isDisabled()).toBe(true);
+      expect(await row(page).locator("input").isChecked()).toBe(false);
+    } finally {
+      await unsupported.close();
+    }
+    // 安卓 App（原生桥上没有这两个方法）、浏览器：没有这一行
+    for (const init of [`window.ergoNative = { appVersion: () => "99.0.0", log() {} };`, ""]) {
+      const context = await browser!.newContext({ viewport: PHONE });
+      if (init) await context.addInitScript(init);
+      try {
+        const page = await context.newPage();
+        await page.goto(pageUrl + "#/more/settings");
+        await page.locator('[data-page="setup"]').waitFor({ timeout: 5000 });
+        expect(await row(page).count()).toBe(0);
+      } finally {
+        await context.close();
+      }
+    }
   }, 60_000);
 
   // 地图的二狗按钮按住说话只依赖语音插件（444 追加）：假麦克风 FAKE_MIC、按住的帮手 holdFab 在文件上面

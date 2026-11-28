@@ -440,6 +440,178 @@ describe("用手机地图导航（票 434）", () => {
 });
 
 /**
+ * 票 486：智感握姿。motion/HandFollow.ets 不 import 东西，整个文件拿来跑（系统那一头 HandSensor 是假的：记下订、退订，
+ * 订阅回什么由测试定，系统报握持手由测试调）；原生桥的两个方法、推给网页的函数名、权限、开关默认开查源码
+ */
+/** 推给网页的样子 */
+const handState = (supported: boolean, enabled: boolean, hand: string) => ({ supported, enabled, hand });
+
+describe("智感握姿（票 486）", () => {
+  interface Follow {
+    setForeground(on: boolean): void;
+    setEnabled(on: boolean): string;
+    state(): string;
+  }
+  interface Fake {
+    follow: Follow;
+    calls: string[];
+    pushed: unknown[];
+    logs: string[];
+    /** 下一次订阅回什么（0 订上，801 不支持，别的是错误码）；订上时系统马上报的握持手（undefined 不报） */
+    result: number;
+    immediate: number | undefined;
+    enabled: boolean;
+    /** 系统报握持手（订着的那个回调） */
+    report(status: number): void;
+  }
+  let module: Record<string, unknown> | undefined;
+
+  async function fake(enabled = true): Promise<Fake> {
+    if (!module) {
+      const source = readFileSync(path.join(HARMONY_DIR, "entry/src/main/ets/motion/HandFollow.ets"), "utf8").replace(/^export /gm, "");
+      const { code } = await transformWithOxc(source, "HandFollow.ts");
+      module = new Function(`${code}\nreturn { HandFollow, handOf, SUBSCRIBED, UNSUPPORTED };`)() as Record<string, unknown>;
+    }
+    let callback: ((status: number) => void) | undefined;
+    const f = { calls: [] as string[], pushed: [] as unknown[], logs: [] as string[], result: 0, immediate: undefined, enabled } as Fake;
+    const sensor = {
+      subscribe(onStatus: (status: number) => void): number {
+        f.calls.push("subscribe");
+        if (f.result !== 0) return f.result;
+        callback = onStatus;
+        if (f.immediate !== undefined) onStatus(f.immediate);
+        return 0;
+      },
+      unsubscribe(): void {
+        f.calls.push("unsubscribe");
+        callback = undefined;
+      },
+    };
+    f.report = (status) => callback?.(status);
+    const Ctor = module.HandFollow as new (...args: unknown[]) => Follow;
+    f.follow = new Ctor(
+      sensor,
+      () => f.enabled,
+      (on: boolean) => {
+        f.calls.push(`save ${on}`);
+        f.enabled = on;
+      },
+      (json: string) => f.pushed.push(JSON.parse(json)),
+      (text: string) => f.logs.push(text),
+    );
+    return f;
+  }
+  const state = handState;
+
+  test("系统的握持手换成网页认的：只有左手握是 left、右手握是 right，双手握、没握着、不知道都是 none", async () => {
+    await fake();
+    const handOf = module!.handOf as (status: number) => string;
+    // motion.HoldingHandStatus：NOT_HELD 0、LEFT_HAND_HELD 1、RIGHT_HAND_HELD 2、BOTH_HANDS_HELD 3、UNKNOWN_STATUS 16
+    expect([0, 1, 2, 3, 16, 99].map(handOf)).toEqual(["none", "left", "right", "none", "none", "none"]);
+    expect(module!.UNSUPPORTED).toBe(801);
+  });
+
+  test("开着、到前台才订；报的手推给网页（一样的不推）；到后台退订、回到 none；回到前台再订", async () => {
+    const f = await fake();
+    expect(f.calls).toEqual([]);
+    f.follow.setForeground(true);
+    expect(f.calls).toEqual(["subscribe"]);
+    expect(f.pushed).toEqual([state(true, true, "none")]);
+    f.report(1);
+    f.report(1);
+    f.report(3);
+    f.report(2);
+    expect(f.pushed.slice(1)).toEqual([state(true, true, "left"), state(true, true, "none"), state(true, true, "right")]);
+    expect(JSON.parse(f.follow.state())).toEqual(state(true, true, "right"));
+    f.follow.setForeground(false);
+    expect(f.calls).toEqual(["subscribe", "unsubscribe"]);
+    expect(f.pushed.at(-1)).toEqual(state(true, true, "none"));
+    // 退订之后系统再报的不认
+    f.report(1);
+    expect(f.pushed.at(-1)).toEqual(state(true, true, "none"));
+    f.follow.setForeground(true);
+    expect(f.calls).toEqual(["subscribe", "unsubscribe", "subscribe"]);
+  });
+
+  test("订上时系统马上报的一次也认", async () => {
+    const f = await fake();
+    f.immediate = 1;
+    f.follow.setForeground(true);
+    expect(f.pushed.at(-1)).toEqual(state(true, true, "left"));
+  });
+
+  test("网页里拨开关：关掉存下来、退订、按钮回右下角（回的样子是关着、none）；再打开订上；在后台拨只存不订", async () => {
+    const f = await fake();
+    f.follow.setForeground(true);
+    f.report(1);
+    expect(JSON.parse(f.follow.setEnabled(false))).toEqual(state(true, false, "none"));
+    expect(f.calls).toEqual(["subscribe", "save false", "unsubscribe"]);
+    expect(f.pushed.at(-1)).toEqual(state(true, false, "none"));
+    expect(JSON.parse(f.follow.setEnabled(true))).toEqual(state(true, true, "none"));
+    expect(f.calls.slice(3)).toEqual(["save true", "subscribe"]);
+    f.follow.setForeground(false);
+    f.follow.setEnabled(false);
+    f.follow.setEnabled(true);
+    expect(f.calls.slice(5)).toEqual(["unsubscribe", "save false", "save true"]);
+  });
+
+  test("开关关着（偏好里是关）：到前台也不订", async () => {
+    const f = await fake(false);
+    f.follow.setForeground(true);
+    expect(f.calls).toEqual([]);
+    expect(f.pushed).toEqual([state(true, false, "none")]);
+  });
+
+  test("这台手机不支持（订阅回 801）：记下不支持、推给网页，之后回到前台、拨开关都不再订；别的错误下次回到前台再试", async () => {
+    const f = await fake();
+    f.result = 801;
+    f.follow.setForeground(true);
+    expect(f.pushed).toEqual([state(false, true, "none")]);
+    expect(f.logs.join("\n")).toContain("not supported");
+    f.follow.setForeground(false);
+    f.follow.setForeground(true);
+    f.follow.setEnabled(true);
+    expect(f.calls).toEqual(["subscribe", "save true"]);
+    const g = await fake();
+    g.result = 31500002;
+    g.follow.setForeground(true);
+    expect(g.pushed).toEqual([state(true, true, "none")]);
+    expect(g.logs.join("\n")).toContain("31500002");
+    g.result = 0;
+    g.follow.setForeground(false);
+    g.follow.setForeground(true);
+    expect(g.calls).toEqual(["subscribe", "subscribe"]);
+  });
+
+  test("原生桥开着 holdingHand、holdingHandFollow（只给主界面，先过 allowed()），名字和网页一侧一样；推给网页的是 __ergoHand；权限只要 DETECT_GESTURE；开关默认开", () => {
+    const bridge = readFileSync(path.join(HARMONY_DIR, "entry/src/main/ets/bridge/NativeBridge.ets"), "utf8");
+    const main = /NATIVE_BRIDGE_METHODS: string\[\] = \[([^\]]*)\]/.exec(bridge)![1]!;
+    const side = /NATIVE_SIDE_BRIDGE_METHODS: string\[\] = \[([^\]]*)\]/.exec(bridge)![1]!;
+    const web = readFileSync(path.join(REPO, "packages/web/src/app/native-hand.ts"), "utf8");
+    const names = /NATIVE_HAND_METHODS = \[([^\]]*)\]/.exec(web)![1]!.match(/"[A-Za-z]+"/g)!.map((n) => n.slice(1, -1));
+    expect(names).toEqual(["holdingHand", "holdingHandFollow"]);
+    for (const name of names) {
+      expect(main).toContain(`'${name}'`);
+      expect(side).not.toContain(`'${name}'`);
+      expect(bridge).toMatch(new RegExp(` {2}${name}\\([^)]*\\): string \\{\\s*if \\(!this\\.allowed\\('${name}'\\)`));
+    }
+    const push = /NATIVE_HAND_PUSH = "([A-Za-z_]+)"/.exec(web)![1]!;
+    const index = readFileSync(path.join(HARMONY_DIR, "entry/src/main/ets/pages/Index.ets"), "utf8");
+    expect(index).toContain(`webCallScript('${push}', JSON.stringify(json))`);
+    expect(index).toContain("this.holdingHand.setForeground(true);");
+    expect(index).toContain("this.holdingHand.setForeground(false);");
+    const motion = readFileSync(path.join(HARMONY_DIR, "entry/src/main/ets/motion/HoldingHand.ets"), "utf8");
+    expect(motion).toContain("motion.on('holdingHandChanged', callback)");
+    expect(motion).toContain("motion.off('holdingHandChanged', callback)");
+    const moduleJson = readFileSync(path.join(HARMONY_DIR, "entry/src/main/module.json5"), "utf8");
+    expect(moduleJson).toContain('"ohos.permission.DETECT_GESTURE"');
+    expect(moduleJson).not.toContain("ACTIVITY_MOTION");
+    const settings = readFileSync(path.join(HARMONY_DIR, "entry/src/main/ets/common/AppSettings.ets"), "utf8");
+    expect(settings).toContain("return this.get(KEY_HOLDING_HAND_FOLLOW) !== '0';");
+  });
+});
+
+/**
  * 票 389：后台放久了系统把 ArkWeb 的渲染进程收掉，App 停在最后一帧点不动。common/RenderWatch.ets 不 import 东西，整个文件拿来跑
  * （日志、探测、重载、重建、结束渲染进程都是假的，计时用 vitest 的假时钟）
  */

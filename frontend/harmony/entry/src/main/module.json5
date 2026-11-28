@@ -78,6 +78,10 @@
         "name": "ohos.permission.KEEP_BACKGROUND_RUNNING"
       },
       {
+        // 智感握姿（motion/HoldingHand.ets，票 486）：读握手机的是哪只手，二狗按钮跟着换边。系统授予（normal），不弹框
+        "name": "ohos.permission.DETECT_GESTURE"
+      },
+      {
         // 按住说话：原生录音（voice/NativeVoice.ets 的 AudioCapturer）；没有原生录音的旧版网页还走 getUserMedia。
         // 运行时在网页进语音模式、要备好录音器时才向用户申请
         "name": "ohos.permission.MICROPHONE",

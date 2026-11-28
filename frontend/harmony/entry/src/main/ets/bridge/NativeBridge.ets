@@ -3,6 +3,7 @@ import { hilog } from '@kit.PerformanceAnalysisKit';
 import { AppSettings, colorModeOf, DOMAIN, TAG } from '../common/AppSettings';
 import { originOf, ServerAddress } from '../common/ServerAddress';
 import { appTexts } from '../common/AppTexts';
+import { HandFollow } from '../motion/HandFollow';
 import { NavigationPanel } from '../navigation/NavigationPanel';
 import { NativeNotify, notifyTaps } from '../notify/NativeNotify';
 import { PhoneData } from '../phone/PhoneData';
@@ -47,6 +48,9 @@ export const NATIVE_BRIDGE_NAME = 'ergoNative';
  * openNavigation（票 434）：地图卡片上"用手机地图导航"，拉起系统的"选导航应用"面板（navigation/NavigationPanel.ets），
  * 回 Promise<string>（"ok" / "bad" / "failed:<错误码>"）；名字和网页一侧 packages/web/src/app/native-navigation.ts 的
  * NATIVE_NAVIGATION_METHOD 一致（网页认它在不在来分新旧 App，旧 App 退回导航网址）。只开给主界面。
+ * 智感握姿（票 486，motion/HandFollow.ets）——holdingHand（现在的样子：支不支持、开关开没开、握手机的是哪只手）、
+ * holdingHandFollow（网页设置里拨开关，回拨完的样子），名字和网页一侧 packages/web/src/app/native-hand.ts 的 NATIVE_HAND_METHODS 一致
+ * （网页认两个都在才算新版 App）；变了 Index.ets 经 window.__ergoHand(json) 推过去。只开给主界面。
  * 侧边栏是 App 另开的一个 Web 组件（browser/SidePanel.ets），加载的也是二狗自己的网页：它另挂一个原生桥，只开 NATIVE_SIDE_BRIDGE_METHODS
  */
 export const NATIVE_BRIDGE_METHODS: string[] = ['appVersion', 'log', 'editServer', 'setColorMode', 'setCanGoBack',
@@ -60,7 +64,8 @@ export const NATIVE_BRIDGE_METHODS: string[] = ['appVersion', 'log', 'editServer
   'phoneLocationState', 'phoneLocationPrepare', 'phoneLocationRecord', 'phoneLocationRead', 'phoneLocationAck',
   'phonePlaceHere', 'phonePlaceFind',
   'videoFullscreen',
-  'openNavigation'];
+  'openNavigation',
+  'holdingHand', 'holdingHandFollow'];
 
 /**
  * 浏览侧边栏那个 Web 组件上的原生桥（侧边栏挂二狗原生桥走原生录音）：同一个 NativeBridge 类、自己一份原生录音器，
@@ -247,10 +252,12 @@ export class NativeBridge {
   private phone: PhoneData | undefined;
   /** 系统的"选导航应用"面板（侧边栏那份不开 openNavigation） */
   private navigation: NavigationPanel;
+  /** 智感握姿，整个页面一份；侧边栏那份原生桥没有（不开那两个方法） */
+  private hand: HandFollow | undefined;
 
   constructor(context: common.UIAbilityContext, settings: AppSettings, server: ServerAddress, voice: NativeVoice,
     notify: NativeNotify, currentUrl: () => string, callingFrameUrl: () => string, onEditServer: () => void,
-    onContact: () => void, bottomInset: () => number, browser: BrowserHost, phone?: PhoneData) {
+    onContact: () => void, bottomInset: () => number, browser: BrowserHost, phone?: PhoneData, hand?: HandFollow) {
     this.app = context.getApplicationContext();
     this.settings = settings;
     this.server = server;
@@ -264,6 +271,7 @@ export class NativeBridge {
     this.bottomInset = bottomInset;
     this.browser = browser;
     this.phone = phone;
+    this.hand = hand;
     this.navigation = new NavigationPanel(context);
   }
 
@@ -666,6 +674,25 @@ export class NativeBridge {
       return refused();
     }
     return this.navigation.open(lat, lon, typeof name === 'string' ? name : '', typeof mode === 'string' ? mode : '');
+  }
+
+  /**
+   * 智感握姿：{"supported", "enabled", "hand"}——这台手机支不支持、开关开没开（默认开）、握手机的是哪只手
+   * （left / right / none：双手握、没握着、不知道，开关关着、App 在后台时也是 none）
+   */
+  holdingHand(): string {
+    if (!this.allowed('holdingHand') || !this.hand) {
+      return '';
+    }
+    return this.hand.state();
+  }
+
+  /** 智感握姿：网页设置里拨开关（存在 App 的偏好里，关掉就退订），回拨完之后的样子 */
+  holdingHandFollow(on: boolean): string {
+    if (!this.allowed('holdingHandFollow') || !this.hand) {
+      return '';
+    }
+    return this.hand.setEnabled(on === true);
   }
 
   /** App 自己放掉录音器（切到后台、页面重新加载、换地址），并告诉网页；不经网页调用，不过 allowed() */

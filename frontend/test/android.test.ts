@@ -38,9 +38,10 @@ const ANDROID_ONLY = ["installAppUpdate", "openSystemBrowser"];
 
 /**
  * 只有鸿蒙有、安卓没有的方法：用手机地图导航（票 434）——鸿蒙拉系统的"选导航应用"面板，网页调不到 startAbilityByType，要原生桥；
- * 安卓不用：网页把 geo: 链接交给 App 原有的"别的链接交给系统"（MainActivity.kt 的 openOutside），系统自己弹出地图 App 让用户挑
+ * 安卓不用：网页把 geo: 链接交给 App 原有的"别的链接交给系统"（MainActivity.kt 的 openOutside），系统自己弹出地图 App 让用户挑。
+ * 智感握姿（票 486）：二狗按钮跟着握手机的手换边是鸿蒙的系统能力，开关也只有鸿蒙 App 有，安卓没有这两个方法（网页认不到，按钮在右下角）
  */
-const HARMONY_ONLY = ["openNavigation"];
+const HARMONY_ONLY = ["openNavigation", "holdingHand", "holdingHandFollow"];
 
 const mainMethods = () => [...bridgeList("NATIVE_BRIDGE_MIRROR_METHODS"), ...bridgeList("NATIVE_BRIDGE_FIRE_METHODS"), ...bridgeList("NATIVE_BRIDGE_PROMISE_METHODS")];
 

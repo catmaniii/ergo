@@ -105,6 +105,7 @@ Next time, the blank page lists **Recently visited**. Tap one to open it. Long-p
 - When you tap into a text box, tap an upload button or long-press an element, the button moves next to it, and comes back to the corner afterwards.
 - With the sidebar open there's no corner button; just talk in the sidebar. Tapping into a field still shows the button next to it.
 - The button keeps clear of the page's own bottom bar and corner buttons. It stays in the corner and can't be dragged.
+- In the HarmonyOS app, when you hold the phone in your left hand the button moves to the bottom-left corner so your thumb can reach it; held in your right hand, in both hands or lying on a table, it's in the bottom right. It doesn't move while you're holding it to talk, only after you let go. If you don't want this, turn off **Move the ergo button to the hand holding the phone** at the top of Settings (only the HarmonyOS app has it; it's greyed out when the phone doesn't support it).
 
 **Good to know:**
 

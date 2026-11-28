@@ -26,6 +26,8 @@ import {
   SafeAreaMessage
 } from '../bridge/NativeBridge';
 import { NativeNotify, notifyTaps } from '../notify/NativeNotify';
+import { HandFollow } from '../motion/HandFollow';
+import { createHoldingHand } from '../motion/HoldingHand';
 import { PhoneData } from '../phone/PhoneData';
 import { NativeVoice } from '../voice/NativeVoice';
 import { WebDownloads } from '../download/WebDownloads';
@@ -99,6 +101,11 @@ struct Index {
   private nativeNotify: NativeNotify = new NativeNotify(this.context, this.settings);
   /** 读本机：通讯录选人、手机日历；加了照片的时间地点、位置，整个页面一份 */
   private phoneData: PhoneData = new PhoneData(this.context, this.settings);
+  /**
+   * 智感握姿（票 486）：开关开着、在前台时订阅握手机的是哪只手，变了推给网页（window.__ergoHand），地图和"浏览"里的二狗按钮
+   * 左手握时摆到左下角；整个页面一份，换地址不重建
+   */
+  private holdingHand: HandFollow = createHoldingHand(this.settings, (json: string) => this.pushHand(json));
   /**
    * 原生的内置浏览器（网页的"浏览"页签）：另一个 Web 组件，叠在二狗的网页上面盖住"浏览"页签的内容区；整个页面一份，
    * 换地址、主页面重新加载都不重建（切走再回来页面原样还在）。不挂二狗的原生桥
@@ -303,6 +310,7 @@ struct Index {
     this.sideBridge?.releaseVoice('closed');
     notifyTaps.listen(undefined);
     appTexts.listen(undefined);
+    this.holdingHand.setForeground(false);
     try {
       this.mainWindow?.off('avoidAreaChange', this.onAvoidAreaChange);
     } catch (e) {
@@ -377,6 +385,8 @@ struct Index {
     this.nativeNotify.setForeground(true);
     // 位置：在记的按前台的间隔订上（App 重新打开时也是这一下接着记）
     this.phoneData.setForeground(true);
+    // 智感握姿：开关开着就订上握手机的是哪只手
+    this.holdingHand.setForeground(true);
     if (notifyTaps.hasPending()) {
       this.pushNotifyOpen();
     }
@@ -395,6 +405,8 @@ struct Index {
     this.nativeNotify.setForeground(false);
     // 位置：没打开后台也记的停订（鸿蒙在后台几秒后挂起 App，订着也收不到）
     this.phoneData.setForeground(false);
+    // 智感握姿：退订（回到前台再订，之前不知道握的是哪只手，按钮回到右下角）
+    this.holdingHand.setForeground(false);
     this.mainWatch.hidden();
     this.browserWatch.hidden();
     this.sideWatch.hidden();
@@ -413,6 +425,30 @@ struct Index {
       return this.controller.runJavaScript('1');
     } catch (e) {
       return undefined;
+    }
+  }
+
+  /**
+   * 握手机的手、开关变了推给网页（调网页登记的 window.__ergoHand(json)）：推之前和原生录音一样核对主框架还是配好的来源；
+   * 网页还没加载好的，开场经原生桥 holdingHand() 自己来取
+   */
+  private pushHand(json: string): void {
+    const server = this.server;
+    if (server === undefined) {
+      return;
+    }
+    const controller = this.controller;
+    if (!pageFromServer(server, () => controller.getUrl())) {
+      return;
+    }
+    try {
+      controller.runJavaScript(webCallScript('__ergoHand', JSON.stringify(json)))
+        .catch((err: BusinessError) => {
+          hilog.warn(DOMAIN, TAG, 'push holding hand failed: %{public}s', JSON.stringify(err));
+        });
+    } catch (e) {
+      // Web 组件还没接上 controller、已经拆掉了：网页开场会自己来取
+      hilog.warn(DOMAIN, TAG, 'push holding hand failed: %{public}s', JSON.stringify(e));
     }
   }
 
@@ -726,7 +762,9 @@ struct Index {
         // ⋮ 菜单用到的原生工具
         (op: string, json: string) => op.startsWith('element') ? this.elementFiles.run(op, json) : this.browserTools.run(op, json)),
       // 读本机
-      this.phoneData);
+      this.phoneData,
+      // 智感握姿
+      this.holdingHand);
     // 浏览侧边栏跟着二狗的地址：换地址时拆掉，下次展开再按新地址建
     this.sideCreated = false;
     this.sideVisible = false;

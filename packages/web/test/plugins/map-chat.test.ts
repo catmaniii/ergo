@@ -16,7 +16,7 @@ import { chatSideWidthOf, clampChatSideWidth, dragChatSideWidth, stageSideWidthS
 import { LEVEL_MS, PRESS_CAPTURE_MS, type PageTake, type PageVoice, REPLY_HIDE_MS } from "../../src/app/talk-button.ts";
 import { FootprintBar, FootprintPanel, type Footprints } from "../../src/plugins/map/DayFootprints.tsx";
 import { footprintDay } from "../../src/plugins/map/footprints.ts";
-import { MAP_FAB_ATTRIBUTION_ROOM, mapFabSpot } from "../../src/plugins/map/MapFab.tsx";
+import { MAP_FAB_ATTRIBUTION_ROOM, mapBubbleX, mapFabSpot } from "../../src/plugins/map/MapFab.tsx";
 import { MAP_CHAT_WIDTH, mapLayoutIn } from "../../src/plugins/map/map-layout.ts";
 import { MapTalk } from "../../src/plugins/map/map-talk.ts";
 import { demoMapDay } from "../../src/prototype/fake-footprints.ts";
@@ -285,6 +285,24 @@ describe("二狗按钮在哪", () => {
     expect(MAP_FAB_ATTRIBUTION_ROOM).toBe(20);
     expect(mapFabSpot({ width: 390, height: 700 }, 0)).toEqual({ x: 390 - 16 - 36, y: 700 - 16 - 20 - 36 });
     expect(mapFabSpot({ width: 390, height: 700 }, 150)).toEqual({ x: 338, y: 700 - 16 - 20 - 150 - 36 });
+  });
+
+  test("左手握手机（486）：左下角，离左边 16，底下一样让开署名角标、抽屉；宽的时候左边那一栏开着就摆在它右边；右下角不管左边那一栏", () => {
+    expect(mapFabSpot({ width: 390, height: 700 }, 0, "left")).toEqual({ x: 16, y: 700 - 16 - 20 - 36 });
+    expect(mapFabSpot({ width: 390, height: 700 }, 150, "left")).toEqual({ x: 16, y: 700 - 16 - 20 - 150 - 36 });
+    expect(mapFabSpot({ width: 1000, height: 700 }, 0, "left", 316)).toEqual({ x: 316 + 16, y: 700 - 16 - 20 - 36 });
+    expect(mapFabSpot({ width: 1000, height: 700 }, 0, "right", 316)).toEqual({ x: 1000 - 16 - 36, y: 700 - 16 - 20 - 36 });
+  });
+
+  test("按钮上方的气泡：右下角时和按钮右边对齐，左下角时和按钮左边对齐；不出地图那一块；小尖角指着按钮的中线", () => {
+    // 手机宽：气泡宽 358（屏宽减 32）
+    expect(mapBubbleX(390, { x: 338 }, 358, "right")).toEqual({ left: 16, tail: 338 + 18 - 16 });
+    expect(mapBubbleX(390, { x: 16 }, 358, "left")).toEqual({ left: 16, tail: 18 });
+    // 宽的：最宽 360
+    expect(mapBubbleX(1000, { x: 948 }, 360, "right")).toEqual({ left: 948 + 36 - 360, tail: 360 - 18 });
+    expect(mapBubbleX(1000, { x: 332 }, 360, "left")).toEqual({ left: 332, tail: 18 });
+    // 靠右边放不下：往左挪，尖角照样指着按钮
+    expect(mapBubbleX(500, { x: 400 }, 360, "left")).toEqual({ left: 500 - 8 - 360, tail: 400 + 18 - 132 });
   });
 });
 

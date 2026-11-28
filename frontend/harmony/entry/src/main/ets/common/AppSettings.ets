@@ -23,6 +23,8 @@ const KEY_LOCATION_ASKED = 'location_asked';
 /** 在不在记位置、后台也记没有：是就是 '1'；App 重新打开时照它接着记 */
 const KEY_LOCATION_RECORDING = 'location_recording';
 const KEY_LOCATION_BACKGROUND = 'location_background';
+/** 二狗按钮跟着握手机的手换边（票 486，智感握姿）：关掉是 '0'，别的（没拨过）都是开着 */
+const KEY_HOLDING_HAND_FOLLOW = 'holding_hand_follow';
 
 /** 外观（system / light / dark）对应的应用深浅色：状态栏、窗口底色跟着网页一起变 */
 export function colorModeOf(mode: string): ConfigurationConstant.ColorMode {
@@ -112,6 +114,15 @@ export class AppSettings {
   setLocationRecording(on: boolean, background: boolean): void {
     this.put(KEY_LOCATION_RECORDING, on ? '1' : '');
     this.put(KEY_LOCATION_BACKGROUND, on && background ? '1' : '');
+  }
+
+  /** 二狗按钮跟着握手机的手换边：默认开 */
+  holdingHandFollow(): boolean {
+    return this.get(KEY_HOLDING_HAND_FOLLOW) !== '0';
+  }
+
+  setHoldingHandFollow(on: boolean): void {
+    this.put(KEY_HOLDING_HAND_FOLLOW, on ? '1' : '0');
   }
 
   /** Debug 工具集的"重置首次提示"：当作没问过用户（系统自己的授权框还是只弹一次） */
