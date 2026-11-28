@@ -1,14 +1,13 @@
 // 用哪个浏览器：联网搜索、读网页（playwright-core 驱动，不下载浏览器）用的那一个，选择和探测只在这里有一份。
-// 466 之前 agent 的 bash 里的 agent-browser 也用它（拉起时注入 AGENT_BROWSER_EXECUTABLE_PATH）；agent 换成用 ego 浏览器
-// （web/ego-browser.ts）之后不再注入，这里选浏览器的逻辑不动：agent-browser 自带的那份签名 Chrome、守护进程环境里的
-// AGENT_BROWSER_EXECUTABLE_PATH 照旧当候选，免得这台机器的无头搜索悄悄换了浏览器。
+// 它是无头的、在后台跑，不往用户的浏览器里开标签页；agent 操作网页用的是 ego 浏览器（web/ego-browser.ts），和这里无关。
 //
-// 选法：候选的顺序（用户在二狗的配置里显式写的 web.browserPath → 外部显式指定的 AGENT_BROWSER_EXECUTABLE_PATH
-// → agent-browser 自带 → 系统 Chrome → 系统 Edge）、读 PE 签名表的探测、"先跳过没签名的，一个不剩才按存在兜底"、
-// 结果一个进程只探一次（没找到也记住，不设环境变量）。
+// 选法：候选的顺序（用户在二狗的配置里显式写的 web.browserPath → 系统 Chrome → 系统 Edge）、读 PE 签名表的探测、
+// "先跳过没签名的，一个不剩才按存在兜底"、结果一个进程只探一次（没找到也记住，不设环境变量）。
+// 487 起二狗不再依赖 agent-browser：原来排在配置后面的两项（守护进程环境里的 AGENT_BROWSER_EXECUTABLE_PATH、
+// agent-browser 自带的那份 Chrome）去掉了，环境变量设着也不认，想换浏览器写 web.browserPath。
 //
 // 背景：一些安全软件（比如 360 主动防御）会杀掉没有签名的浏览器的沙箱子进程——进程秒退、退出码 3、一行日志都没有。
-// Chrome for Testing（`agent-browser install` 下的那份）不带代码签名，装了这类软件的电脑上永远跑不起来；同一个目录里放一份签名的 Chrome
+// Chrome for Testing 这类不带代码签名的浏览器，装了这类软件的电脑上永远跑不起来；同一个目录里放一份签名的 Chrome
 // （系统 Chrome 的拷贝）就一切正常。签没签名是能探测的实事：这里读 PE 文件头里的签名表，探测结果说了算。
 import fs from "node:fs";
 import path from "node:path";
@@ -26,38 +25,14 @@ function envValue(env: Readonly<Record<string, string | undefined>>, name: strin
   return value === undefined || value.trim() === "" ? undefined : value;
 }
 
-/** agent-browser 自带的浏览器所在的目录：用户主目录下的 .agent-browser/browsers */
-export function agentBrowserDir(homeDir: string): string {
-  return path.join(homeDir, ".agent-browser", "browsers");
-}
-
 /**
- * agent-browser 自带的那份：`~/.agent-browser/browsers/chrome-<版本>/chrome.exe` 里存在的，版本高的在前（目录名带版本号，
- * 按字典序倒排）。不判签名——交给 pickBrowser，好让"跳过了没签名的那个"在日志里说清楚
- */
-export function agentBrowserCandidates(homeDir: string): string[] {
-  const dir = agentBrowserDir(homeDir);
-  try {
-    return fs
-      .readdirSync(dir)
-      .filter((d) => d.startsWith("chrome-"))
-      .toSorted()
-      .toReversed()
-      .map((d) => path.join(dir, d, "chrome.exe"))
-      .filter(exists);
-  } catch {
-    return [];
-  }
-}
-
-/**
- * 系统装的 Chrome（Program Files、Program Files (x86)、LocalAppData 三处）：用户日常用的那个，
- * 会自动升级、被 360 和浏览器助手盯得最紧，所以只作兜底
+ * 系统装的 Chrome（Program Files、Program Files (x86)、LocalAppData 三处）：用户日常用的那个，配置里没写浏览器时先用它。
+ * 不判签名——交给 pickBrowser，好让"跳过了没签名的那个"在日志里说清楚
  */
 export function systemChromePaths(env: Readonly<Record<string, string | undefined>>): BrowserCandidate[] {
   const chrome = "Google/Chrome/Application/chrome.exe";
   return [envValue(env, "ProgramFiles"), envValue(env, "ProgramFiles(x86)"), envValue(env, "LOCALAPPDATA")].flatMap((root) =>
-    root ? [{ path: path.join(root, chrome), why: "系统 Chrome 兜底" }] : [], // @i18n-ignore log：选浏览器的理由只进日志
+    root ? [{ path: path.join(root, chrome), why: "系统 Chrome" }] : [], // @i18n-ignore log：选浏览器的理由只进日志
   );
 }
 
@@ -68,30 +43,23 @@ export function systemChromePaths(env: Readonly<Record<string, string | undefine
 export function systemEdgePaths(env: Readonly<Record<string, string | undefined>>): BrowserCandidate[] {
   const edge = "Microsoft/Edge/Application/msedge.exe";
   return [envValue(env, "ProgramFiles(x86)"), envValue(env, "ProgramFiles")].flatMap((root) =>
-    root ? [{ path: path.join(root, edge), why: "系统 Edge 兜底（没有 Chrome）" }] : [], // @i18n-ignore log：选浏览器的理由只进日志
+    root ? [{ path: path.join(root, edge), why: "系统 Edge（没有 Chrome）" }] : [], // @i18n-ignore log：选浏览器的理由只进日志
   );
 }
 
 /**
- * 全部候选，按优先级排：① 外部显式指定的——用户在二狗的配置里写了 web.browserPath 的排最前，
- * 然后是守护进程环境里的 AGENT_BROWSER_EXECUTABLE_PATH（用户想换 Chrome / Edge 时不覆盖）→ ② agent-browser 自带（版本固定）
- * → ③ 系统 Chrome 兜底 → ④ 系统 Edge 兜底
+ * 全部候选，按优先级排：① 用户在二狗的配置里显式写的 web.browserPath（写了才有）→ ② 系统 Chrome → ③ 系统 Edge。
+ * 环境变量只拿来找 Program Files、LocalAppData 在哪，不认指定浏览器的变量（AGENT_BROWSER_EXECUTABLE_PATH 设着也不认，487）
  */
-export function browserCandidates(input: { configured?: string | undefined; homeDir: string; env: Readonly<Record<string, string | undefined>> }): BrowserCandidate[] {
-  const fromEnv = envValue(input.env, AGENT_BROWSER_ENV);
+export function browserCandidates(input: { configured?: string | undefined; env: Readonly<Record<string, string | undefined>> }): BrowserCandidate[] {
   return [
     // @i18n-ignore-start log：选浏览器的理由只进日志
     ...(input.configured ? [{ path: input.configured, why: "外部显式指定（二狗的配置 web.browserPath）" }] : []),
-    ...(fromEnv ? [{ path: fromEnv, why: `外部显式指定（${AGENT_BROWSER_ENV}）` }] : []),
-    ...agentBrowserCandidates(input.homeDir).map((p) => ({ path: p, why: "agent-browser 自带（版本固定）" })),
     // @i18n-ignore-end
     ...systemChromePaths(input.env),
     ...systemEdgePaths(input.env),
   ];
 }
-
-/** agent-browser 认的环境变量：浏览器的可执行文件（466 起二狗不再往 agent 的环境里注入它；守护进程环境里有的照旧当候选） */
-export const AGENT_BROWSER_ENV = "AGENT_BROWSER_EXECUTABLE_PATH";
 
 export type SignatureProbe = "signed" | "unsigned" | "unknown";
 
@@ -192,7 +160,6 @@ export interface BrowserLocator {
 
 export function createBrowserLocator(input: {
   configured?: string | undefined;
-  homeDir: string;
   env: Readonly<Record<string, string | undefined>>;
   log: (line: string) => void;
   /** 测试用：换掉签名探测 */

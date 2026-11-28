@@ -27,7 +27,7 @@ function catalog(): ToolkitCatalog {
   const c: ToolkitCatalog = {
     skills: [
       { name: "example-checklist", description: "框架自带的示例", origin: "framework" },
-      { name: "agent-browser", description: "浏览器", origin: "imported" },
+      { name: "meeting-notes", description: "会议纪要", origin: "imported" },
       { name: "fake-alpha", description: "第一个", origin: "imported", collection: "fake-set" },
       { name: "fake-beta", description: "第二个", origin: "imported", collection: "fake-set" },
       { name: "fake-gamma", description: "第三个", origin: "imported", collection: "fake-set" },
@@ -53,7 +53,7 @@ describe("skill 库按集合显示", () => {
       ["fake-mp", ["mp-tdd", "to-spec"]],
       ["fake-set", ["fake-alpha", "fake-beta", "fake-gamma"]],
     ]);
-    expect(groups.singles.map((s) => s.name)).toEqual(["example-checklist", "agent-browser", "yt-dlp"]);
+    expect(groups.singles.map((s) => s.name)).toEqual(["example-checklist", "meeting-notes", "yt-dlp"]);
     expect(collectionMeta(groups.collections[1]!.collection)).toBe("3 个 skill · 版本 0.1.0 · 来源：假插件仓库的 fake-set/");
   });
 
@@ -90,7 +90,7 @@ describe("按集合选 skill", () => {
   });
 
   test("加 skill 的候选：没整套选上的集合可以整套加（一个没选的还能点开挑几个），没选的单个 skill；选了之后的名单", () => {
-    const selected = ["mp-tdd", "agent-browser"];
+    const selected = ["mp-tdd", "meeting-notes"];
     expect(addOptions(selected, groups)).toEqual([
       { value: "collection:fake-mp", label: "整套：fake-mp（2 个 skill）" },
       { value: "collection:fake-set", label: "整套：fake-set（3 个 skill）" },
@@ -99,12 +99,12 @@ describe("按集合选 skill", () => {
       { value: "skill:yt-dlp", label: "yt-dlp" },
     ]);
     // 整套加
-    expect(applyAddOption(selected, "collection:fake-set", groups)).toEqual({ selected: ["mp-tdd", "agent-browser", "fake-alpha", "fake-beta", "fake-gamma"] });
-    expect(applyAddOption(selected, "collection:fake-mp", groups)).toEqual({ selected: ["mp-tdd", "agent-browser", "to-spec"] });
+    expect(applyAddOption(selected, "collection:fake-set", groups)).toEqual({ selected: ["mp-tdd", "meeting-notes", "fake-alpha", "fake-beta", "fake-gamma"] });
+    expect(applyAddOption(selected, "collection:fake-mp", groups)).toEqual({ selected: ["mp-tdd", "meeting-notes", "to-spec"] });
     // 挑几个：名单不变，点开那个集合
     expect(applyAddOption(selected, "pick:fake-set", groups)).toEqual({ selected, open: "fake-set" });
     // 单个的
-    expect(applyAddOption(selected, "skill:yt-dlp", groups)).toEqual({ selected: ["mp-tdd", "agent-browser", "yt-dlp"] });
+    expect(applyAddOption(selected, "skill:yt-dlp", groups)).toEqual({ selected: ["mp-tdd", "meeting-notes", "yt-dlp"] });
     // 整套都选上了的集合不再出现
     expect(addOptions(["mp-tdd", "to-spec"], groups).map((o) => o.value)).not.toContain("collection:fake-mp");
   });
@@ -112,8 +112,8 @@ describe("按集合选 skill", () => {
 
 describe("秘书用的 skill 那一栏", () => {
   test("默认的写明；名单里库里还没有的说导入之后自动装上", () => {
-    const library = catalog().skills.filter((s) => s.name !== "agent-browser");
-    expect(secretarySkillsNote({ skills: ["agent-browser", "yt-dlp"], isDefault: true }, library)).toBe("现在用的是默认的名单；agent-browser 还没导入进 skill 库，导入之后自动装上");
+    const library = catalog().skills.filter((s) => s.name !== "meeting-notes");
+    expect(secretarySkillsNote({ skills: ["meeting-notes", "yt-dlp"], isDefault: true }, library)).toBe("现在用的是默认的名单；meeting-notes 还没导入进 skill 库，导入之后自动装上");
     expect(secretarySkillsNote({ skills: ["yt-dlp"], isDefault: false }, library)).toBe("");
   });
 });

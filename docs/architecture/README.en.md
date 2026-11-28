@@ -294,7 +294,7 @@ The config is optional, and without it everything uses defaults. To change somet
 | `voice.recognizer.mode` | How speech recognition connects: `spawn` (ergo launches Python), `lsm` (a recognition service hosted by the service manager), `audiocpp` (the model with id `asr` on the audio.cpp service). Written automatically when the speech recognition model is installed on the Components page, and removed when it is deleted | `spawn` |
 | `voice.recognizer.python` | The `python.exe` with faster-whisper installed (only `spawn` uses it) | `python` on PATH |
 | `voice.speech.url` / `voice.speech.model` | The speech service's address and model | `http://127.0.0.1:8090` |
-| `web.browserPath` | The Chrome / Edge used for web access; found automatically if not set | — |
+| `web.browserPath` | The Chrome / Edge used for web access (ergo's built-in browser search and page reading, headless); if not set, the installed Chrome is used, or Edge when there's no Chrome. The `AGENT_BROWSER_EXECUTABLE_PATH` environment variable isn't read | — |
 | `web.egoBrowserPath` | The ego browser agents use (ego lite's `ego-browser` command); if not set, it's looked for in PATH, the user PATH and the default location, afresh every time an agent starts | — |
 | `backup.time` / `backup.syncDir` / `backup.schedule` | The nightly backup time, a sync folder for an extra copy, and what does the scheduling (can be changed under **Settings · Backup**, effective right away) | 03:30 / no extra copy / `"internal"` |
 | `memory.maxModelCalls` / `memory.enabled` | Maximum model calls per nightly consolidation, whether this machine runs consolidation | 200 / `true` |

@@ -3,7 +3,6 @@
 // - 不勾语音：只下向量模型，语音相关的一个请求都没有；下载失败能跳过，接着走下一步。
 // **要本机的 Chrome / Edge 和构建好的网页（npm run build:web）**，缺一样就跳过，原因写进测试报告。
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import type { Browser, Page } from "playwright-core";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
@@ -16,7 +15,7 @@ import { startLsmStandIn } from "../helpers/lsm-stand-in.ts";
 import { waitUntil } from "../helpers/process.ts";
 import { startFakeSpeechService } from "../helpers/tts.ts";
 
-const executable = createBrowserLocator({ homeDir: os.homedir(), env: process.env, log: () => undefined }).path();
+const executable = createBrowserLocator({ env: process.env, log: () => undefined }).path();
 const built = fs.existsSync(path.join(DEFAULT_WEB_ROOT, "index.html"));
 
 const PROGRAM = makeZip([{ name: "audiocpp_server.exe", body: blob(5000, 81) }]);

@@ -10,7 +10,6 @@
 //                                                       # 搜索指定 engine=deepseek，读网页直接调 DeepSeek 读网页（不先直接请求）
 // 浏览器按守护进程同样的顺序找（web/browser-path.ts）：--browser 相当于配置里的 web.browserPath。
 // 搜索和读网页都走正式的实现（createWebAccess + playwright-core + DeepSeek 客户端），打印选了哪个浏览器、结果、正文的开头。
-import os from "node:os";
 import { deepseekKey, tavilyKey } from "../config/secrets.ts";
 import {
   createBrowserLocator,
@@ -40,7 +39,7 @@ const engine = useDeepseek ? "deepseek" : option("--engine");
 const time = option("--time");
 
 const log = (line: string) => console.error(`[smoke] ${line}`);
-const locator = createBrowserLocator({ configured: option("--browser"), homeDir: os.homedir(), env: process.env, log });
+const locator = createBrowserLocator({ configured: option("--browser"), env: process.env, log });
 console.log(`浏览器：${locator.path() ?? `没找到——${locator.missingReason()}`}`);
 const deepseek = createDeepSeekTools({ key: () => deepseekKey(process.env), log });
 console.log(`DeepSeek 的 key：${deepseek.available() ? "配了（环境变量 DEEPSEEK_API_KEY）" : "没配（环境变量 DEEPSEEK_API_KEY 没有值）"}`);

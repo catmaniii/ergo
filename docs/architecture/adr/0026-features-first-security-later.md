@@ -112,6 +112,7 @@
 - **交给 agent 的是 PATH，不是环境变量**：拉起 agent 子进程时把一个目录放到 PATH 最前面；pi 的 bash、Claude Code、Codex 都继承子进程的环境，三种运行时一样。Windows 上放的是二狗在缓存区写的薄 `ego-browser`（`web/ego-shim.ts`，见下面的返修），别的系统是 `ego-browser` 所在的目录。agent-browser 的三个环境变量（`AGENT_BROWSER_EXECUTABLE_PATH`、`_SOCKET_DIR`、`_IDLE_TIMEOUT_MS`）、每个 agent 的 socket 目录、闲置回收（`agents.browserIdleMinutes`，还写着的照常读、不再用）、孤儿回收里认 agent-browser 守护进程的那段都拆了。无头搜索选浏览器（`web/browser-path.ts`）不动，agent-browser 自带的签名 Chrome 照旧当候选。
 - **skill**：框架自带一份薄的 `ego-browser`（先跑 `ego-browser skill` 照它的用法做；二狗这边的规矩：一个目标一个 TaskSpace、要登录过验证码 handOff、就用 `ego-browser` 这个命令名、不碰付款、不清 cookie；实测的坑）。秘书的默认 skill、存着的秘书名单和各工具包里的 `agent-browser` 换成它，只换一次（记在配置区的 `migrations.json`）。用户自己导入的 agent-browser 留在库里。
 - **保护用户的 ego**：孤儿回收不杀可执行文件在 ego lite 程序目录（安装目录、active_version_dir）下的进程，连同它们下面的进程；取不到路径的按名字（`ego.exe`、`ego-browser.exe`）留。
+- **只用 ego，不再依赖 agent-browser**（487，2026-11-28，用户："用ego browser全面替代agent browser。以后版本的二狗全面使用ego"）：二狗给 agent 操作网页只用 ego 浏览器，不再带、不再依赖 agent-browser；以后跟浏览器有关的功能都基于 ego。上面"无头搜索选浏览器不动，agent-browser 自带的签名 Chrome 照旧当候选"这一条不再成立：`web/browser-path.ts` 的候选只剩配置的 `web.browserPath` → 系统 Chrome → 系统 Edge，`AGENT_BROWSER_EXECUTABLE_PATH` 设着也不认、不再借 agent-browser 自带的那份 Chrome（想换浏览器写 `web.browserPath`）；网页测试和部署后冒烟找浏览器（`packages/web/build/chrome.ts`）也不再读这个变量。无头搜索本身照旧无头、不走 ego：它在后台跑，不该往用户的浏览器里开标签页。留着的只有两样：466 的一次性迁移（升级上来的还要用），守卫照旧认得 `agent-browser` 的命令、从里面拆出网址（用户自己装着的照样看得住）。
 
 ### 返修：ego lite 没开着时二狗替用户打开（466，用户定的"甲"）
 

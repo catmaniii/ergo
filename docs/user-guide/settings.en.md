@@ -254,7 +254,7 @@ Four methods in a list; the higher ones go first. If one fails (error, timeout, 
 - Effect: Shared across all devices; the next search follows the new setting. Turning off the ego browser only stops it being used to search; downloading files and operating web pages work as before.
 - If you had agent-browser in the list, after upgrading it is replaced by the ego browser in the same place, with the same on/off setting.
 
-Ergo's built-in browser search uses Chrome or Edge on this computer, found automatically. If it can't find one or you want to name one, see `web.browserPath` in [Config files](../architecture/README.en.md#data-directory-and-config).
+Ergo's built-in browser search runs in the background with Chrome on this computer (Edge if Chrome isn't installed), found automatically; you don't need agent-browser. If it can't find one or you want to name one, see `web.browserPath` in [Config files](../architecture/README.en.md#data-directory-and-config). If you used to set the `AGENT_BROWSER_EXECUTABLE_PATH` environment variable for this, ergo no longer reads it; set `web.browserPath` instead.
 
 The ego browser is ego lite on your computer; agents operate it with the `ego-browser` command in bash:
 

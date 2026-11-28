@@ -18,7 +18,7 @@
 // 网页候选卡不管是哪一轮给的，网页上都弹一个固定位置的挑图片窗口，和会话里的卡只认第一次的选择；点"交"没交进去时原因记在卡上
 // （failed），两边都看得到。
 // 秘书在"浏览"里点不了链接和按钮，希望像 CDP 那样自己点：秘书的网页工具多"看能点的东西"（snapshot，
-// 列出带编号的 PageElement）和"按编号点"（click），照 agent-browser 的 snapshot / click @e1 的形状。
+// 给能点的元素编号 @e1，列成 PageElement）和"按编号点"（click @e1）。
 // 希望在一页里能自动交图 → 自动填字 → 自动点按钮，不用每次都由人先点中框：snapshot 也列可填、可交、
 // 可选的控件（textbox、upload、select），fill、attach 能按编号（ref）指到 snapshot 列的框上，不用先选中；网页候选卡也能记着编号（ref）。
 // 长按网页元素或右键时，系统菜单照常，多出一个二狗圆钮，让二狗处理这个元素；做什么由用户说了算：圆钮上打的字、
@@ -194,7 +194,7 @@ export const PAGE_ELEMENTS_DEFAULT = 40;
 export const PAGE_ELEMENTS_MAX = 100;
 
 /**
- * 网页上一个能点的东西（browse_snapshot 列的，照 agent-browser snapshot 的 @e1）：编号（"e1"，页面桥给的，只在这一页有效、
+ * 网页上一个能点的东西（browse_snapshot 列的，带编号 @e1）：编号（"e1"，页面桥给的，只在这一页有效、
  * 换页即失效；同一页再看一次，同一个元素还是这个号）、种类、看得见的文字（截断；没有文字时用 aria-label / title / alt）、
  * 链接的地址（只有 link 有）、是不是灰的（aria-disabled，点了也没用；真正 disabled 的不列）。
  * 控件（文本框、上传框、下拉框）：文字是标签（没有标签用 placeholder；上传框没有时用网站画的上传按钮上的字）；

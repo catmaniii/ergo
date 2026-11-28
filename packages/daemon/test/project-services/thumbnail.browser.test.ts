@@ -3,12 +3,11 @@
 // （captureServiceHome）截下来：是 JPEG、640×400（1280×800 排版、0.5 倍出图）；打不开的页面（404）算没截成。不连外网。
 import http from "node:http";
 import type { AddressInfo } from "node:net";
-import os from "node:os";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { captureServiceHome } from "../../src/project-services/index.ts";
 import { createBrowserLocator, playwrightDriver } from "../../src/web/index.ts";
 
-const executable = createBrowserLocator({ homeDir: os.homedir(), env: process.env, log: () => undefined }).path();
+const executable = createBrowserLocator({ env: process.env, log: () => undefined }).path();
 const SKIP_NOTE = "本机找不到 Chrome / Edge：缩略图要在真浏览器里截，跳过";
 
 const HOME = "<!doctype html><html><head><meta charset=\"utf-8\"><title>简报站</title></head><body style=\"margin:0\"><div style=\"height:800px;background:linear-gradient(#2563eb,#f97316)\"><h1>简报站</h1></div></body></html>";

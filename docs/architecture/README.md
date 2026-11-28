@@ -295,7 +295,7 @@ npm workspaces 管这几个包。`frontend/` 不是 workspace（鸿蒙工程的 
 | `voice.recognizer.mode` | 语音识别怎么接：`spawn`（二狗拉起 Python）、`lsm`（服务管家托管的识别服务）、`audiocpp`（audio.cpp 服务上 id 为 `asr` 的模型）。组件页装好语音识别模型时自动写，删掉时撤掉 | `spawn` |
 | `voice.recognizer.python` | 装了 faster-whisper 的 `python.exe`（只有 `spawn` 用） | PATH 上的 `python` |
 | `voice.speech.url` / `voice.speech.model` | 语音合成服务的地址和模型 | `http://127.0.0.1:8090` |
-| `web.browserPath` | 联网用的 Chrome / Edge，不写就自动找 | — |
+| `web.browserPath` | 联网用的 Chrome / Edge（二狗自带的浏览器搜索、读网页，无头的），不写就先找系统装的 Chrome、没有再找 Edge；环境变量 `AGENT_BROWSER_EXECUTABLE_PATH` 不认 | — |
 | `web.egoBrowserPath` | agent 用的 ego 浏览器（ego lite 的 `ego-browser` 命令），不写就按 PATH、用户 PATH、默认位置找；每次拉起 agent 现找 | — |
 | `backup.time` / `backup.syncDir` / `backup.schedule` | 每晚备份的时刻、另存一份的同步目录、谁来定时（**设置 · 备份**里能改，马上生效） | 03:30 / 不另存 / `"internal"` |
 | `memory.maxModelCalls` / `memory.enabled` | 每晚整理最多调几次模型、这台机器跑不跑整理 | 200 / `true` |

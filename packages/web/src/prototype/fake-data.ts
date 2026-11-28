@@ -973,7 +973,7 @@ const githubOf = (name: string) => (FAKE_GITHUB_ORIGINS[name] ? { github: FAKE_G
 export const FAKE_TOOLKIT_CATALOG: ToolkitCatalog = {
   skills: [
     ...FAKE_SKILLS.map((s): LibrarySkill => ({ name: s.name, description: s.description, origin: s.origin, ...githubOf(s.name) })),
-    { name: "agent-browser", description: "浏览器自动化：打开网页、点按钮、截图（假数据）", origin: "imported" as const },
+    { name: "demo-meeting-notes", description: "把会议记录整理成要点和待办（假数据）", origin: "imported" as const },
     { name: "yt-dlp", description: "下载视频和图片（假数据）", origin: "imported" as const },
     ...FAKE_COLLECTIONS.flatMap((c) => c.skills.map((s) => ({ ...s, origin: "imported" as const, collection: c.name }))),
   ].toSorted((a, b) => (a.origin === b.origin ? a.name.localeCompare(b.name) : a.origin === "framework" ? -1 : 1)),
@@ -1018,15 +1018,15 @@ export const FAKE_CURATOR_COMMANDS: SlashCommandEntry[] = [
  * 两个集合里目录名相同的（review）写成"集合名:目录名"；和命令同名的写 /skill:目录名（命令是英文的 /workflow、/task）
  */
 export const FAKE_SLASH_SKILLS: SlashCommandEntry[] = [
-  {
-    kind: "skill",
-    text: "/agent-browser",
-    name: "agent-browser",
-    description: "浏览器自动化：打开网页、填表、点按钮、截图、抓取数据；要在网页上做事、测网页时用（假数据）",
-    originalDescription: "Browser automation CLI for AI agents. Use when the user needs to interact with websites: navigating pages, filling forms, clicking buttons, taking screenshots, extracting data, testing web apps.",
-  },
   { kind: "skill", text: "/demo-engineering:review", name: "review", description: "评审改动（假数据）", collection: "demo-engineering" },
   { kind: "skill", text: "/demo-implement", name: "demo-implement", description: "照票实现（假数据）", collection: "demo-engineering" },
+  {
+    kind: "skill",
+    text: "/demo-meeting-notes",
+    name: "demo-meeting-notes",
+    description: "整理会议记录：把录音转写或聊天记录整理成要点、决定和待办；开完会要发纪要时用（假数据）",
+    originalDescription: "Turn meeting transcripts or chat logs into key points, decisions and action items. Use after a meeting or when the user asks for minutes.",
+  },
   { kind: "skill", text: "/demo-methods:review", name: "review", description: "按原则逐条复查（假数据）", collection: "demo-methods" },
   { kind: "skill", text: "/demo-mode", name: "Demo Mode", description: "方法论的入口：先问清楚再动手，做完拿出证据（假数据）", collection: "demo-methods" },
   { kind: "skill", text: "/demo-tdd", name: "demo-tdd", description: "先写测试（假数据）", collection: "demo-methods" },
