@@ -192,6 +192,59 @@ describe("远程接手：接手、看、点、好了", () => {
     t.relays.finish(peer, { relayId, outcome: "done" });
     await expect(result).resolves.toMatchObject({ outcome: "done" });
   }, 60_000);
+
+  it("高分屏上整页按设备像素缩到不超过 1280 宽；点的坐标照旧按 CSS 像素换算", async () => {
+    const t = setup({ control: { dpr: 2 } });
+    const result = t.ask({ element: undefined });
+    const relayId = await t.opened();
+    const peer = new FakePeer();
+    t.relays.watch(peer, { relayId, view: "page" });
+    const frame = await firstFrame(peer);
+    // 1280 CSS 像素 × 2 = 2560 设备像素：缩一半
+    expect(readFakeEgoLog(t.log).find((e) => e.op === "shot")?.clip).toEqual({ x: 0, y: 0, width: 1280, height: 800, scale: 0.5 });
+    t.relays.input(peer, { relayId, frame: frame.seq, events: [{ kind: "down", x: 0.25, y: 0.5, t: 10 }, { kind: "up", x: 0.25, y: 0.5, t: 60 }] });
+    await waitUntil(() => fakeEgoInputs(t.log).length >= 3);
+    expect(fakeEgoInputs(t.log).map((e) => [e.params?.type, e.params?.x, e.params?.y])).toEqual([
+      ["mouseMoved", 320, 400],
+      ["mousePressed", 320, 400],
+      ["mouseReleased", 320, 400],
+    ]);
+    t.relays.finish(peer, { relayId, outcome: "done" });
+    await expect(result).resolves.toMatchObject({ outcome: "done" });
+  }, 60_000);
+
+  it("跟不上手指（一下鼠标事件要 40 毫秒）：跳过过时的移动，按下、抬起、抬起前最后一下照发，不越拖越慢", async () => {
+    const t = setup({ control: { inputMs: 40 } });
+    const result = t.ask();
+    const relayId = await t.opened();
+    const peer = new FakePeer();
+    t.relays.watch(peer, { relayId, view: "focus" });
+    const frame = await firstFrame(peer);
+    // 120Hz 的手机：1 秒里 120 下移动（每 8 毫秒一下），从左拖到右
+    const events: { kind: "down" | "move" | "up"; x: number; y: number; t: number }[] = [{ kind: "down", x: 0, y: 0.5, t: 1000 }];
+    for (let i = 1; i <= 120; i++) events.push({ kind: "move", x: i / 120, y: 0.5, t: 1000 + i * 8 });
+    events.push({ kind: "up", x: 1, y: 0.5, t: 1000 + 121 * 8 });
+    const sentAt = Date.now();
+    t.relays.input(peer, { relayId, frame: frame.seq, events });
+    await waitUntil(() => fakeEgoInputs(t.log).some((e) => e.params?.type === "mouseReleased"), { timeoutMs: 15_000, describe: () => `等抬起：${fakeEgoInputs(t.log).length}` });
+    const inputs = fakeEgoInputs(t.log);
+    const types = inputs.map((e) => e.params?.type);
+    // 都发的话 122 下 × 40 毫秒要 5 秒；跳过过时的，抬起不会比手指晚太多（1 秒的拖动加余量）
+    const releasedAt = inputs.at(-1)!.at;
+    expect(releasedAt - sentAt, `抬起晚了 ${releasedAt - sentAt} 毫秒`).toBeLessThan(2500);
+    expect(types.filter((x) => x === "mouseMoved").length).toBeLessThan(60);
+    expect(types[0]).toBe("mouseMoved");
+    expect(types[1]).toBe("mousePressed");
+    expect(types.at(-1)).toBe("mouseReleased");
+    // 抬起前最后一下移动到了最右边，抬起也在最右边（#captcha 在 100,200 300×50，加边以后 84..416）
+    expect(inputs.at(-2)?.params).toMatchObject({ type: "mouseMoved", x: 416 });
+    expect(inputs.at(-1)?.params).toMatchObject({ type: "mouseReleased", x: 416 });
+    // 移动的位置一路往右，没有往回跳的
+    const xs = inputs.filter((e) => e.params?.type === "mouseMoved").slice(1).map((e) => e.params!.x as number);
+    expect(xs).toEqual(xs.toSorted((a, b) => a - b));
+    t.relays.finish(peer, { relayId, outcome: "done" });
+    await expect(result).resolves.toMatchObject({ outcome: "done" });
+  }, 60_000);
 });
 
 describe("远程接手：别的结局", () => {

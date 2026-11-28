@@ -8,6 +8,8 @@
 // - truncate: { ms, times }     前 times 段在跑了 ms 毫秒后自己退出（模拟脚本被截断）
 // - box: {x,y,width,height}     evaluate（读要处理的那块的位置）回它；null 回 null
 // - shotFails: true             截图一律出错
+// - inputMs: 40                 每一下 Input.* 要这么久（真 ego 里一下鼠标事件要 40 毫秒左右）
+// - dpr: 1.5                    高分屏：布局里的 visualViewport（设备像素）是 CSS 像素的这么多倍
 import fs from "node:fs";
 
 const [logFile, sub, flag, code] = process.argv.slice(2);
@@ -64,7 +66,12 @@ const page = {
   },
   async cdp(method, params) {
     stopped();
-    if (method === "Page.getLayoutMetrics") return { cssVisualViewport: { clientWidth: 1280, clientHeight: 800, pageX: 0, pageY: ctl().scrollY ?? 0 } };
+    if (method === "Page.getLayoutMetrics") {
+      const c = ctl();
+      const dpr = c.dpr ?? 1;
+      const pageY = c.scrollY ?? 0;
+      return { cssVisualViewport: { clientWidth: 1280, clientHeight: 800, pageX: 0, pageY }, visualViewport: { clientWidth: 1280 * dpr, clientHeight: 800 * dpr, pageX: 0, pageY } };
+    }
     if (method === "Page.captureScreenshot") {
       if (ctl().shotFails) throw new Error("EGO_PAGE_UNRESPONSIVE: Page.captureScreenshot");
       shots += 1;
@@ -73,6 +80,8 @@ const page = {
       return { data: Buffer.from(`FAKE-FRAME-${shots}`).toString("base64") };
     }
     record({ op: "cdp", method, params });
+    const inputMs = ctl().inputMs;
+    if (inputMs && method.startsWith("Input.")) await sleep(inputMs);
     return {};
   },
 };

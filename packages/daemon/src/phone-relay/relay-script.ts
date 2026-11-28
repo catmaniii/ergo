@@ -6,6 +6,9 @@
 // - 手势按原来的间隔重放（守护进程按网页那边的时间算好每一步离上一步多久，dt）：点、拖转成 Input.dispatchMouseEvent（按下前先移到那里），
 //   敲的字转成 Input.insertText，退格、回车转成 Input.dispatchKeyEvent。空闲后的第一下留 120 毫秒的余量（后面的照间隔排在它后面，
 //   网络慢一点也不会挤成一下子发）；前一步晚了的，后一步照样隔够 dt。按着的时候截图放慢到每 150 毫秒一帧，让手势先走。
+//   ego 里一下鼠标事件要 40 毫秒左右（真机实测：一下一下排着做，不等回执连着发还会乱序，所以一下一下等）：跟不上手指时跳过已经过时的
+//   移动、只发最新的位置，页面跟得上手（按下、抬起、抬起前最后一下照发）。两帧之间的间隔从上一帧开始截时算（截一帧本身要 50–80 毫秒）；
+//   整页按设备像素缩到不超过 1280 宽（高分屏上 CSS 像素乘以缩放比才是截出来的大小）。
 // 只认这几种输入，不跳网址、不跑页面脚本（只读一次要处理的那块的位置）、不开新页面，不调 finish()、handOff()：空间还是 agent 的。
 // ego 报"control is with the user"（用户在电脑上的 ego 里接手了）就告诉守护进程 lost/user、退出；截图连着出错 5 次报 lost/error。
 // 和守护进程之间：本机回环上一个临时端口，第一行带一次性口令（不走标准输入：ego-browser nodejs 用标准输入读脚本），一行一条 JSON。
@@ -106,7 +109,9 @@ let focus = null;
 async function metrics() {
   const m = await page.cdp("Page.getLayoutMetrics", {});
   const v = (m && (m.cssVisualViewport || m.visualViewport)) || {};
-  return { width: v.clientWidth || 0, height: v.clientHeight || 0, pageX: v.pageX || 0, pageY: v.pageY || 0 };
+  // device pixels per CSS pixel: visualViewport is in device pixels, cssVisualViewport in CSS pixels
+  const dpr = m && m.visualViewport && m.cssVisualViewport && m.cssVisualViewport.clientWidth ? m.visualViewport.clientWidth / m.cssVisualViewport.clientWidth : 1;
+  return { width: v.clientWidth || 0, height: v.clientHeight || 0, pageX: v.pageX || 0, pageY: v.pageY || 0, dpr: dpr > 0 ? dpr : 1 };
 }
 function padded(box, view) {
   const x = Math.max(0, box.x - FOCUS_PAD);
@@ -144,6 +149,8 @@ async function frames() {
     if (gap > 0) await sleep(gap);
     const view = watch;
     if (stopped || !view) continue;
+    // the gap counts from the start of the previous capture (a capture itself takes ~50-80ms in ego)
+    last = Date.now();
     try {
       const vp = await metrics();
       if (view === "focus" && Date.now() - located > LOCATE_MS) {
@@ -151,11 +158,10 @@ async function frames() {
         located = Date.now();
       }
       const rect = view === "focus" && focus ? focus : { x: 0, y: 0, width: vp.width, height: vp.height };
-      const scale = view === "focus" ? FOCUS_SCALE : Math.min(1, PAGE_MAX_WIDTH / Math.max(1, rect.width));
+      const scale = view === "focus" ? FOCUS_SCALE : Math.min(1, PAGE_MAX_WIDTH / Math.max(1, rect.width * vp.dpr));
       const clip = { x: rect.x + vp.pageX, y: rect.y + vp.pageY, width: rect.width, height: rect.height, scale };
       const shot = await page.cdp("Page.captureScreenshot", { format: "jpeg", quality: 60, captureBeyondViewport: false, clip });
       inFlight += 1;
-      last = Date.now();
       failures = 0;
       send({ type: "frame", view, clip: rect, data: shot.data });
     } catch (err) {
@@ -199,6 +205,10 @@ async function replay() {
     }
     const e = inputs.shift();
     due = e.start ? Date.now() + JITTER_MS : Math.max(due, started) + (e.dt || 0);
+    // behind the finger (one mouse event takes ~40ms in ego): skip a move when the next one is a move that is also due already,
+    // so the page follows in real time instead of lagging further and further; down, up and the last move before up always go
+    const next = inputs[0];
+    if (e.kind === "move" && next && next.kind === "move" && !next.start && due + (next.dt || 0) <= Date.now()) continue;
     const wait = due - Date.now();
     if (wait > 0) await sleep(wait);
     if (stopped) return;

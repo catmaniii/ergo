@@ -51,6 +51,10 @@ export interface FakeEgoControl {
   shotFails?: boolean;
   scrollY?: number;
   url?: string;
+  /** 每一下 Input.* 要多久（毫秒） */
+  inputMs?: number;
+  /** 高分屏的缩放比 */
+  dpr?: number;
 }
 
 export function controlFakeEgo(logFile: string, control: FakeEgoControl): void {
