@@ -94,6 +94,7 @@ export const TOOL_LABELS: Readonly<Record<string, string>> = labelTable(
     write_task_brief: "state.callSentence.tool.write_task_brief",
     spoken_summary: "state.callSentence.tool.spoken_summary",
     send_voice: "state.callSentence.tool.send_voice",
+    push_voice: "state.callSentence.tool.push_voice",
     // 负责人的工具
     submit_plan: "state.callSentence.tool.submit_plan",
     submit_charter: "state.callSentence.tool.submit_charter",
@@ -627,6 +628,11 @@ const TEMPLATES: Readonly<Record<string, Template>> = {
   send_voice: (s) => {
     const a = summaryArgs(s, ["text"]);
     return a.text && t("state.callSentence.sendVoice", { text: cutTo(a.text, SEND_VOICE_HEAD) });
+  },
+  // 定时、事件触发的任务运行时往主线发语音，同样写口语稿的前几个字（投到哪、转述的那段在详情里）
+  push_voice: (s) => {
+    const a = summaryArgs(s, ["text", "session", "relay"]);
+    return a.text && t("state.callSentence.pushVoice", { text: cutTo(a.text, SEND_VOICE_HEAD) });
   },
   // 负责人给秘书发消息（由秘书在主线里转告用户），写原话的前几个字；有一句话总结的写它
   tell_secretary: (s) => {

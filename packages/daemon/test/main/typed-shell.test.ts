@@ -378,10 +378,10 @@ describe.skipIf(!hasGitBash)("执行失败、超时、进程和环境", () => {
         .filter((m) => m.speaker === "agent")
         .flatMap((m) => m.parts.flatMap((p) => (p.type === "text" ? [p.text] : [])))
         .at(-1)!;
-      // 口语总结、发语音、联网搜索和读网页是每个会话都有的，和 bash 开关无关；grep、find 照给
+      // 口语总结、发语音、往主线发语音、联网搜索和读网页是每个会话都有的，和 bash 开关无关；grep、find 照给
       // 给秘书发消息除了秘书每个 agent 默认都有
       // 申请目录授权每一段都有（464：只发卡）
-      expect(toolsIn(planning).toSorted()).toEqual(["find", "grep", "ls", "read", "read_attachment", "request_folder_grant", "send_attachment", "send_voice", "spoken_summary", "submit_plan", "tell_secretary", "web_fetch", "web_search"]);
+      expect(toolsIn(planning).toSorted()).toEqual(["find", "grep", "ls", "push_voice", "read", "read_attachment", "request_folder_grant", "send_attachment", "send_voice", "spoken_summary", "submit_plan", "tell_secretary", "web_fetch", "web_search"]);
 
       // 秘书：有 bash（草稿区里干活），没有带类型的 bash 工具
       await waitUntil(() => watcher.events({ channel: CHANNELS.secretary, type: EVENT_TYPES.turnEnd }).length > 0, { timeoutMs: 30_000, describe: () => "等秘书" });

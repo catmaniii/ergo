@@ -120,6 +120,9 @@
     "reply": {
       "maxSeconds": 60,
       "charsPerSecond": 4.5
+    },
+    "push": {
+      "maxPerHour": 10
     }
   },
   "holidayCheck": {

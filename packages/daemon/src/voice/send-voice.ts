@@ -6,7 +6,8 @@
 //   工具列表固定（提示词前缀缓存不受影响）；用不用得了在调用时看这一轮（只给和用户直接对话的地方）：
 //   这一轮处理的用户消息（交给 agent 的那条输入，和子进程收下、已经进了上下文的插话：HostToolCall.interjected，宿主协议 16）里
 //   有用户说的话才能发——个人助理、用户直接跟项目负责人说话、用户在任务详情里说话（负责人在忙时作为插话送进去）的那一轮；
-//   后台在做的任务、定时 / 事件触发的运行、运行时的通知引起的一轮返回清楚的原因——只有一类通知例外：开了"跑完自动播报"的
+//   后台在做的任务、定时 / 事件触发的运行、运行时的通知引起的一轮返回清楚的原因（不属于项目的定时 / 事件触发的运行里，原因写明
+//   这种运行要用往主线发语音 push_voice：push-voice.ts，按 runOf 现查）——只有一类通知例外：开了"跑完自动播报"的
 //   任务做完的通知（secretary/notice-tags.ts 的 isAutoAnnounceNotice），开关是用户事先给的授权，秘书处理它的那一轮能发；
 //   审批已批准、状态变化、开关关着的任务做完这些照旧不行。用户最后说的一句是语音（语音轮）、有参考音色时
 //   直接返回"已经在合成了"（回复本来就由语音回复合成）；语音轮没有参考音色的照"没有参考音色"回。
@@ -50,6 +51,7 @@ import { defineHostTool, type HostTool, type HostToolOutput } from "../agent-man
 import { getMessage } from "../conversation/views.ts";
 import type { EventStore } from "../events/event-store.ts";
 import type { InterruptedToolResult } from "../runtime/index.ts";
+import type { RunOfCall } from "../scheduled-jobs/index.ts";
 import { isAutoAnnounceNotice, MAINTAINER_LETTER_TAG, TASK_DONE_TAG } from "../secretary/notice-tags.ts";
 import type { ReadonlyDatabase } from "../storage/sqlite.ts";
 import { getAgentVoice, recentToolVoices, toolVoicesAwaitingTurnEnd } from "../voice-records/index.ts";
@@ -109,6 +111,11 @@ export interface SendVoiceOptions {
   ownVoiceOf?: (agentId: string) => OwnVoice | undefined;
   /** 最多等合成多久就先交回"还在合成"（毫秒）；不给是 SEND_VOICE_WAIT_MS */
   waitMs?: number;
+  /**
+   * 这次调用在不在一次不属于项目的定时 / 事件触发的运行里（内核的 ScheduledJobs.runOfCall）：在的话发不了的原因写明要用 push_voice。
+   * 不给是都不在
+   */
+  runOf?: (agentId: string | undefined, inputMessageId: string | undefined) => RunOfCall;
   log(line: string): void;
 }
 
@@ -136,7 +143,7 @@ export interface SendVoice {
 const createdKey = (toolCallId: string) => `agent-voice:tool:${toolCallId}`;
 
 /** 秒数（结果里给 agent 看的，一位小数） */
-const secondsOf = (ms: number | undefined) => Math.round((ms ?? 0) / 100) / 10;
+export const secondsOf = (ms: number | undefined) => Math.round((ms ?? 0) / 100) / 10;
 
 /**
  * 合成的结局交回 agent 的话；undefined 是没等到（调用被中止、守护进程在停），still 是等了很久还在合成。
@@ -160,8 +167,8 @@ function outcomeText(voice: AgentVoiceRecord | undefined | "still", merged = fal
   }
 }
 
-/** 等合成有了结局，最多等 ms 毫秒（等不完是 "still"） */
-async function settledWithin(synthesis: VoiceSynthesis, voiceId: string, signal: AbortSignal | undefined, ms: number): Promise<AgentVoiceRecord | undefined | "still"> {
+/** 等合成有了结局，最多等 ms 毫秒（等不完是 "still"；往主线发语音的工具也用它） */
+export async function settledWithin(synthesis: VoiceSynthesis, voiceId: string, signal: AbortSignal | undefined, ms: number): Promise<AgentVoiceRecord | undefined | "still"> {
   const deadline = new AbortController();
   const timer = setTimeout(() => deadline.abort(), ms);
   try {
@@ -252,7 +259,7 @@ export function createSendVoice(options: SendVoiceOptions): SendVoice {
       const handled = [call.inputMessageId, ...(call.moreInputMessageIds ?? []), ...(call.interjected ?? [])].flatMap((id) => (id === undefined ? [] : (getMessage(store.reader, id) ?? [])));
       // 秘书转达的话不算用户在和它直接说话：用户在秘书那里，不在这个会话里
       const said = handled.findLast((m) => (m.speaker === "user" && m.relayedBy === undefined) || options.isVoiceInput(m) || isAutoAnnounceNotice(m));
-      if (!said) return { text: SEND_VOICE_RESULT.notDirect, isError: true };
+      if (!said) return { text: options.runOf?.(call.agentId, call.inputMessageId).kind === "run" ? SEND_VOICE_RESULT.notDirectRun : SEND_VOICE_RESULT.notDirect, isError: true };
       // 说话的是哪个 agent 用它的音色：自己配的，没配跟全局默认
       const reference = options.voiceOf?.(said.conversation) ?? references.current();
       if (!reference) {

@@ -32,7 +32,9 @@ Every agent that talks to you has the "send voice" tool, `send_voice`. It only g
 
 Turns caused by a task working in the background, a scheduled or event-triggered run, or any other runtime notice can't send voice. Which agents have the tool, and the details, are in the [voice section](#voice-when-it-can-speak-and-when-it-cant) below.
 
-Code: `voice/send-voice.ts` `createSendVoice`; `secretary/notice-tags.ts` `isAutoAnnounceNotice`.
+For a scheduled or event-triggered task that should speak to you (a morning greeting, reading the weather), there is a separate "send voice to main session" tool, `push_voice`: it only goes through for the agent running that task, during one of its runs; the voice lands in your main session, and all tasks together have an hourly limit. The secretary, an agent outside a run, and runs inside a project get a reason back and nothing is sent.
+
+Code: `voice/send-voice.ts` `createSendVoice`; `voice/push-voice.ts` `createPushVoice`; `scheduled-jobs/jobs.ts` `runOfCall`; `secretary/notice-tags.ts` `isAutoAnnounceNotice`.
 
 ### 2. Only people set the boundaries
 
@@ -149,10 +151,10 @@ With all plugins on and no data source connected, in the order the model sees th
 
 <!-- secretary-tools: same as the list asserted in packages/daemon/test/main/reminders.test.ts -->
 ```text
-read write edit ls grep find bash read_attachment send_attachment create_reminder update_reminder cancel_reminder archive_reminder search_materials read_material ask_memory ask_curator mark_woven_question remember_memory ingest_material map_search_places map_route map_geocode map_reverse_geocode map_my_places show_on_map mcp_call propose_quick_action read_personal_file start_workflow create_task delegate_task suggest_task ask_questions write_task_brief schedule_task suggest_project view_board check_health check_balance read_project_records open_service switch_project_services project_ops propose_go_live propose_skill list_inbox show_card lsm_status lsm_logs lsm_control lsm_force lsm_entries lsm_restart_self request_folder_grant browse_read_page browse_fill find_files view_files browse_attach_files browse_open browse_snapshot browse_click browse_element_content browse_element_download web_search web_fetch spoken_summary send_voice
+read write edit ls grep find bash read_attachment send_attachment create_reminder update_reminder cancel_reminder archive_reminder search_materials read_material ask_memory ask_curator mark_woven_question remember_memory ingest_material map_search_places map_route map_geocode map_reverse_geocode map_my_places show_on_map mcp_call propose_quick_action read_personal_file start_workflow create_task delegate_task suggest_task ask_questions write_task_brief schedule_task suggest_project view_board check_health check_balance read_project_records open_service switch_project_services project_ops propose_go_live propose_skill list_inbox show_card lsm_status lsm_logs lsm_control lsm_force lsm_entries lsm_restart_self request_folder_grant browse_read_page browse_fill find_files view_files browse_attach_files browse_open browse_snapshot browse_click browse_element_content browse_element_download web_search web_fetch spoken_summary send_voice push_voice
 ```
 
-- The reminders plugin gives `create_reminder` through `archive_reminder`, the memory plugin `search_materials` through `ingest_material`, the map plugin `map_search_places` through `show_on_map` (the five lookup tools are there whenever the plugin runs, whether or not AMap is connected; the Google Maps plugin adds no tools — it registers in the map provider slot, and these same tools reach it by region or by their `map` argument), the browsing plugin `browse_read_page` through `browse_element_download`, and the voice plugin `spoken_summary` and `send_voice`. When a plugin is off, its stretch is gone.
+- The reminders plugin gives `create_reminder` through `archive_reminder`, the memory plugin `search_materials` through `ingest_material`, the map plugin `map_search_places` through `show_on_map` (the five lookup tools are there whenever the plugin runs, whether or not AMap is connected; the Google Maps plugin adds no tools — it registers in the map provider slot, and these same tools reach it by region or by their `map` argument), the browsing plugin `browse_read_page` through `browse_element_download`, and the voice plugin `spoken_summary`, `send_voice` and `push_voice`. When a plugin is off, its stretch is gone.
 - With data sources connected and on-demand queries on, there are also `query_looki`, `query_google_calendar`, `search_gmail` and `read_gmail`.
 
 Code: `secretary/secretary.ts` `startSecretary`; `secretary/tool-list.ts` `secretaryToolList`; `data-sources/service.ts` `createDataSources`.
@@ -161,13 +163,13 @@ Code: `secretary/secretary.ts` `startSecretary`; `secretary/tool-list.ts` `secre
 
 | Segment | Tools |
 |---|---|
-| Chat, before the charter is confirmed | `read` `write` `edit` `ls` `grep` `find` `submit_charter` `write_segment_summary` `web_search` `web_fetch` `spoken_summary` `send_voice` `tell_secretary` `read_attachment` `send_attachment` |
+| Chat, before the charter is confirmed | `read` `write` `edit` `ls` `grep` `find` `submit_charter` `write_segment_summary` `web_search` `web_fetch` `spoken_summary` `send_voice` `push_voice` `tell_secretary` `read_attachment` `send_attachment` |
 | Chat, after the charter is confirmed | The above, plus `propose_charter_change` `propose_standard_change` `propose_operations` `propose_go_live` `check_ops` `recent_service_events` `start_workflow` `create_task` `suggest_task` `write_task_brief` `adjust_skills` `request_toolkit_change` `request_mcp_change` `request_skill_change`, and the toolkit's MCP tools |
-| Work order for drafting a plan | `read` `ls` `grep` `find` `submit_plan` (`propose_plan` for workflows) `write_progress` `ask_clarification` `write_segment_summary` `web_search` `web_fetch` `spoken_summary` `send_voice` `tell_secretary` `read_attachment` `send_attachment` |
+| Work order for drafting a plan | `read` `ls` `grep` `find` `submit_plan` (`propose_plan` for workflows) `write_progress` `ask_clarification` `write_segment_summary` `web_search` `web_fetch` `spoken_summary` `send_voice` `push_voice` `tell_secretary` `read_attachment` `send_attachment` |
 | Work order for executing a long-running task | The task owner's set for executing a long-running task, plus `ask_clarification` `write_segment_summary`; after the charter is confirmed also `propose_charter_change` `propose_standard_change` `propose_operations` `propose_go_live` `check_ops` `recent_service_events` |
-| Work order for executing a workflow | `read` `write` `edit` `ls` `grep` `find` `report_step` `wait_for_user` `fail_task` `propose_plan` (always refused during execution) `write_progress` `ask_clarification` `write_segment_summary` `web_search` `web_fetch` `spoken_summary` `send_voice` `tell_secretary` `read_attachment` `send_attachment` |
+| Work order for executing a workflow | `read` `write` `edit` `ls` `grep` `find` `report_step` `wait_for_user` `fail_task` `propose_plan` (always refused during execution) `write_progress` `ask_clarification` `write_segment_summary` `web_search` `web_fetch` `spoken_summary` `send_voice` `push_voice` `tell_secretary` `read_attachment` `send_attachment` |
 | A change sent by another task | `read` `write` `edit` `ls` `grep` `find` `submit_receipt` `ask_clarification` `write_segment_summary`; after the charter is confirmed also `propose_charter_change` `propose_standard_change` `propose_operations` `propose_go_live` `check_ops` `recent_service_events` `request_mcp_change` `request_skill_change`; plus the ones every segment has, `web_search` through `send_attachment`. No tools for moving stages, starting sub-agents, or `adjust_skills` |
-| Plain task inside the project | `read` `write` `edit` `ls` `grep` `find` `write_segment_summary` `web_search` `web_fetch` `spoken_summary` `send_voice` `tell_secretary` `read_attachment` `send_attachment`, and the toolkit's MCP tools |
+| Plain task inside the project | `read` `write` `edit` `ls` `grep` `find` `write_segment_summary` `web_search` `web_fetch` `spoken_summary` `send_voice` `push_voice` `tell_secretary` `read_attachment` `send_attachment`, and the toolkit's MCP tools |
 | Scheduled run | For a plain task: the plain-task set plus `fail_job_run`. For a workflow: the same plus `report_step` and `propose_plan` (always refused), with the toolkit being the overlap of the authorized plan's and the project's |
 
 When the toolkit has bash on, every segment also gets `bash` and the typed bash tools. When the toolkit has "message the secretary" or "send attachments" off, `tell_secretary` or `send_attachment` is left out. Every segment has `request_folder_grant` (asking for a folder grant: it only sends a request card, and nothing is registered until the user approves), after the tools from plugins.
@@ -178,12 +180,12 @@ Code: `projects/maintainers.ts` `assemble`, `segmentToolkit`; `agent-host/assemb
 
 | Segment | Tools |
 |---|---|
-| Drafting a plan | `read` `ls` `grep` `find` `submit_plan` (`propose_plan` for workflows) `web_search` `web_fetch` `spoken_summary` `send_voice` `tell_secretary` `read_attachment` `send_attachment` |
-| Executing a long-running task | `read` `write` `edit` `ls` `grep` `find` `start_stage` `complete_stage` `report_progress` `wait_for_user` `propose_plan_change` `revise_plan` `mark_infeasible` `fail_task` `propose_parallel` `web_search` `web_fetch` `spoken_summary` `send_voice` `tell_secretary` `read_attachment` `send_attachment` `adjust_skills` `request_mcp_change` `request_skill_change`, and the toolkit's MCP tools |
-| Executing a workflow | `read` `write` `edit` `ls` `grep` `find` `report_step` `wait_for_user` `fail_task` `propose_plan` (always refused during execution) `web_search` `web_fetch` `spoken_summary` `send_voice` `tell_secretary` `read_attachment` `send_attachment`, and the toolkit's MCP tools. No starting sub-agents, no adding or removing skills |
-| Plain task | `read` `write` `edit` `ls` `grep` `find` `bash`, the typed bash tools, `web_search` `web_fetch` `spoken_summary` `send_voice` `tell_secretary` `read_attachment` `send_attachment` |
+| Drafting a plan | `read` `ls` `grep` `find` `submit_plan` (`propose_plan` for workflows) `web_search` `web_fetch` `spoken_summary` `send_voice` `push_voice` `tell_secretary` `read_attachment` `send_attachment` |
+| Executing a long-running task | `read` `write` `edit` `ls` `grep` `find` `start_stage` `complete_stage` `report_progress` `wait_for_user` `propose_plan_change` `revise_plan` `mark_infeasible` `fail_task` `propose_parallel` `web_search` `web_fetch` `spoken_summary` `send_voice` `push_voice` `tell_secretary` `read_attachment` `send_attachment` `adjust_skills` `request_mcp_change` `request_skill_change`, and the toolkit's MCP tools |
+| Executing a workflow | `read` `write` `edit` `ls` `grep` `find` `report_step` `wait_for_user` `fail_task` `propose_plan` (always refused during execution) `web_search` `web_fetch` `spoken_summary` `send_voice` `push_voice` `tell_secretary` `read_attachment` `send_attachment`, and the toolkit's MCP tools. No starting sub-agents, no adding or removing skills |
+| Plain task | `read` `write` `edit` `ls` `grep` `find` `bash`, the typed bash tools, `web_search` `web_fetch` `spoken_summary` `send_voice` `push_voice` `tell_secretary` `read_attachment` `send_attachment` |
 | Scheduled run | For a plain task: the plain-task set plus `fail_job_run`. For a workflow: the toolkit follows the authorized plan; reading and writing, the ones every segment has, plus `report_step` `fail_job_run` `propose_plan` (always refused) |
-| Task across several projects | `read_project_records` `dispatch_work_order` `summarize_receipts`; plus `submit_plan` while drafting, and while executing the stage tools plus `answer_work_order` `forward_to_user`; `web_search` `web_fetch` `spoken_summary` `send_voice` `tell_secretary` `read_attachment`. No pi built-in tools |
+| Task across several projects | `read_project_records` `dispatch_work_order` `summarize_receipts`; plus `submit_plan` while drafting, and while executing the stage tools plus `answer_work_order` `forward_to_user`; `web_search` `web_fetch` `spoken_summary` `send_voice` `push_voice` `tell_secretary` `read_attachment`. No pi built-in tools |
 
 While executing, a toolkit with bash on also gives `bash` and the typed bash tools. Every segment except a task across several projects (which has no file tools) has `request_folder_grant` (asking for a folder grant; it only sends a card).
 
@@ -191,7 +193,7 @@ Code: `maintainers/maintainers.ts` `taskToolkit`; `agent-host/assembly.ts` `exec
 
 ### Sub-agent
 
-Its owner's current pi built-in tools; of the typed bash tools, `web_search`, `web_fetch` and `tell_secretary`, the ones its owner also has. No MCP, no skills, no `spoken_summary` or `send_voice`, and nothing for moving the task forward, drafting a plan, proposing parallel work, `send_attachment`, `request_skill_change` or `request_folder_grant`.
+Its owner's current pi built-in tools; of the typed bash tools, `web_search`, `web_fetch` and `tell_secretary`, the ones its owner also has. No MCP, no skills, no `spoken_summary`, `send_voice` or `push_voice`, and nothing for moving the task forward, drafting a plan, proposing parallel work, `send_attachment`, `request_skill_change` or `request_folder_grant`.
 
 Code: `sub-agents/sub-agents.ts` `assemble`; `sub-agents/assembly.ts` `subAgentAssembly`, `MAINTAINER_ONLY_TOOLS`.
 
@@ -203,7 +205,7 @@ Code: `tasks/review.ts` `createReviewer`, `REVIEWER_PI_TOOLS`, `REVIEWER_SHELL_E
 
 ### Memory keeper
 
-`run_memory_consolidation` `inspect_memory` `review_memory_claim` `forget_material` `no_infer_material` `memory_questions` `search_materials` `read_material` `begin_interview` `finish_interview` `forget_interview_answers` `propose_personal_file`; with the voice plugin running, also `spoken_summary` `send_voice`. No pi built-in tools, no network.
+`run_memory_consolidation` `inspect_memory` `review_memory_claim` `forget_material` `no_infer_material` `memory_questions` `search_materials` `read_material` `begin_interview` `finish_interview` `forget_interview_answers` `propose_personal_file`; with the voice plugin running, also `spoken_summary` `send_voice` `push_voice`. No pi built-in tools, no network.
 
 Code: `memory/curator-tools.ts` `CURATOR_TOOL_NAMES`; `memory/curator.ts` `startMemoryCurator`.
 
@@ -219,15 +221,17 @@ Each `send_voice` call looks at what message this turn is handling, not at which
 | Something the secretary relayed (to an owner, or to the memory keeper) | Not in that turn: you aren't in that conversation |
 | A task with **Read out when done** finishes, or a project with **Read updates aloud** sends an update | Yes, in the turn where the secretary handles that notice |
 | Other runtime notices: a task finishing with the switch off, an approval granted, a status change | No |
-| A task working in the background, a scheduled or event-triggered run | No |
+| A task working in the background | No |
+| A scheduled or event-triggered run | No; the tool says this kind of run uses `push_voice` |
 | No reference voice yet | Nothing is sent; Inbox prompts you to import one |
 | Code, tables, links or other things that can't be read aloud, or too long | Nothing is sent; the reason comes back |
 
 Code: `voice/send-voice.ts` `createSendVoice`, `SEND_VOICE_WAIT_MS`; `secretary/notice-tags.ts` `isAutoAnnounceNotice`, `AUTO_ANNOUNCE_TAG`.
 
-- **Who has the tool**: the secretary, every segment of project and task owners, and the memory keeper, all only while the voice plugin is running. Sub-agents and reviewers don't. Code: `conversation/session-tools.ts` `conversationTools`; `sub-agents/sub-agents.ts` `assemble`; `tasks/review.ts` `createReviewer`.
+- **Who has the tool**: the secretary, every segment of project and task owners, and the memory keeper, all only while the voice plugin is running (the same goes for `push_voice`; whether it can send is decided at call time). Sub-agents and reviewers don't. Code: `conversation/session-tools.ts` `conversationTools`; `sub-agents/sub-agents.ts` `assemble`; `tasks/review.ts` `createReviewer`.
 - **Relaying in someone else's voice**: only the secretary's conversation can pass `relay`. It only relays senders recorded on a notice; when the sender has no voice of its own, it becomes one message in the secretary's voice. Code: `voice/send-voice.ts` `createSendVoice`, `relaySenders`.
 - **Who turns the switches on**: you, in the task details or the project records; the secretary only through a quick action when you spelled it out this turn. Tasks and jobs inside a project don't notify the secretary when done, so they have no read-out. Code: `tasks/task-control.ts` `taskRunActions`, `projectAnnounceAction`; `secretary/task-done.ts` `startTaskDoneNotices`.
+- **Sending voice to the main session** (`push_voice`): the source is checked at call time — the caller must be the agent running a scheduled or event-triggered task that isn't inside a project (the task's own `tm-<n>`, or `jm-<n>` for an older scheduled job), and this turn must be one of that task's runs (scheduled, event-triggered, or **Run once now** all count). The voice lands in your main session by default (`session` can also be the agent's own conversation); it doesn't wake the secretary or attach to the secretary's current turn, and a one-line note in front of it says which task's which run sent it. It uses the agent's own voice; with `relay`, the secretary opens and then the agent's own voice follows (`relay.source` only accepts the agent's own task id). All tasks together can send at most a set number per hour (config `voice.push.maxPerHour`, default 10); past that a reason comes back. What was sent, or why it wasn't, is written by the runtime into the notice the secretary gets when the run finishes. Code: `voice/push-voice.ts` `createPushVoice`; `scheduled-jobs/jobs.ts` `runOfCall`; `secretary/task-done.ts` `pushedVoicesLine`.
 - How to use it: [ergo answering by voice](user-guide/voice.en.md#ergo-answering-by-voice).
 
 ## How to change these tables

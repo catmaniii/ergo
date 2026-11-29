@@ -253,7 +253,7 @@ function about(name: string): Omit<PluginInfo, "state" | "needs" | "neededBy" | 
       name,
       title: say("语音", "Voice"),
       summary: say("按住说话发语音、识别成文字；二狗用语音回复、发语音，设置里给角色传录音", "Hold to talk and send voice messages, transcribed to text; ergo replies and sends messages by voice; upload role recordings in Settings"),
-      brings: { tools: [say("口语总结", "Spoken summary"), say("发语音", "Send voice message")], cards: [], jobs: [] },
+      brings: { tools: [say("口语总结", "Spoken summary"), say("发语音", "Send voice message"), say("往主线发语音", "Send voice to main session")], cards: [], jobs: [] },
       removal: {
         deletes: [
           say("你发过的语音的录音", "Recordings of the voice messages you sent"),

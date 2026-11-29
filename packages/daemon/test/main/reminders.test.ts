@@ -181,6 +181,8 @@ describe("秘书建提醒", () => {
       "[tool] spoken_summary",
       // 每个会话都有的发语音（用户打字时让他听见）
       "[tool] send_voice",
+      // 每个会话都有的往主线发语音（定时、事件触发的任务运行时才用得了）
+      "[tool] push_voice",
     ]);
     expect(seen).toContain("[toolResult] create_reminder: 已建好提醒 r-1「交报告」：10 月 8 日（周四）09:00");
   });

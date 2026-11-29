@@ -114,6 +114,9 @@ describe("每个模板（动词加对象，不带“了”）", () => {
     // 发语音写口语稿的前 20 个字
     ["send_voice", "text=明早九点开会。", "发语音：明早九点开会。"],
     ["send_voice", "text=好的，我把这周的周报整理好了，下面分几块说清楚。", "发语音：好的，我把这周的周报整理好了，下面分几…"],
+    // 定时任务运行时往主线发语音：同样写口语稿的前 20 个字，投到哪、转述的那段不写
+    ["push_voice", "text=早上好，今天是周四，记得带伞。", "往主线发语音：早上好，今天是周四，记得带伞。"],
+    ["push_voice", "text=早上好。 session=maintainer:tm-1", "往主线发语音：早上好。"],
     // 负责人给秘书发消息，写原话的前 30 个字（不带"了"：被拦下的前面加 ⛔，不能说成发了）
     // 名字写占位，界面上显示用户起的名字
     ["tell_secretary", "text=发票里有 3 张抬头写错了", "给⟦个人助理⟧发消息：发票里有 3 张抬头写错了"],
@@ -174,6 +177,7 @@ describe("每个模板（动词加对象，不带“了”）", () => {
     expect(say("create_reminder", "time=09:00")).toBe("建简单提醒 · 09:00");
     expect(say("cancel_reminder", "")).toBe("取消简单提醒");
     expect(say("send_voice", "")).toBe("发语音");
+    expect(say("push_voice", "")).toBe("往主线发语音");
     expect(say("tell_secretary", "")).toBe("给⟦个人助理⟧发消息");
     expect(say("web_fetch", "not a url")).toBe("读网页 · not a url");
     expect(say("web_search", "n=5 engine=bing")).toBe("联网搜索 · 5 · bing");

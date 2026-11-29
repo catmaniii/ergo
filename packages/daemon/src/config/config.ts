@@ -385,7 +385,9 @@ export const DEFAULT_RECOGNIZE_MODE: RecognizeMode = "spawn";
  * model（服务上的 TTS 模型 id，默认 tts）、timeout（一次合成最多等多久，见 SpeechTimeoutConfig）、
  * probeSeconds（多久看一次服务的 /health，默认 60：服务从连不上变成连得上时再预热一次合成模型）。
  * voice.reply：maxSeconds（口语稿估出来念多久算长，默认 60 秒：长的不全文合成，合成口语总结）、
- * charsPerSecond（估时长用的语速：每秒几个汉字，默认 4.5；一个英文单词按两个汉字算）
+ * charsPerSecond（估时长用的语速：每秒几个汉字，默认 4.5；一个英文单词按两个汉字算）。
+ * voice.push：maxPerHour（定时、事件触发的任务运行时往主线发语音 push_voice，所有任务加起来滚动一小时最多几条，默认 10；
+ * 送去合成的都算，正整数）
  */
 export interface VoiceConfig {
   recognizer: {
@@ -415,6 +417,11 @@ export interface VoiceConfig {
   };
   /** 念多快、多长算长（语音回复定口语稿用） */
   reply: SpokenPace;
+  /** 定时、事件触发的任务运行时往主线发语音（push_voice） */
+  push: {
+    /** 所有任务加起来滚动一小时最多几条 */
+    maxPerHour: number;
+  };
 }
 
 /**
@@ -458,6 +465,8 @@ export const DEFAULT_VOICE_CONFIG: Readonly<VoiceConfig> = Object.freeze({
     probeMs: 60_000,
   },
   reply: { maxSeconds: 60, charsPerSecond: 4.5 },
+  // 定时任务往主线发语音：防滥用，每小时最多 10 条（需求文档给的数）
+  push: { maxPerHour: 10 },
 });
 
 export interface ShellToolsConfig {
@@ -888,7 +897,7 @@ function parseVoice(value: unknown, file: string): VoiceConfig {
   const fail = (key: string, what: string, actual: unknown): never => {
     throw new Error(`配置文件 ${file}：voice${key ? `.${key}` : ""} ${what}，实际是 ${JSON.stringify(actual)}`);
   };
-  if (value !== undefined && !isRecord(value)) fail("", "必须是一个对象（{ recognizer, speech, reply }）", value);
+  if (value !== undefined && !isRecord(value)) fail("", "必须是一个对象（{ recognizer, speech, reply, push }）", value);
   const section = (key: string): Record<string, unknown> => {
     const raw: unknown = (value as Record<string, unknown> | undefined)?.[key];
     if (raw !== undefined && !isRecord(raw)) fail(key, "必须是一个对象", raw);
@@ -897,6 +906,7 @@ function parseVoice(value: unknown, file: string): VoiceConfig {
   const recognizer = section("recognizer");
   const speech = section("speech");
   const reply = section("reply");
+  const push = section("push");
   const d = DEFAULT_VOICE_CONFIG;
   const text = (where: Record<string, unknown>, prefix: string, key: string, fallback: string, allowEmpty = false): string => {
     const v = where[key] ?? fallback;
@@ -964,6 +974,9 @@ function parseVoice(value: unknown, file: string): VoiceConfig {
     reply: {
       maxSeconds: positive(reply, "reply", "maxSeconds", 1, d.reply.maxSeconds),
       charsPerSecond: positive(reply, "reply", "charsPerSecond", 1, d.reply.charsPerSecond),
+    },
+    push: {
+      maxPerHour: positiveInteger(push.maxPerHour, d.push.maxPerHour, (actual) => fail("push.maxPerHour", "必须是正整数", actual)),
     },
   };
 }
@@ -1304,6 +1317,13 @@ function amountOf(raw: unknown, unit: number, fallback: number, bad: (actual: un
   if (raw === undefined) return fallback;
   if (typeof raw !== "number" || !Number.isFinite(raw) || raw < 0 || (raw === 0 && !allowZero)) return bad(raw);
   return unit === 1 ? raw : Math.round(raw * unit);
+}
+
+/** 配置里的一个正整数（条数这类）：没写取默认；写了要是不小于 1 的整数 */
+function positiveInteger(raw: unknown, fallback: number, bad: (actual: unknown) => never): number {
+  if (raw === undefined) return fallback;
+  if (typeof raw !== "number" || !Number.isInteger(raw) || raw < 1) return bad(raw);
+  return raw;
 }
 
 /** 配置里的一组正数（自动重试间隔）：没写取默认（复制一份）；写了要是数组、每一项都是正数，乘上 unit 取整 */

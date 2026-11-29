@@ -255,6 +255,8 @@ describe("发起任务的三条路", () => {
       "[tool] spoken_summary",
       // 每个会话都有的发语音（用户打字时让他听见）
       "[tool] send_voice",
+      // 每个会话都有的往主线发语音（定时、事件触发的任务运行时才用得了）
+      "[tool] push_voice",
     ]);
   });
 
@@ -425,6 +427,7 @@ describe("任务书交给负责人，负责人提交计划", () => {
       "[tool] web_fetch",
       "[tool] spoken_summary",
       "[tool] send_voice",
+      "[tool] push_voice",
       "[tool] request_folder_grant",
       "[tool] tell_secretary",
       "[tool] read_attachment",

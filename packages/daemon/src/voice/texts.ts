@@ -2,11 +2,13 @@
 // 交给 agent 的语音输入后面跟的说明、口语总结工具的说明和结果、回复长又没写总结时追问的那句、运行时兜底截的总结最后那句、
 // 退回只发文字时会话里的说明、最后没用语音的原因、"还没有参考音色"的待我处理事项；
 // 模型预热时合成模型的状态里给人看的说明（设置 · 语音里显示，编排在 warmup.ts）；
-// 用户打字时 agent 发语音的工具（send_voice）的说明、参数、结果，和没有参考音色时的待我处理事项（编排在 send-voice.ts）。
+// 用户打字时 agent 发语音的工具（send_voice）的说明、参数、结果，和没有参考音色时的待我处理事项（编排在 send-voice.ts）；
+// 定时、事件触发的任务运行时往主线发语音的工具（push_voice）的说明、参数、结果，和主线里那一行"谁发来的"说明（编排在 push-voice.ts）。
 // 给模型看的（交给 agent 的说明、工具说明和结果）标 @i18n-ignore model；给人看的（工具的名字、会话里的说明、没用语音的原因、
 // 待我处理事项、预热状态、兜底总结最后那句）走 t()，生成时按当时的语言
 import { t, tTable, VOICE_REFERENCE_IMPORT_ACTION } from "@ergo/protocol";
 import { INTERRUPTED_PREFIX } from "../runtime/host-protocol.ts";
+import { PUSH_VOICE_TOOL, SEND_VOICE_TOOL } from "../voice-records/index.ts";
 import type { SpokenPace } from "./spoken-text.ts";
 
 /** agent 写口语总结的工具，和它在调用记录里的名字 */
@@ -133,7 +135,7 @@ export const missingReferenceNotice = () => ({
 // ───────────── 用户打字时 agent 也能发语音（send-voice.ts） ─────────────
 
 /** "发语音"工具，和它在调用记录里的名字（名字是数据契约，在内核的 voice-records/names.ts） */
-export { SEND_VOICE_TOOL } from "../voice-records/index.ts";
+export { SEND_VOICE_TOOL };
 export const sendVoiceTitle = () => t("voice.tools.sendVoice");
 
 // @i18n-ignore-start model：发语音工具的说明、参数、结果
@@ -169,6 +171,8 @@ export const SEND_VOICE_RESULT = {
   voiceTurn: "用户这一轮发的是语音，你的回复会由运行时合成语音发给用户（已经在合成了），不用再发语音；照常回复就行。",
   /** 这一轮不是用户直接在说话 */
   notDirect: "这一轮不是用户在和你直接说话（是后台在做的任务、定时或事件触发的运行、运行时的通知），发不了语音；要告诉用户的照常写文字。",
+  /** 这一轮是定时、事件触发的任务（不属于项目的）的一次运行：这种运行要用 push_voice */
+  notDirectRun: `这是定时或事件触发的任务的一次运行，用户没有在和你说话，send_voice 发不了：任务要你用语音告诉用户的（比如念一段话），改用 ${PUSH_VOICE_TOOL}，它把语音发到用户的主线。`,
   nothingToSay: "口语稿里没有念得出来的字，没有发。",
   unspeakable: "口语稿里有代码块、表格、图片或者链接地址这类念不出来的内容，没有发：去掉它们再发（念不出来的照常用文字发）。",
   tooLong: (estimated: number, pace: SpokenPace) => `太长了，没有发：念出来约 ${Math.ceil(estimated)} 秒，缩到 ${pace.maxSeconds} 秒以内（大约 ${charsOf(pace)} 个字）再发，放不下就分几次发。`,
@@ -207,6 +211,88 @@ export const voiceToolOff = (title: string, tool: string) => `${title}插件没�
 
 /** 守护进程（或 agent 子进程）在发语音的调用执行到一半时重启了：会话里补上的结果（经 interruptedToolResults） */
 export const SEND_VOICE_INTERRUPTED = `${INTERRUPTED_PREFIX}这条语音已经交给运行时合成，会自己补发出来（发不出去时会话里有说明），不要重发。`;
+// @i18n-ignore-end
+
+// ───────────── 定时、事件触发的任务运行时往主线发语音（push-voice.ts） ─────────────
+
+/** "往主线发语音"工具，和它在调用记录里的名字（名字是数据契约，在内核的 voice-records/names.ts） */
+export { PUSH_VOICE_TOOL };
+export const pushVoiceTitle = () => t("voice.tools.pushVoice");
+
+/** 主线里语音前面那一行说明：哪个任务的第几次运行发来的（name 是"t-5「早安问候」第 3 次运行"） */
+export const pushedNote = (name: string) => t("voice.notes.pushed", { name });
+
+// @i18n-ignore-start model：往主线发语音工具的说明、参数、结果
+
+/** 往主线发语音工具的说明：waitMinutes 是最多等合成多久，perHour 是每小时最多几条（配置 voice.push.maxPerHour） */
+export function pushVoiceToolDescription(pace: SpokenPace, waitMinutes: number, perHour: number): string {
+  return (
+    "定时、事件触发的任务运行时主动给用户发一条语音：把一段口语稿合成成语音（用你自己的声音，和你平时用 send_voice 一样），投到用户的主线（用户和秘书说话的那个会话），" +
+    "用户在手机、电脑上收到一个语音气泡，点开就能听，长按「转文字」能看到原文。" +
+    "只在你正在做这个任务的一次运行时能用（运行时发来“第 N 次运行”那条通知的那一轮）：任务要你到点用语音跟用户说的（比如早安问候、念天气、念日报）用它；用户直接和你说话时用 send_voice。" +
+    `口语稿像说话一样写，不用 Markdown，不放代码、表格、链接，念出来不超过约 ${pace.maxSeconds} 秒（大约 ${charsOf(pace)} 个字），放不下就分几次发；` +
+    `一次运行可以发几条，所有任务加起来每小时最多 ${perHour} 条。` +
+    `工具等语音合成完才回（最多等约 ${waitMinutes} 分钟，再久就先告诉你还在合成，合成好会自己发出去）：发出去了（发到哪、多长、合成用了多久）、没发出去（和原因）都会告诉你。` +
+    "没发出去不算这次运行失败：照常做完，在最后的结果里写一句语音没发成和原因。" +
+    "session 不写就是用户的主线（secretary）；写你自己的会话（maintainer: 加你的 agent id）就发在任务详情里。" +
+    "relay 可选：要秘书先开场、再接你自己的声音时写——text 写秘书的开场（一两句：哪个任务、接下来是它自己说），relay.source 写你这个任务的编号，relay.text 写你那段（第一人称）；" +
+    "声音由运行时定，你指定不了，你没有自己的声音时两段连成一条秘书的语音。"
+  );
+}
+
+/** 往主线发语音工具参数的说明 */
+export const PUSH_VOICE_PARAM = "要念给用户听的口语稿（像说话一样，不用 Markdown）；带 relay 时这里写秘书的开场";
+export const PUSH_VOICE_SESSION_PARAM = "投到哪个会话：不写或写 secretary 是用户的主线；写你自己的会话（maintainer: 加你的 agent id）发在任务详情里";
+export const PUSH_VOICE_RELAY_PARAM = "可选：要秘书先开场、再接你自己的声音时才写";
+export const PUSH_VOICE_RELAY_SOURCE_PARAM = "你这个任务的编号（运行通知里写着，比如 t-5）";
+export const PUSH_VOICE_RELAY_TEXT_PARAM = "你那段的口语稿：用你自己的第一人称，不用 Markdown";
+
+/** 发到哪了（结果里写） */
+export const PUSH_VOICE_WHERE = { secretary: "用户的主线", own: "任务自己的会话" } as const;
+
+/** 往主线发语音工具的结果：成功写发到哪、多长、合成用了多久；没发的写原因（isError） */
+export const PUSH_VOICE_RESULT = {
+  /** 秘书调的 */
+  secretary: `${PUSH_VOICE_TOOL} 只给定时、事件触发的任务运行时用，你是秘书，没有发：和用户说话时要发语音用 ${SEND_VOICE_TOOL}（用户直接和你说话的那一轮、开了跑完自动播报的通知那一轮能用）。`,
+  /** 项目内部的运行 */
+  projectRun: `这是项目内部的运行（属于项目的定时、事件触发的任务），${PUSH_VOICE_TOOL} 只给不属于项目的任务用，没有发：要让用户知道的照常写进这次的结果。`,
+  /** 不在运行里 */
+  notInRun: `你现在不在定时、事件触发的任务的一次运行里（这一轮是用户在和你说话，或者别的通知），${PUSH_VOICE_TOOL} 用不了，没有发：用户直接和你说话时用 ${SEND_VOICE_TOOL}。`,
+  badSession: (own: string) => `session 只能是 secretary（用户的主线，不写就是它）或者你自己的会话 ${own}，没有发。`,
+  relayNotOwn: (source: string) => `relay.source 只能写你这个任务的编号 ${source}，没有发。`,
+  tooMany: (perHour: number, minutes: number) => `所有任务加起来每小时最多发 ${perHour} 条语音，这一小时已经发满了，没有发：大约 ${minutes} 分钟后才能再发。这次要说的照常写进结果。`,
+  noReference: "还没有参考音色（用户要先在设置 · 角色与语音里给默认角色上传一段录音），这次发不了语音，已经在待我处理里提示用户去导入；要说的照常写进结果。",
+  nothingToSay: "口语稿里没有念得出来的字，没有发。",
+  unspeakable: "口语稿里有代码块、表格、图片或者链接地址这类念不出来的内容，没有发：去掉它们再发（念不出来的照常写进结果）。",
+  tooLong: (estimated: number, pace: SpokenPace) => `太长了，没有发：念出来约 ${Math.ceil(estimated)} 秒，缩到 ${pace.maxSeconds} 秒以内（大约 ${charsOf(pace)} 个字）再发，放不下就分几次发。`,
+  done: (where: string, seconds: number, synthesized: number) => `ok：已经把这段话合成语音发到${where}了（语音约 ${seconds} 秒，合成用了 ${synthesized} 秒），用户点开就能听。`,
+  /** 带 relay、两段都合成了 */
+  relayDone: (where: string, seconds: number, synthesized: number) => `ok：已经合成一条语音发到${where}了（语音约 ${seconds} 秒，合成用了 ${synthesized} 秒）：开场是秘书的声音，后面那段是你自己的声音。`,
+  /** 带 relay、你没有自己的声音：连成一条秘书的语音 */
+  relaySingle: (where: string, seconds: number, synthesized: number) => `ok：你没有自己的声音（没配、和秘书的一样、或者被删了），两段连成一条秘书的语音发到${where}了（语音约 ${seconds} 秒，合成用了 ${synthesized} 秒）。`,
+  partial: (where: string, seconds: number, reason: string) => `语音只发出去了前面一部分（发到${where}，约 ${seconds} 秒；${reason}）。没念到的内容照常写进结果。`,
+  failed: (reason: string) => `语音没发出去：${reason}。这不算这次运行失败：照常做完，在最后的结果里写一句语音没发成和原因。`,
+  stillSynthesizing: "语音还在合成（排在别的语音后面，或者合成得慢）：合成好会自己发出去，不要重发，接着做别的就行。",
+  aborted: "没等到语音合成完（这次调用被中止了）：语音照样在合成，合成好会自己发出去，不要重发。",
+  alreadySent: "这次调用的语音已经交给合成了（同一次调用只发一条），合成好会自己发出去，不要重发。",
+} as const;
+
+/**
+ * 这次运行里往主线发语音被拒的原因（记在 skipped 的语音对象上；这次运行做完时交给秘书的通知里写"没发成：原因"），
+ * 短短一句
+ */
+export const PUSH_VOICE_SKIPPED = {
+  badSession: "session 写的不是用户的主线，也不是任务自己的会话",
+  relayNotOwn: "relay.source 写的不是这个任务的编号",
+  tooMany: (perHour: number) => `超过了每小时最多 ${perHour} 条的上限`,
+  noReference: "还没有参考音色",
+  unspeakable: "口语稿里有代码、表格、链接这类念不出来的内容",
+  nothingToSay: "口语稿里没有念得出来的字",
+  tooLong: (estimated: number, pace: SpokenPace) => `口语稿太长（念出来约 ${Math.ceil(estimated)} 秒，上限 ${pace.maxSeconds} 秒）`,
+} as const;
+
+/** 守护进程（或 agent 子进程）在往主线发语音的调用执行到一半时重启了：会话里补上的结果（经 interruptedToolResults） */
+export const PUSH_VOICE_INTERRUPTED = `${INTERRUPTED_PREFIX}这条语音已经交给运行时合成，会自己发到用户那边（发不出去时那边有说明），不要重发。`;
 // @i18n-ignore-end
 
 /**

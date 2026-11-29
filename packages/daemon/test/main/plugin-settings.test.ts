@@ -113,7 +113,7 @@ describe("设置 · 插件", () => {
     expect(memory).toMatchObject({ brings: { tools: ["检索素材", "读素材", "问记忆", "问记忆管理员", "记下顺口问了", "记一句", "存外部信息"], cards: ["记忆删除卡", "约访卡（了解你访谈）", "访谈的档案核对卡（了解你访谈收尾时，逐条确认）"], jobs: [] } });
     expect(memory!.removal!.keeps[0]).toContain("素材属于内核，要删请去 记忆 · 素材 的成批删除");
     // 语音插件：带来口语总结、发语音；连数据删删录音、合成的音频、语音事件里的文字，会话里交给过二狗的不删
-    expect(voice).toMatchObject({ summary: expect.stringContaining("按住说话"), brings: { tools: ["口语总结", "发语音"], cards: [], jobs: [] }, needs: [], neededBy: [] });
+    expect(voice).toMatchObject({ summary: expect.stringContaining("按住说话"), brings: { tools: ["口语总结", "发语音", "往主线发语音"], cards: [], jobs: [] }, needs: [], neededBy: [] });
     expect(voice!.removal!.deletes.join("\n")).toContain("录音");
     expect(voice!.removal!.keeps[0]).toContain("会话里转写成文字交给过二狗的那部分");
     // Google 插件：带来查 Google 日历、搜 / 读 Gmail 邮件（数据源的按需查，内核替它给秘书）；连数据删删同步来的日历事件、
@@ -137,7 +137,7 @@ describe("设置 · 插件", () => {
     const tools = toolsIn(lastSecretaryText(frontend));
     expect(tools.filter((name) => name.endsWith("_reminder"))).toHaveLength(reminders!.brings.tools.length);
     expect(tools.filter((name) => ["search_materials", "read_material", "ask_memory", "ask_curator", "mark_woven_question", "remember_memory", "ingest_material"].includes(name))).toHaveLength(memory!.brings.tools.length);
-    expect(tools.filter((name) => name === "spoken_summary" || name === "send_voice")).toHaveLength(voice!.brings.tools.length);
+    expect(tools.filter((name) => name === "spoken_summary" || name === "send_voice" || name === "push_voice")).toHaveLength(voice!.brings.tools.length);
     // Google 带来的三个是数据源的按需查：没连上的不给秘书（这里都没填地址、密码）
     expect(google!.brings.tools).toHaveLength(3);
     expect(tools.filter((name) => ["query_google_calendar", "search_gmail", "read_gmail"].includes(name))).toEqual([]);

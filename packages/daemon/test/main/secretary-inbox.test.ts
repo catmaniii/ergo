@@ -110,6 +110,8 @@ const SECRETARY_TOOLS = [
   "spoken_summary",
   // 每个会话都有的发语音（用户打字时让他听见）
   "send_voice",
+  // 每个会话都有的往主线发语音（定时、事件触发的任务运行时才用得了）
+  "push_voice",
   // grep、find 照给，联网搜索、读网页
   "grep",
   "find",

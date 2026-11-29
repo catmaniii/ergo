@@ -91,7 +91,7 @@ describe("agent 贡献缝", () => {
     const planning = textOf(echoes(frontend, TM1).at(-1)!);
     expect(toolsIn(planning)).toContain("probe_lookup");
     // 工具接在每个会话都配的工具后面
-    expect(toolsIn(planning).slice(toolsIn(planning).indexOf("send_voice"), toolsIn(planning).indexOf("send_voice") + 2)).toEqual(["send_voice", "probe_lookup"]);
+    expect(toolsIn(planning).slice(toolsIn(planning).indexOf("send_voice"), toolsIn(planning).indexOf("send_voice") + 3)).toEqual(["send_voice", "push_voice", "probe_lookup"]);
     expect(planning).toContain("[toolResult] probe_lookup: 探针查到了：资料");
     expect(latestPrompt(planning)).toContain("【探针的规矩 v1】");
     const lines = planning.split("\n");

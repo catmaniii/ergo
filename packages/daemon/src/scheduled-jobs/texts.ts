@@ -84,6 +84,13 @@ export const runLabel = (run: Pick<JobRun, "runId">) => {
   return n === undefined ? t("scheduledJobs.runLabelId", { runId: run.runId }) : t("scheduledJobs.runLabel", { n });
 };
 
+/**
+ * 哪个任务的第几次运行（给人看的："t-5「早安问候」第 3 次运行"）：运行时主动往主线推语音时，主线里那一行说明写它；
+ * 以前的定时作业（没有任务）写作业的编号、标题
+ */
+export const runSourceName = (job: Pick<ScheduledJob, "id" | "title">, owner: Pick<Task, "id" | "title"> | undefined, run: Pick<JobRun, "runId">) =>
+  t("scheduledJobs.runName", { id: owner ? owner.id : job.id, title: owner ? owner.title : job.title, run: runLabel(run) });
+
 
 /** 一次运行最后说的话记多长（交给后面的运行时的"一两句"） */
 export const RUN_SUMMARY_MAX = 200;

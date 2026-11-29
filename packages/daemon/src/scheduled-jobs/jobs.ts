@@ -42,6 +42,8 @@
 // - 迁移（不改写事件日志，ADR 0025）：以前长程任务计划里登记的定时作业（没取消的），各建出一个定时触发的普通任务
 //   （新的 task 事件，origin 是 migrated，执行的 agent、会话、运行记录、授权都沿用：负责人照旧是作业自己的 jm-<n> 或项目的负责人），
 //   同一事务追加一条 scheduled_job 的 migrated（ownerTaskId 指向它）。原来的事件一条不动。
+// - 往主线发语音的来源校验（runOfCall，489）：一次工具调用是不是执行这个任务的 agent 在它的一次运行里（这一轮处理的是那次运行的通知、
+//   收尾提醒，运行正在跑），项目内部的另说；语音插件经内核的 KERNEL.scheduledJobs 每次现查。
 // - 错过的触发：守护进程启动时（恢复做完之后），过了点的运营中登记不管错过几次只补跑一次
 //   （运行记录写明错过了几次），下一次从现在往后算；补完再重启不会再补（下一次的时间和这次运行同一事务落盘）。
 import { randomUUID } from "node:crypto";
@@ -64,6 +66,7 @@ import {
   internalMark,
   internalTaskOnBoard,
   isInternalTo,
+  isProjectInternal,
   isDeletedEventPayload,
   isJobRunWorkOrder,
   isLegacyJob,
@@ -158,6 +161,7 @@ import {
   refusal,
   runDividerTitle,
   runInstructions,
+  runSourceName,
   RUN_SUMMARY_MAX,
   runPendingNudge,
   refusalAction,
@@ -282,6 +286,13 @@ export interface ScheduledJobs {
    * 普通任务。给出要和确认计划同一事务追加的事件，和卡上的说明（"计划里的定时作业已改成定时任务「X」"）；计划里没有的给空的
    */
   legacyPlanConfirmed(task: Task, stored: StoredPlan, grantInfo: Record<string, GrantInfo>): { events: NewEvent[]; note?: string };
+  /**
+   * 这次工具调用是不是在一次不属于项目的运行里（往主线发语音 push_voice 的来源校验，489）：发起调用的 agent 是执行这个任务的 agent
+   * （任务自己的 agent tm-<n>、以前的定时作业自己的负责人 jm-<n>），这一轮处理的是这次运行交给它的通知（或者收尾提醒），这次运行正在跑——
+   * 定时、事件触发、"立即运行一次"手动触发的都算。项目的负责人手上是一张运行工单的、运行属于项目（项目内部）的是 project；
+   * 别的（用户在任务详情里说话的一轮、别的通知、不在运行里、秘书）是 none。每次调用现查
+   */
+  runOfCall(agentId: string | undefined, inputMessageId: string | undefined): RunOfCall;
   /** 现在正在运行的那一次（运行号） */
   currentRun(jobId: string): string | undefined;
   /** 一次运行交给执行它的 agent 的那条通知的消息 id（还没交的是 undefined）：换模型只在一次运行的开头换 */
@@ -297,6 +308,13 @@ export interface ScheduledJobs {
 
 /** 触发一次的结果：起了一次运行、并进了还排着的那一次、没运行（原因） */
 export type FireOutcome = { outcome: "queued"; runId: string } | { outcome: "merged"; runId: string } | { outcome: "ignored"; reason: string };
+
+/**
+ * 一次调用在哪次运行里（runOfCall）：run 是不属于项目的一次运行——触发登记、运行号、任务（以前的定时作业没有）、
+ * 转述时 relay.source 认的编号（任务的，没有任务的是作业的）、给人看的称呼（"t-5「早安问候」第 3 次运行"）；
+ * project 是项目内部的运行；none 是不在运行里
+ */
+export type RunOfCall = { kind: "run"; jobId: string; runId: string; taskId?: string; source: string; name: string } | { kind: "project" } | { kind: "none" };
 
 /** 日历上的一个定时触发的任务：触发登记（状态、暂停的原因都在上面）、这段时间里该触发的时刻、这段时间里的运行记录 */
 export interface JobCalendarEntry {
@@ -1154,6 +1172,25 @@ export function createScheduledJobs(options: ScheduledJobsOptions): ScheduledJob
     return run;
   };
 
+  /** 这次工具调用在哪次运行里（push_voice 的来源校验）：见 ScheduledJobs.runOfCall */
+  const runOfCall = (agentId: string | undefined, inputMessageId: string | undefined): RunOfCall => {
+    if (agentId === undefined) return { kind: "none" };
+    // 项目的负责人手上是一张定时运行的工单：项目内部的
+    const wo = workOrders.currentWorkOrder(agentId);
+    if (wo !== undefined && isJobRunWorkOrder(wo)) return { kind: "project" };
+    if (inputMessageId === undefined) return { kind: "none" };
+    // 这一轮处理的输入是哪份触发登记的（运行的通知、收尾提醒带着它；用户说的话不带）
+    const jobId = jobOfScope(inputOf(store.reader, inputMessageId)?.scope);
+    const job = jobId === undefined ? undefined : getJob(store.reader, jobId);
+    if (!job || job.maintainerId !== agentId) return { kind: "none" };
+    if (job.projectId !== undefined || isProjectInternal(job)) return { kind: "project" };
+    if (getMessage(store.reader, inputMessageId)?.speaker !== "system") return { kind: "none" };
+    const run = runningRunOf(job.id);
+    if (!run) return { kind: "none" };
+    const owner = ownerOf(job);
+    return { kind: "run", jobId: job.id, runId: run.runId, ...(owner ? { taskId: owner.id } : {}), source: owner?.id ?? job.id, name: runSourceName(job, owner, run) };
+  };
+
   /** 执行它的 agent 报这次运行失败：记下原因，这一轮结束时这次运行记为失败 */
   const reportFailure = (maintainerId: string, reason: string): { runId: string } => {
     const run = runOfAgent(maintainerId);
@@ -1438,6 +1475,7 @@ export function createScheduledJobs(options: ScheduledJobsOptions): ScheduledJob
     reportStep,
     runAssembly,
     guardTask,
+    runOfCall,
     currentRun: (jobId) => runningRunOf(jobId)?.runId,
     runNoticeId,
     legacyPlanConfirmed,

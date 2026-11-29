@@ -22,6 +22,8 @@
 //   直接由运行时兜底；还在合成的重做一遍（合成只是几次 HTTP 调用，不算"中断不确定"）：推过的段先收回，从第一段重新合成。
 // -用户打字的那一轮 agent 也能用"发语音"工具发语音，它的行为都在 send-voice.ts。这里只把跟着回合记下的交给它：
 //   正在进行的一轮（开始的序号、回复的归属，openTurn）、一轮结束（closeTurn：这一轮回复了哪些消息、结局），启动时先让它收尾（start）。
+// -定时、事件触发的任务运行时往主线发语音（push_voice）的行为都在 push-voice.ts：它不跟回合走，这里只给它合成的那一半、
+//   没有参考音色时的待我处理事项，工具排在发语音后面，被中断的调用补的结果和发语音的并在一起。
 // -用户说话问某个任务、项目的进展，这一轮秘书用发语音工具带 relay 写了两段（send-voice.ts 记到这一轮上：relayThisTurn）：
 //   语音回复合成的就是这两段（秘书开场 + 负责人的声音），不看回复多长；回复的文字照常显示（mode 记成 summary，agent 写的）。
 //   记在内存里：这一轮没结束就停了的，和别的语音轮一样记成 skipped，那条输入由会话标成中断。
@@ -47,10 +49,12 @@ import { getMessage, startedInputs } from "../conversation/views.ts";
 import type { EventStore, StoredEvent } from "../events/event-store.ts";
 import type { InboxService } from "../inbox/inbox.ts";
 import type { MediaStore } from "../media/media-store.ts";
+import type { RunOfCall } from "../scheduled-jobs/index.ts";
 import type { Clock } from "../scheduler/clock.ts";
 import { getAgentVoice, unsettledAgentVoices } from "../voice-records/index.ts";
 import type { OwnVoice } from "./agent-voice-ref.ts";
 import type { ReferenceVoices, ResolvedReferenceVoice } from "./reference-voices.ts";
+import { createPushVoice } from "./push-voice.ts";
 import { createSendVoice, type RelayedSpeech, sendVoiceInterruptedResults } from "./send-voice.ts";
 import { standingNotice } from "./shared.ts";
 import type { SpeechSynthesizer } from "./speech.ts";
@@ -91,8 +95,12 @@ export interface VoiceRepliesOptions {
   clock: Clock;
   /** 合成出的 WAV 先写在这里再入库，分段合成的段也放在这里（数据目录的临时区） */
   tmpDir: string;
-  /** 发语音工具最多等合成多久就先交回"还在合成"（毫秒）；不给是 send-voice.ts 的 SEND_VOICE_WAIT_MS */
+  /** 发语音、往主线发语音工具最多等合成多久就先交回"还在合成"（毫秒）；不给是 send-voice.ts 的 SEND_VOICE_WAIT_MS */
   sendVoiceWaitMs?: number;
+  /** 这次调用在哪次运行里（内核的 ScheduledJobs.runOfCall）：往主线发语音的来源校验、发语音被拒时的原因；不给是都不在 */
+  runOf?: (agentId: string | undefined, inputMessageId: string | undefined) => RunOfCall;
+  /** 往主线发语音滚动一小时最多几条（配置 voice.push.maxPerHour） */
+  pushMaxPerHour: number;
   log: (line: string) => void;
 }
 
@@ -204,6 +212,24 @@ export function createVoiceReplies(options: VoiceRepliesOptions): VoiceReplies {
     },
     ...(options.speakerName ? { speakerName: options.speakerName } : {}),
     ...(options.ownVoiceOf ? { ownVoiceOf: options.ownVoiceOf } : {}),
+    ...(options.sendVoiceWaitMs === undefined ? {} : { waitMs: options.sendVoiceWaitMs }),
+    ...(options.runOf ? { runOf: options.runOf } : {}),
+    log,
+  });
+
+  // 定时、事件触发的任务运行时往主线发语音（行为都在 push-voice.ts）：不跟回合走
+  const pushVoice = createPushVoice({
+    store,
+    references,
+    voiceOf: voiceFor,
+    ...(options.speakerName ? { speakerName: options.speakerName } : {}),
+    ...(options.ownVoiceOf ? { ownVoiceOf: options.ownVoiceOf } : {}),
+    pace,
+    synthesis,
+    ...(options.runOf ? { runOf: options.runOf } : {}),
+    maxPerHour: options.pushMaxPerHour,
+    clock: options.clock,
+    announceMissing: () => raiseMissing(),
     ...(options.sendVoiceWaitMs === undefined ? {} : { waitMs: options.sendVoiceWaitMs }),
     log,
   });
@@ -369,8 +395,8 @@ export function createVoiceReplies(options: VoiceRepliesOptions): VoiceReplies {
   };
 
   return {
-    tools: [tool, sendVoice.tool],
-    interruptedResults: (conversation) => sendVoiceInterruptedResults(store.reader, conversation),
+    tools: [tool, sendVoice.tool, pushVoice.tool],
+    interruptedResults: (conversation) => ({ ...sendVoiceInterruptedResults(store.reader, conversation), ...pushVoice.interruptedResults(conversation) }),
     ownVoiceOf(agentId) {
       const own = options.ownVoiceOf?.(agentId);
       return own && { name: own.name };

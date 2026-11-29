@@ -21,8 +21,10 @@
 //   告诉内核（交给秘书的通知里写明）。移除时连数据删也改写各段的文字（parts）。
 // - 体检（413，doctor.ts）：setup 里经 ctx.doctor.register 登记五项——语音合成、语音识别、参考音色、ffmpeg、N 卡；停用时跟着撤。
 //   语音开没开、服务管家里登记在合成端口上的是哪条、服务管家的网页、有没有 N 卡经内核的 voiceSetup 问（组件、服务管家在内核）。
-// - agent 那一侧的工具（口语总结、发语音）不经 agent 贡献缝：它们是"每个会话都配的工具"（session-tools.ts），排在联网工具后面，
-//   秘书、负责人的工具顺序和搬过来之前一样。系统提示里讲念语音的几句包在条件"语音"里（prompt.ts）。
+// - agent 那一侧的工具（口语总结、发语音、往主线发语音）不经 agent 贡献缝：它们是"每个会话都配的工具"（session-tools.ts），排在联网工具后面，
+//   秘书、负责人的工具顺序和搬过来之前一样（往主线发语音接在发语音后面）。系统提示里讲念语音的几句包在条件"语音"里（prompt.ts）。
+// - 往主线发语音（push_voice，489；push-voice.ts）：能不能发在调用时经内核的 KERNEL.scheduledJobs（runOfCall）现查这次调用在不在
+//   一次不属于项目的定时 / 事件触发的运行里；每小时最多几条取配置 voice.push.maxPerHour。
 import { type AgentVoiceEventPayload, CHANNELS, type ConversationId, EVENT_TYPES, forModel, PURGED_TEXT, t, type VoiceEventPayload } from "@ergo/protocol";
 import type { HostTool } from "../agent-manager/host-tools.ts";
 import { isPlaceholder } from "../config/config.ts";
@@ -102,9 +104,9 @@ export const voicePlugin: PluginDefinition = {
     return t("voice.plugin.summary");
   },
   get brings() {
-    return { tools: [t("voice.tools.spokenSummary"), t("voice.tools.sendVoice")], cards: [], jobs: [] };
+    return { tools: [t("voice.tools.spokenSummary"), t("voice.tools.sendVoice"), t("voice.tools.pushVoice")], cards: [], jobs: [] };
   },
-  needs: [KERNEL.config, KERNEL.store, KERNEL.clock, KERNEL.inbox, KERNEL.media, KERNEL.layout, KERNEL.notifications, KERNEL.voiceEngines, KERNEL.agentRoles, KERNEL.voiceSetup],
+  needs: [KERNEL.config, KERNEL.store, KERNEL.clock, KERNEL.inbox, KERNEL.media, KERNEL.layout, KERNEL.notifications, KERNEL.voiceEngines, KERNEL.agentRoles, KERNEL.voiceSetup, KERNEL.scheduledJobs],
   provides: [VOICE],
   prompts: voicePrompts,
   contracts(ctx) {
@@ -210,6 +212,8 @@ export const voicePlugin: PluginDefinition = {
     // 秘书和负责人各段的装配都多一个口语总结工具、发语音工具（在它们拉起之前开始跟回合：插件比秘书、负责人先启动）。
     // 说话的是哪个 agent 就用它那个角色指定的参考音色（没指定、被删了、插件没启用跟全局默认）
     const roles = ctx.use(KERNEL.agentRoles);
+    // 这次调用在不在一次不属于项目的定时 / 事件触发的运行里：往主线发语音的来源校验（每次现查，触发底座是内核的）
+    const scheduledJobs = ctx.use(KERNEL.scheduledJobs);
     const voiceOf = (conversation: ConversationId) => voiceOfAgent(agentIdOfConversation(conversation), { roles, voices: referenceVoices });
     const replies = createVoiceReplies({
       store,
@@ -226,6 +230,8 @@ export const voicePlugin: PluginDefinition = {
       clock,
       tmpDir: layout.tmp,
       ...(engines.sendVoiceWaitMs === undefined ? {} : { sendVoiceWaitMs: engines.sendVoiceWaitMs }),
+      runOf: (agentId, inputMessageId) => scheduledJobs.runOfCall(agentId, inputMessageId),
+      pushMaxPerHour: voiceConfig.push.maxPerHour,
       log,
     });
     // Debug 工具集的语音组：录一段送识别、用当前参考音色合成念一句，都不经会话

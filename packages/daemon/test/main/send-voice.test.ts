@@ -541,7 +541,7 @@ describe("谁能用", () => {
     expect(tts.requests.map((r) => r.input)).toEqual(["好的，我先写结论部分。"]);
   }, 60_000);
 
-  it("定时触发、事件触发的运行和后台的普通任务里用不了：交回原因，不合成", async () => {
+  it("定时触发、事件触发的运行和后台的普通任务里用不了：交回原因（运行里的写明要用 push_voice），不合成", async () => {
     const tts = await startFakeSpeechService();
     const clock = new ManualClock(new Date(2026, 9, 8, 8, 0));
     const td = await startTestDaemon({
@@ -567,12 +567,18 @@ describe("谁能用", () => {
     await waitUntil(() => jobs().some((e) => e.change === "run_finished" && e.run?.runId === "j-2-r1"), { timeoutMs: 60_000 });
     await waitUntil(() => frontend.events({ channel: CHANNELS.board, type: EVENT_TYPES.task }).some((f) => (f.payload as TaskEventPayload).task.id === "t-2" && (f.payload as TaskEventPayload).task.state === "done"));
 
-    for (const channel of [TM2, TM1, maintainerChannel("tm-3")]) {
+    // 后台在做的普通任务：照旧；定时、事件触发的运行：原因里写明这种运行要用 push_voice（489）
+    const background = await finishedSendVoice(frontend, 1, TM2);
+    expect({ outcome: background.outcome, result: background.resultSummary }).toEqual({
+      outcome: "error",
+      result: "这一轮不是用户在和你直接说话（是后台在做的任务、定时或事件触发的运行、运行时的通知），发不了语音；要告诉用户的照常写文字。",
+    });
+    for (const channel of [TM1, maintainerChannel("tm-3")]) {
       const toolCall = await finishedSendVoice(frontend, 1, channel);
       expect({ channel, outcome: toolCall.outcome, result: toolCall.resultSummary }).toEqual({
         channel,
         outcome: "error",
-        result: "这一轮不是用户在和你直接说话（是后台在做的任务、定时或事件触发的运行、运行时的通知），发不了语音；要告诉用户的照常写文字。",
+        result: "这是定时或事件触发的任务的一次运行，用户没有在和你说话，send_voice 发不了：任务要你用语音告诉用户的（比如念一段话），改用 push_voice，它把语音发到用户的主线。",
       });
     }
     expect(agentVoiceVersions(frontend)).toEqual([]);

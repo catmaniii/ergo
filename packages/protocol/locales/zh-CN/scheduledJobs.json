@@ -1,6 +1,7 @@
 {
   "scheduledJobs.runLabelId": "运行 {runId}",
   "scheduledJobs.runLabel": "第 {n} 次运行",
+  "scheduledJobs.runName": "{id}「{title}」{run}",
   "scheduledJobs.stepRef": "{id}「{title}」",
   "scheduledJobs.listSep": "、",
   "scheduledJobs.reasonSep": "；",
