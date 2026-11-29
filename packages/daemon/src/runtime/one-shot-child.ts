@@ -8,7 +8,10 @@ import { encodeLine, readJsonLines, readLines } from "./line-channel.ts";
 export interface RunOneShotOptions {
   /** 子进程的完整环境变量（显式给出，不继承守护进程的环境） */
   env: Record<string, string>;
-  job?: { assign(pid: number): void };
+  /**
+   * 放进 Job 对象（assign）；退出时 release（agent 管家据此在它跑着时把它算作孤儿回收的根，它和它起的进程不被当成孤儿结束）
+   */
+  job?: { assign(pid: number): void; release?(pid: number): void };
   onLog?: (line: string) => void;
   timeoutMs?: number;
 }
@@ -32,6 +35,7 @@ export function runOneShotChild<T>(entry: string, request: unknown, label: strin
     child.on("error", (err) => log(`${label}的子进程出错：${err.message}`));
     child.once("close", (code) => {
       clearTimeout(timer);
+      if (child.pid !== undefined) options.job?.release?.(child.pid);
       if (reply?.ok) resolve(reply.result);
       else if (reply) reject(new Error(reply.error));
       else reject(new Error(timedOut ? t("runtime.oneShot.timeout", { label, seconds: timeoutMs / 1000 }) : t("runtime.oneShot.noResult", { label, code })));
