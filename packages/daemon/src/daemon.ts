@@ -1536,7 +1536,10 @@ export async function startDaemon(options: StartDaemonOptions): Promise<Daemon> 
           },
         }),
         // 日历插件要的：定时作业在日历上的展开。定时作业建在后面：现转给它
-        bindService(KERNEL.scheduledJobs, { calendar: (from, to) => wired("scheduledJobs").calendar(from, to) }),
+        bindService(KERNEL.scheduledJobs, {
+          calendar: (from, to) => wired("scheduledJobs").calendar(from, to),
+          runOfCall: (agentId, inputMessageId) => wired("scheduledJobs").runOfCall(agentId, inputMessageId),
+        }),
         // 记忆插件要的：素材库、素材引着的记录、快速动作、改写函数表、向量函数（测试注入假的）
         bindService(KERNEL.materials, materials),
         bindService(KERNEL.materialOwners, materialOwners),

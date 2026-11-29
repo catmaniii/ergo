@@ -84,7 +84,9 @@ export function voiceDurationLabel(durationMs: number): string {
  * - skipped：这一轮最后没有用语音回复（出错、中止、被打断，没有要念的文字，参考音色被删了），回复文字照常显示
  *
  * agent 在用户打字的那一轮也能用"发语音"工具（send_voice）发语音（mode 是 tool）：调用时建出，直接是 synthesizing，
- * 之后和语音回复同一套（分段推送、done / partial / failed）；没有 replying、summarizing、skipped
+ * 之后和语音回复同一套（分段推送、done / partial / failed）；没有 replying、summarizing、skipped。
+ * 定时、事件触发的任务运行时主动推的（push_voice，AgentVoiceRecord.pushed）也是 tool、直接是 synthesizing；
+ * 这次运行里被拒、没送去合成的记成 skipped（原因在 error，聊天里不出现）
  */
 export const AGENT_VOICE_STATUSES = ["replying", "summarizing", "synthesizing", "done", "partial", "failed", "skipped"] as const;
 

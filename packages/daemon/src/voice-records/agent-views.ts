@@ -62,10 +62,37 @@ export function toolVoicesAwaitingTurnEnd(db: ReadonlyDatabase): AgentVoiceRecor
     .map((row) => JSON.parse(row.record) as AgentVoiceRecord);
 }
 
-/** 一个会话里最近的几条工具发的 agent 语音，后建的在前 */
+/** 一个会话里最近的几条发语音工具（send_voice）发的 agent 语音，后建的在前（运行时主动推来的不算：调用不在这个会话里） */
 export function recentToolVoices(db: ReadonlyDatabase, conversation: string, limit: number): AgentVoiceRecord[] {
   return db
-    .all<{ record: string }>("SELECT record FROM agent_voices WHERE conversation = ? AND json_extract(record, '$.mode') = 'tool' ORDER BY rowid DESC LIMIT ?", conversation, limit)
+    .all<{ record: string }>(
+      "SELECT record FROM agent_voices WHERE conversation = ? AND json_extract(record, '$.mode') = 'tool' AND json_extract(record, '$.pushed') IS NULL ORDER BY rowid DESC LIMIT ?",
+      conversation,
+      limit,
+    )
+    .map((row) => JSON.parse(row.record) as AgentVoiceRecord);
+}
+
+/**
+ * 定时、事件触发的任务运行时主动推的 agent 语音（push_voice，AgentVoiceRecord.pushed），后建的在前：
+ * 不给 agentId 是谁推的都算（每小时的条数），给了只看这个 agent 推的（重启后给它的会话补被打断的调用）；
+ * 被拒、没送去合成的（skipped）不算
+ */
+export function recentPushedVoices(db: ReadonlyDatabase, limit: number, agentId?: string): AgentVoiceRecord[] {
+  const byAgent = agentId === undefined ? "" : "AND json_extract(record, '$.pushed.agentId') = ?";
+  return db
+    .all<{ record: string }>(
+      `SELECT record FROM agent_voices WHERE json_extract(record, '$.pushed') IS NOT NULL AND status != 'skipped' ${byAgent} ORDER BY rowid DESC LIMIT ?`,
+      ...(agentId === undefined ? [] : [agentId]),
+      limit,
+    )
+    .map((row) => JSON.parse(row.record) as AgentVoiceRecord);
+}
+
+/** 一次运行里主动推的 agent 语音（连同被拒、没送去合成的），先建的在前：这次运行做完时交给秘书的通知里写发了几条、没发成的原因 */
+export function pushedVoicesOfRun(db: ReadonlyDatabase, runId: string): AgentVoiceRecord[] {
+  return db
+    .all<{ record: string }>("SELECT record FROM agent_voices WHERE json_extract(record, '$.pushed.runId') = ? ORDER BY rowid", runId)
     .map((row) => JSON.parse(row.record) as AgentVoiceRecord);
 }
 

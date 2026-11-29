@@ -21,6 +21,9 @@
 //   voice/send-voice.ts），要它不问、直接把要点念成语音，念不成退回文字、说原因；开没开看交的时候任务的开关。
 //   一次运行只播报一次：交通知的去重照旧；被打断后重新交时看上次那一轮（noticeTurnVoices，按这一轮的序号认）的语音——
 //   还在合成的等它有了结局再交，合成好了（done、partial）的去掉这个标记、写明念过了（ALREADY_ANNOUNCED），没念成的原样再交。
+// - 运行时往主线发了语音（定时、事件触发的任务运行里用 push_voice，489）：一次运行做完的那一件由运行时写明（pushedVoicesLine，
+//   看语音对象上记的这次运行）——往主线发了 N 条（已经发过了：不用再念，也不用问要不要念；开着跑完自动播报的这一次当作已经播报过，
+//   不带自动播报的标记、不再念一遍），或者没发成和原因（这次运行里被拒、合成失败的），不靠 agent 自己记得说。
 // - 负责人来信（letters.ts）：负责人用 tell_secretary 发出的一条（secretary_letters 频道上的 maintainer_letter）照同一套交——
 //   先攒着、安静了再交，秘书闲着才交、忙时排在后面、没起来的起来后补、被打断了重交、重启不重复。交的时候自成一条
 //   （开头 MAINTAINER_LETTER_TAG，几条差不多同时到的并在一起），和同时攒着的任务做完的通知一起交、各是各的；幂等键是
@@ -81,8 +84,8 @@ import { ignoredDeliveryDir, ignoredDeliveryFile } from "../tasks/delivery-ignor
 import { taskWorkdir } from "../tasks/task-workdir.ts";
 import { getProject } from "../projects/api.ts";
 import { getTask } from "../tasks/views.ts";
-import { toolVoicesOfTurn } from "../voice-records/agent-views.ts";
-import { SEND_VOICE_TOOL } from "../voice-records/names.ts";
+import { pushedVoicesOfRun, toolVoicesOfTurn } from "../voice-records/agent-views.ts";
+import { PUSH_VOICE_TOOL, SEND_VOICE_TOOL } from "../voice-records/names.ts";
 import { letterNoticeSummary, letterNoticeText, RELAY_RULES, relayHint } from "./letter-texts.ts";
 import { describeLetter, isLetterToSecretary, letterAttachments, letterOwner, letterRelaySource, LETTERS_CHANNEL } from "./letters.ts";
 import { ANNOUNCE_HEADS, AUTO_ANNOUNCE_TAG, isMaintainerLetterNotice, MAINTAINER_LETTER_TAG, TASK_DONE_TAG } from "./notice-tags.ts";
@@ -261,7 +264,7 @@ function deliveredFiles(dir: string, since: string | undefined, until?: string |
  * 通知里的一件：哪个任务做完了，它最后说的话（太长截短并写明），交付的文件。dir 是交付的文件所在的产出区（开了跑完自动播报的给，
  * 秘书要直接念，写明在哪、可以读）
  */
-export function taskDoneItemText(head: string, said: string | undefined, files: readonly string[], dir?: string, relay?: string): string {
+export function taskDoneItemText(head: string, said: string | undefined, files: readonly string[], dir?: string, relay?: string, voices?: string): string {
   // @i18n-ignore-start model：交给秘书的通知
   const lines = [head];
   if (said === undefined) lines.push("它没有留下结果的说明。");
@@ -269,18 +272,24 @@ export function taskDoneItemText(head: string, said: string | undefined, files: 
   else lines.push("它最后说：", said);
   const where = dir === undefined ? "在任务的产出区里" : `在任务的产出区 ${dir} 里，要细节可以读`;
   if (files.length > 0) lines.push(`交付的文件（${where}）：${files.slice(0, FILES_MAX).join("、")}${files.length > FILES_MAX ? ` 等 ${files.length} 个` : ""}`);
+  // 这次运行往主线发过语音、或者想发没发成
+  if (voices !== undefined) lines.push(voices);
   // 负责人有自己的声音
   if (relay !== undefined) lines.push(relay);
   // @i18n-ignore-end
   return lines.join("\n");
 }
 
-/** 通知里的一件：写好的一段，这件开没开跑完自动播报，是不是部分完成的一次运行，负责人有没有自己的声音 */
+/**
+ * 通知里的一件：写好的一段，这件开没开跑完自动播报，是不是部分完成的一次运行，负责人有没有自己的声音，
+ * 这次运行有没有往主线发过语音（发过的不问要不要念）
+ */
 export interface TaskDoneItem {
   text: string;
   announce: boolean;
   partial?: boolean;
   ownVoice?: boolean;
+  voiced?: boolean;
 }
 
 /** 交的时候写好的一件（多了会话里那一行的总结、交付的文件） */
@@ -329,6 +338,33 @@ const tellText = (what: string) => `在主线里主动跟用户说一声：用�
 const askText = (what: string) =>
   `在主线里主动跟用户说一声：用一两句话说${what}做完了、结果大概是什么，然后问“要我念给你听吗？”。他说要，就用 ${SEND_VOICE_TOOL} 把结果的口语稿念给他听；说不用就算了。`;
 
+/** 运行时已经往主线发过语音了：只用文字说一声，不念、不问 */
+const voicedText = (what: string) => `在主线里主动跟用户说一声：用一两句话说${what}做完了、结果大概是什么。语音已经发在主线里了，不要再念，也不用问要不要念。`;
+
+/** 几件里有的已经往主线发过语音：那几件不问 */
+const SOME_VOICED = "写着已经往主线发了语音的那几件不用再念，也不用问要不要念。";
+
+/** 一次运行里主动推的语音算发出去了的：合成好了、只发出去一部分、还在合成（合成好会自己出现在主线里） */
+const PUSH_SENT: ReadonlySet<AgentVoiceRecord["status"]> = new Set(["synthesizing", "done", "partial"]);
+
+/**
+ * 这次运行往主线发了几条语音（push_voice）、或者想发没发成的原因（被拒的、合成失败的，同样的原因只写一次）：通知里这一件多写的那句，
+ * 和发没发到主线（toMain：发到了的不问要不要念、不再自动播报）。这次运行没调过的 line 是 undefined
+ */
+export function pushedVoicesLine(voices: readonly Pick<AgentVoiceRecord, "status" | "conversation" | "error">[]): { line?: string; toMain: boolean } {
+  if (voices.length === 0) return { toMain: false };
+  const sent = voices.filter((v) => PUSH_SENT.has(v.status));
+  const toMain = sent.filter((v) => v.conversation === CHANNELS.secretary).length;
+  const lines: string[] = [];
+  if (toMain > 0) lines.push(`这次运行已经用 ${PUSH_VOICE_TOOL} 往主线发了 ${toMain} 条语音（用户在主线里点开就能听）：不用再念，也不用问要不要念。`);
+  if (sent.length > toMain) lines.push(`另外在任务自己的会话里发了 ${sent.length - toMain} 条语音。`);
+  if (sent.length === 0) {
+    const reasons = [...new Set(voices.flatMap((v) => (v.error ? [v.error] : [])))];
+    lines.push(`这次运行想用 ${PUSH_VOICE_TOOL} 发语音，没发成：${reasons.length > 0 ? reasons.join("；") : "没有写原因"}。`);
+  }
+  return { line: lines.join(""), toMain: toMain > 0 };
+}
+
 /**
  * 交给秘书的通知：几件差不多同时做完的并在一条里；最后一句照系统提示里的规矩说要它做什么。开了跑完自动播报的单独一条
  * （交的时候分开，不和关着的并在一起）：开头在任务做完的标记后面紧跟 AUTO_ANNOUNCE_TAG（秘书处理这一轮能发语音），要它不问、直接念。
@@ -344,7 +380,9 @@ export function taskDoneNoticeText(items: readonly TaskDoneItem[], speaks = true
       : `${tag}后台有 ${items.length} 件事差不多同时做完了，并在这一条里（运行时发来的，不是用户说的）：`;
   const body = items.length === 1 ? items.map((i) => i.text) : items.map((item, i) => `${i + 1}. ${item.text}`);
   const what = items.length === 1 ? "这件" : "这几件";
-  const ask = announce ? `${what}开了跑完自动播报（用户事先说好了的）：不用问，直接用 ${SEND_VOICE_TOOL} ${ANNOUNCE_RULES}` : speaks ? askText(what) : tellText(what);
+  const voiced = items.filter((i) => i.voiced).length;
+  const told = voiced === items.length ? voicedText(what) : voiced > 0 ? `${askText(what)}${SOME_VOICED}` : askText(what);
+  const ask = announce ? `${what}开了跑完自动播报（用户事先说好了的）：不用问，直接用 ${SEND_VOICE_TOOL} ${ANNOUNCE_RULES}` : speaks ? told : tellText(what);
   return [head, ...body, ask, ...(items.some((i) => i.partial) ? [PARTIAL_RULES] : []), ...(items.some((i) => i.ownVoice) ? [RELAY_RULES] : [])].join("\n\n");
 }
 
@@ -398,7 +436,9 @@ function describeDone(store: EventStore, outputsDir: string, e: StoredEvent, spe
   const files = job.projectId === undefined ? deliveredFiles(dir, start?.time, e.time) : [];
   // 改成某个时间做一次的：那一次做成了，任务随之完成
   const closes = job.schedule?.kind === "once" && owner?.state === "done" ? "这是定在那个时间做的一次，做成了，任务随之完成。" : ""; // @i18n-ignore model
-  const announce = speaks && owner?.voiceAnnounce === true;
+  // 这次运行往主线发过语音（push_voice）：当作已经播报过——不带自动播报的标记、不问要不要念
+  const pushed = pushedVoicesLine(pushedVoicesOfRun(store.reader, run!.runId));
+  const announce = speaks && owner?.voiceAnnounce === true && !pushed.toMain;
   // 部分完成：写明哪几步没做成（运行记录上的原因）
   const partial = run!.state === "partial";
   // @i18n-ignore-next model
@@ -407,10 +447,11 @@ function describeDone(store: EventStore, outputsDir: string, e: StoredEvent, spe
   const name = t("secretary.taskDone.runName", { id: owner ? owner.id : job.id, title: owner ? owner.title : job.title, run: runLabel(run!) });
   const { relay, hint } = relayOf(owner ? owner.id : job.id, job.maintainerId);
   return {
-    text: taskDoneItemText(head, said, files, announce ? dir : undefined, hint),
+    text: taskDoneItemText(head, said, files, announce ? dir : undefined, hint, pushed.line),
     announce,
     ...(partial ? { partial } : {}),
     ...(hint === undefined ? {} : { ownVoice: true }),
+    ...(pushed.toMain ? { voiced: true } : {}),
     name,
     summary: taskDoneItemSummary(name, files.length, partial),
     files: files.map((f) => path.join(dir, f)),

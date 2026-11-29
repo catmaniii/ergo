@@ -184,10 +184,10 @@ export const KERNEL = {
   /** 向量函数（正式运行是数据目录模型区里的 bge-m3，测试换成假的） */
   embedder: serviceKey<Embedder>("embedder"),
   /**
-   * 定时作业在日历上的展开（日历插件要）：时间表展开、这段时间的运行记录、作业的状态。定时作业本身是内核的，
-   * 建在插件装配之后，组合根现转给它
+   * 定时作业在日历上的展开（日历插件要）：时间表展开、这段时间的运行记录、作业的状态；一次工具调用在不在一次不属于项目的运行里
+   * （语音插件的往主线发语音 push_voice 现查来源）。定时作业本身是内核的，建在插件装配之后，组合根现转给它
    */
-  scheduledJobs: serviceKey<Pick<ScheduledJobs, "calendar">>("scheduledJobs"),
+  scheduledJobs: serviceKey<Pick<ScheduledJobs, "calendar" | "runOfCall">>("scheduledJobs"),
   /** 媒体库（语音插件的录音、合成出的音频入库、读文件；浏览插件替上传框找文件时从素材里的附件找） */
   media: serviceKey<MediaStore>("media"),
   /** 数据目录的各区（语音插件的参考音色区、临时区；浏览插件的候选缩略图放在缓存区） */

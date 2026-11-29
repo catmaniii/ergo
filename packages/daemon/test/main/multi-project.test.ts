@@ -187,10 +187,11 @@ describe("涉及多个项目的任务：任务自己的负责人和规划", () =
 
     const card = await planCardOf(frontend, taskId);
     const seen = textOf(await agentSaid(frontend, TM1, "[tool] "));
-    // 工具包只有三样，加上运行时控制的"提交计划"和每个负责人会话都有的口语总结（语音回复）、发语音、联网搜索和读网页、
+    // 工具包只有三样，加上运行时控制的"提交计划"和每个负责人会话都有的口语总结（语音回复）、发语音、往主线发语音、联网搜索和读网页、
     // 给秘书发消息（除了秘书每个 agent 默认都有）、读附件（用户在它的会话里发的附件读得了全文）；没有文件读写、bash
     expect(seen.split("\n").filter((l) => l.startsWith("[tool] ")).toSorted()).toEqual([
       "[tool] dispatch_work_order",
+      "[tool] push_voice",
       "[tool] read_attachment",
       "[tool] read_project_records",
       "[tool] send_voice",

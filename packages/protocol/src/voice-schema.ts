@@ -181,6 +181,13 @@ export const AgentVoiceRecord = Type.Object({
   /** 工具发的语音：发它的那次工具调用的 id（守护进程重启后给 agent 的会话补那次调用的结果用）；别的没有 */
   toolCallId: Type.Optional(Type.String()),
   /**
+   * 定时、事件触发的任务运行时主动推来的（push_voice，mode 也是 tool）：哪个 agent、哪个任务（taskId；以前的定时作业没有）的
+   * 哪次运行推的。落在主会话（或者那个任务自己的会话）里，不挂在那边的哪一轮上：一建出 coversReply 就是 false、没有 turnSeq。
+   * 没发成的（这次运行里调用被拒：太长、没有参考音色、超了每小时的条数……）也记一条，状态是 skipped、error 是原因，聊天里不出现，
+   * 只给这次运行做完时交给秘书的通知写"没发成：原因"。别的语音没有
+   */
+  pushed: Type.Optional(Type.Object({ agentId: Type.String(), jobId: Type.String(), runId: Type.String(), taskId: Type.Optional(Type.String()) })),
+  /**
    * 口语总结是谁写的：agent 用工具写的（这一轮里写的，或者运行时追问后补写的），或者追问了还没写、运行时从回复开头截的
    * （只有 summary 有，口语稿定了才有）
    */

@@ -9,7 +9,7 @@
 // - purge.ts：删项目、删任务时属于它的定时作业（触发登记）换掉文字（"删除参与方"登记表）；
 // - run-estimate.ts：同类运行每次大概花多少（秘书提议定时任务时卡上写）。
 // 每周的归档清单是任务模块的内部作业，在 tasks/archive-list.ts。
-export { createScheduledJobs, type FireOutcome, isJobMaintainerId, type JobCalendarEntry, jobMaintainerId, runPlanId, type ScheduledJobs } from "./jobs.ts";
+export { createScheduledJobs, type FireOutcome, isJobMaintainerId, type JobCalendarEntry, jobMaintainerId, runPlanId, type RunOfCall, type ScheduledJobs } from "./jobs.ts";
 export { createJobMaintainers, type JobMaintainers } from "./maintainers.ts";
 export { registerJobDeletion } from "./purge.ts";
 export { RUN_ESTIMATE_SAMPLE, scheduledRunEstimate } from "./run-estimate.ts";

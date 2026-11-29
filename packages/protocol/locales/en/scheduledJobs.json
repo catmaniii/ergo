@@ -1,6 +1,7 @@
 {
   "scheduledJobs.runLabelId": "Run {runId}",
   "scheduledJobs.runLabel": "Run #{n}",
+  "scheduledJobs.runName": "{id} \"{title}\" ({run})",
   "scheduledJobs.stepRef": "{id} “{title}”",
   "scheduledJobs.listSep": ", ",
   "scheduledJobs.reasonSep": "; ",

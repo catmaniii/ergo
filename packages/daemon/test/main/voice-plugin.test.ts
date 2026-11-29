@@ -84,7 +84,7 @@ describe("语音插件：运行中停用、启用", () => {
     const first = await sendVoice(frontend, url, { text: "上午十点开会" });
     await turnEnds(frontend, 1);
     expect(lastEcho(frontend)).toContain("[user] 语音转写：上午十点开会");
-    expect(toolsIn(lastEcho(frontend)).slice(-2)).toEqual(["spoken_summary", "send_voice"]);
+    expect(toolsIn(lastEcho(frontend)).slice(-3)).toEqual(["spoken_summary", "send_voice", "push_voice"]);
     expect(latestPrompt(lastEcho(frontend))).toContain("要我念给你听吗");
     // 识别进程在（预热就拉起了）
     await waitUntil(() => liveRecognizers(log).length === 1);
@@ -113,6 +113,7 @@ describe("语音插件：运行中停用、启用", () => {
     expect(echoOff).toContain("[user] 先帮我查下天气");
     expect(toolsIn(echoOff)).not.toContain("spoken_summary");
     expect(toolsIn(echoOff)).not.toContain("send_voice");
+    expect(toolsIn(echoOff)).not.toContain("push_voice");
     expect(latestPrompt(echoOff)).not.toContain("要我念给你听吗");
     expect(latestPrompt(echoOff)).not.toContain("send_voice");
 
@@ -142,7 +143,7 @@ describe("语音插件：运行中停用、启用", () => {
     expect(turnInputs(frontend)).toEqual([first.messageId, weather.messageId, held.messageId]);
     const echoOn = lastEcho(frontend);
     expect(echoOn).toContain("[user] 语音转写：下午去买菜");
-    expect(toolsIn(echoOn).slice(-2)).toEqual(["spoken_summary", "send_voice"]);
+    expect(toolsIn(echoOn).slice(-3)).toEqual(["spoken_summary", "send_voice", "push_voice"]);
     expect(latestPrompt(echoOn)).toContain("要我念给你听吗");
   });
 
@@ -226,7 +227,7 @@ describe("语音插件：移除并连数据删", () => {
     // 设置 · 插件里看得到它删哪些、删不掉哪些
     const view = await pluginsApi.view(url);
     const voice = view.body.plugins.find((p) => p.name === "voice")!;
-    expect(voice).toMatchObject({ title: "语音", state: "running", brings: { tools: ["口语总结", "发语音"], cards: [], jobs: [] } });
+    expect(voice).toMatchObject({ title: "语音", state: "running", brings: { tools: ["口语总结", "发语音", "往主线发语音"], cards: [], jobs: [] } });
     expect(voice.removal!.deletes).toHaveLength(5);
     expect(voice.removal!.keeps[0]).toContain("会话里转写成文字交给过二狗的那部分");
 

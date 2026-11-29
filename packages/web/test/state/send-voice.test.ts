@@ -261,4 +261,27 @@ describe("手写的边角", () => {
     expect(outline(state)).toEqual(["user:念给我听", "tts"]);
     expect(agentVoiceBubble(state, PART).text).toBe("好的，念给你听。\n\n念完了。");
   });
+
+  test("定时任务运行时推来的（push_voice，489）：秘书正和用户说着这一轮时到了，这一轮的文字照常显示；前面一行说明、后面是气泡，回合结束也不收进去", () => {
+    // 推来的语音不挂在主线的哪一轮上：一建出 coversReply 就是 false、没有 turnSeq，输入是任务那边的运行通知
+    const pushed = (version: number, overrides: Partial<AgentVoiceRecord> = {}) => {
+      const { turnSeq: _t, ...rest } = toolVoice(version, { inputMessageId: "m-run-notice", coversReply: false, pushed: { agentId: "tm-1", jobId: "j-1", runId: "j-1-r1", taskId: "t-1" }, text: "早上好，今天记得带伞。", ...overrides });
+      return rest;
+    };
+    const state = replay([
+      ...before,
+      frame("secretary", 5, "message", { message: textMessage("m-note", "system", "t-1「早安问候」第 1 次运行发来一条语音") }),
+      frame("secretary", 6, "agent_voice", { voice: pushed(1) }),
+      frame("secretary", 7, "agent_voice", { voice: pushed(2, doneFields) }),
+      frame("secretary", 8, "message", { message: voiceMessage }),
+      frame("secretary", 9, "message", { message: textMessage("m-after", "agent", "念完了。") }),
+      frame("secretary", 10, "turn_end", { inputMessageId: "m-user", outcome: "completed" }),
+    ]);
+    expect(outline(state)).toEqual(["agent:上一轮的回复", "user:念给我听", "agent:好，我念一下。", "system:t-1「早安问候」第 1 次运行发来一条语音", "tts", "agent:念完了。"]);
+    expect(agentVoiceBubble(state, PART).text).toBe("早上好，今天记得带伞。");
+    expect(agentVoicePhase(state, "secretary")).toBeUndefined();
+    // 合成中也不收这一轮的文字
+    const synthesizing = replay([...before, frame("secretary", 5, "agent_voice", { voice: pushed(1) })]);
+    expect(outline(synthesizing)).toEqual(["agent:上一轮的回复", "user:念给我听", "agent:好，我念一下。"]);
+  });
 });

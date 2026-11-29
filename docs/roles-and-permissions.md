@@ -32,7 +32,9 @@
 
 后台在做的任务、定时和事件触发的运行、别的运行时通知引起的一轮，都发不出。哪几种 agent 有这个工具、细节见下面的[语音一节](#语音什么时候能发什么时候不能)。
 
-依据：`voice/send-voice.ts` 的 `createSendVoice`；`secretary/notice-tags.ts` 的 `isAutoAnnounceNotice`。
+定时、事件触发的任务运行时要用语音跟用户说（早安问候、念天气这类），另有"往主线发语音"工具 `push_voice`：只有执行这个任务的 agent 在它的一次运行里发得出去，语音落在主线，所有任务加起来每小时有条数上限；秘书、不在运行里、项目内部的运行调它都回原因、不发。
+
+依据：`voice/send-voice.ts` 的 `createSendVoice`；`voice/push-voice.ts` 的 `createPushVoice`；`scheduled-jobs/jobs.ts` 的 `runOfCall`；`secretary/notice-tags.ts` 的 `isAutoAnnounceNotice`。
 
 ### 2. 边界只由人定
 
@@ -149,10 +151,10 @@ agent 能碰哪里、能用什么，只有用户改得了。agent 最多提出�
 
 <!-- secretary-tools：和 packages/daemon/test/main/reminders.test.ts 断言的那一份一致 -->
 ```text
-read write edit ls grep find bash read_attachment send_attachment create_reminder update_reminder cancel_reminder archive_reminder search_materials read_material ask_memory ask_curator mark_woven_question remember_memory ingest_material map_search_places map_route map_geocode map_reverse_geocode map_my_places show_on_map mcp_call propose_quick_action read_personal_file start_workflow create_task delegate_task suggest_task ask_questions write_task_brief schedule_task suggest_project view_board check_health check_balance read_project_records open_service switch_project_services project_ops propose_go_live propose_skill list_inbox show_card lsm_status lsm_logs lsm_control lsm_force lsm_entries lsm_restart_self request_folder_grant browse_read_page browse_fill find_files view_files browse_attach_files browse_open browse_snapshot browse_click browse_element_content browse_element_download web_search web_fetch spoken_summary send_voice
+read write edit ls grep find bash read_attachment send_attachment create_reminder update_reminder cancel_reminder archive_reminder search_materials read_material ask_memory ask_curator mark_woven_question remember_memory ingest_material map_search_places map_route map_geocode map_reverse_geocode map_my_places show_on_map mcp_call propose_quick_action read_personal_file start_workflow create_task delegate_task suggest_task ask_questions write_task_brief schedule_task suggest_project view_board check_health check_balance read_project_records open_service switch_project_services project_ops propose_go_live propose_skill list_inbox show_card lsm_status lsm_logs lsm_control lsm_force lsm_entries lsm_restart_self request_folder_grant browse_read_page browse_fill find_files view_files browse_attach_files browse_open browse_snapshot browse_click browse_element_content browse_element_download web_search web_fetch spoken_summary send_voice push_voice
 ```
 
-- 提醒插件给 `create_reminder` 到 `archive_reminder`，记忆插件给 `search_materials` 到 `ingest_material`，地图插件给 `map_search_places` 到 `show_on_map`（查地点、算路线的五个插件在运行就有，不跟着高德连没连着走；谷歌地图插件不加工具，登记进地图服务插槽，还是这几个工具按区域、按 `map` 参数挑到它），浏览插件给 `browse_read_page` 到 `browse_element_download`，语音插件给 `spoken_summary`、`send_voice`。插件停用时这几段没有。
+- 提醒插件给 `create_reminder` 到 `archive_reminder`，记忆插件给 `search_materials` 到 `ingest_material`，地图插件给 `map_search_places` 到 `show_on_map`（查地点、算路线的五个插件在运行就有，不跟着高德连没连着走；谷歌地图插件不加工具，登记进地图服务插槽，还是这几个工具按区域、按 `map` 参数挑到它），浏览插件给 `browse_read_page` 到 `browse_element_download`，语音插件给 `spoken_summary`、`send_voice`、`push_voice`。插件停用时这几段没有。
 - 连上了数据源、开着按需查的，另有 `query_looki`、`query_google_calendar`、`search_gmail`、`read_gmail`。
 
 依据：`secretary/secretary.ts` 的 `startSecretary`；`secretary/tool-list.ts` 的 `secretaryToolList`；`data-sources/service.ts` 的 `createDataSources`。
@@ -161,13 +163,13 @@ read write edit ls grep find bash read_attachment send_attachment create_reminde
 
 | 哪一段 | 工具 |
 |---|---|
-| 对话段，立项书确认前 | `read` `write` `edit` `ls` `grep` `find` `submit_charter` `write_segment_summary` `web_search` `web_fetch` `spoken_summary` `send_voice` `tell_secretary` `read_attachment` `send_attachment` |
+| 对话段，立项书确认前 | `read` `write` `edit` `ls` `grep` `find` `submit_charter` `write_segment_summary` `web_search` `web_fetch` `spoken_summary` `send_voice` `push_voice` `tell_secretary` `read_attachment` `send_attachment` |
 | 对话段，立项书确认后 | 上面这些，加 `propose_charter_change` `propose_standard_change` `propose_operations` `propose_go_live` `check_ops` `recent_service_events` `start_workflow` `create_task` `suggest_task` `write_task_brief` `adjust_skills` `request_toolkit_change` `request_mcp_change` `request_skill_change`，工具包里 MCP 的工具 |
-| 起草计划的工单段 | `read` `ls` `grep` `find` `submit_plan`（流程是 `propose_plan`）`write_progress` `ask_clarification` `write_segment_summary` `web_search` `web_fetch` `spoken_summary` `send_voice` `tell_secretary` `read_attachment` `send_attachment` |
+| 起草计划的工单段 | `read` `ls` `grep` `find` `submit_plan`（流程是 `propose_plan`）`write_progress` `ask_clarification` `write_segment_summary` `web_search` `web_fetch` `spoken_summary` `send_voice` `push_voice` `tell_secretary` `read_attachment` `send_attachment` |
 | 执行长程任务的工单段 | 任务负责人执行长程任务时的那一套，加 `ask_clarification` `write_segment_summary`；立项书确认后另有 `propose_charter_change` `propose_standard_change` `propose_operations` `propose_go_live` `check_ops` `recent_service_events` |
-| 执行流程的工单段 | `read` `write` `edit` `ls` `grep` `find` `report_step` `wait_for_user` `fail_task` `propose_plan`（执行中调它一律被拒）`write_progress` `ask_clarification` `write_segment_summary` `web_search` `web_fetch` `spoken_summary` `send_voice` `tell_secretary` `read_attachment` `send_attachment` |
+| 执行流程的工单段 | `read` `write` `edit` `ls` `grep` `find` `report_step` `wait_for_user` `fail_task` `propose_plan`（执行中调它一律被拒）`write_progress` `ask_clarification` `write_segment_summary` `web_search` `web_fetch` `spoken_summary` `send_voice` `push_voice` `tell_secretary` `read_attachment` `send_attachment` |
 | 做别的任务派来的改动 | `read` `write` `edit` `ls` `grep` `find` `submit_receipt` `ask_clarification` `write_segment_summary`，立项书确认后另有 `propose_charter_change` `propose_standard_change` `propose_operations` `propose_go_live` `check_ops` `recent_service_events` `request_mcp_change` `request_skill_change`，加每段都有的 `web_search` 到 `send_attachment`。没有推进阶段、派子 agent、`adjust_skills` |
-| 项目内部的普通任务 | `read` `write` `edit` `ls` `grep` `find` `write_segment_summary` `web_search` `web_fetch` `spoken_summary` `send_voice` `tell_secretary` `read_attachment` `send_attachment`，工具包里 MCP 的工具 |
+| 项目内部的普通任务 | `read` `write` `edit` `ls` `grep` `find` `write_segment_summary` `web_search` `web_fetch` `spoken_summary` `send_voice` `push_voice` `tell_secretary` `read_attachment` `send_attachment`，工具包里 MCP 的工具 |
 | 定时运行 | 普通任务的：同项目内部的普通任务，加 `fail_job_run`。流程的：同上，再加 `report_step` `propose_plan`（一律被拒），工具包是授权的计划和项目工具包的交集 |
 
 工具包开了 bash 的，每一段都加 `bash` 和带类型的 bash 工具。工具包里关了"给秘书发消息""发附件"的，没有 `tell_secretary`、`send_attachment`。每一段都有 `request_folder_grant`（申请目录授权：只发一张申请卡，用户同意了才登记），排在插件给的工具后面。
@@ -178,12 +180,12 @@ read write edit ls grep find bash read_attachment send_attachment create_reminde
 
 | 哪一段 | 工具 |
 |---|---|
-| 起草计划 | `read` `ls` `grep` `find` `submit_plan`（流程是 `propose_plan`）`web_search` `web_fetch` `spoken_summary` `send_voice` `tell_secretary` `read_attachment` `send_attachment` |
-| 执行长程任务 | `read` `write` `edit` `ls` `grep` `find` `start_stage` `complete_stage` `report_progress` `wait_for_user` `propose_plan_change` `revise_plan` `mark_infeasible` `fail_task` `propose_parallel` `web_search` `web_fetch` `spoken_summary` `send_voice` `tell_secretary` `read_attachment` `send_attachment` `adjust_skills` `request_mcp_change` `request_skill_change`，工具包里 MCP 的工具 |
-| 执行流程 | `read` `write` `edit` `ls` `grep` `find` `report_step` `wait_for_user` `fail_task` `propose_plan`（执行中调它一律被拒）`web_search` `web_fetch` `spoken_summary` `send_voice` `tell_secretary` `read_attachment` `send_attachment`，工具包里 MCP 的工具。没有派子 agent、增减 skill |
-| 普通任务 | `read` `write` `edit` `ls` `grep` `find` `bash`、带类型的 bash 工具、`web_search` `web_fetch` `spoken_summary` `send_voice` `tell_secretary` `read_attachment` `send_attachment` |
+| 起草计划 | `read` `ls` `grep` `find` `submit_plan`（流程是 `propose_plan`）`web_search` `web_fetch` `spoken_summary` `send_voice` `push_voice` `tell_secretary` `read_attachment` `send_attachment` |
+| 执行长程任务 | `read` `write` `edit` `ls` `grep` `find` `start_stage` `complete_stage` `report_progress` `wait_for_user` `propose_plan_change` `revise_plan` `mark_infeasible` `fail_task` `propose_parallel` `web_search` `web_fetch` `spoken_summary` `send_voice` `push_voice` `tell_secretary` `read_attachment` `send_attachment` `adjust_skills` `request_mcp_change` `request_skill_change`，工具包里 MCP 的工具 |
+| 执行流程 | `read` `write` `edit` `ls` `grep` `find` `report_step` `wait_for_user` `fail_task` `propose_plan`（执行中调它一律被拒）`web_search` `web_fetch` `spoken_summary` `send_voice` `push_voice` `tell_secretary` `read_attachment` `send_attachment`，工具包里 MCP 的工具。没有派子 agent、增减 skill |
+| 普通任务 | `read` `write` `edit` `ls` `grep` `find` `bash`、带类型的 bash 工具、`web_search` `web_fetch` `spoken_summary` `send_voice` `push_voice` `tell_secretary` `read_attachment` `send_attachment` |
 | 定时运行 | 普通任务的：同普通任务，加 `fail_job_run`。流程的：工具包照授权的计划，读写、每段都有的那几个，加 `report_step` `fail_job_run` `propose_plan`（一律被拒） |
-| 涉及多个项目的任务 | `read_project_records` `dispatch_work_order` `summarize_receipts`；起草时加 `submit_plan`，执行时加推进阶段的那几个和 `answer_work_order` `forward_to_user`；`web_search` `web_fetch` `spoken_summary` `send_voice` `tell_secretary` `read_attachment`。没有 pi 的内置工具 |
+| 涉及多个项目的任务 | `read_project_records` `dispatch_work_order` `summarize_receipts`；起草时加 `submit_plan`，执行时加推进阶段的那几个和 `answer_work_order` `forward_to_user`；`web_search` `web_fetch` `spoken_summary` `send_voice` `push_voice` `tell_secretary` `read_attachment`。没有 pi 的内置工具 |
 
 执行时工具包开了 bash 的加 `bash` 和带类型的 bash 工具。除了涉及多个项目的任务（没有读写文件的工具），每一段都有 `request_folder_grant`（申请目录授权，只发卡）。
 
@@ -191,7 +193,7 @@ read write edit ls grep find bash read_attachment send_attachment create_reminde
 
 ### 子 agent
 
-负责人此刻的 pi 内置工具；带类型的 bash 工具、`web_search`、`web_fetch`、`tell_secretary` 里负责人也有的。没有 MCP、skill、`spoken_summary`、`send_voice`，也没有推进任务、起草计划、提议并行、`send_attachment`、`request_skill_change`、`request_folder_grant`。
+负责人此刻的 pi 内置工具；带类型的 bash 工具、`web_search`、`web_fetch`、`tell_secretary` 里负责人也有的。没有 MCP、skill、`spoken_summary`、`send_voice`、`push_voice`，也没有推进任务、起草计划、提议并行、`send_attachment`、`request_skill_change`、`request_folder_grant`。
 
 依据：`sub-agents/sub-agents.ts` 的 `assemble`；`sub-agents/assembly.ts` 的 `subAgentAssembly`、`MAINTAINER_ONLY_TOOLS`。
 
@@ -203,7 +205,7 @@ read write edit ls grep find bash read_attachment send_attachment create_reminde
 
 ### 记忆管理员
 
-`run_memory_consolidation` `inspect_memory` `review_memory_claim` `forget_material` `no_infer_material` `memory_questions` `search_materials` `read_material` `begin_interview` `finish_interview` `forget_interview_answers` `propose_personal_file`；语音插件在运行时加 `spoken_summary` `send_voice`。没有 pi 的内置工具，不联网。
+`run_memory_consolidation` `inspect_memory` `review_memory_claim` `forget_material` `no_infer_material` `memory_questions` `search_materials` `read_material` `begin_interview` `finish_interview` `forget_interview_answers` `propose_personal_file`；语音插件在运行时加 `spoken_summary` `send_voice` `push_voice`。没有 pi 的内置工具，不联网。
 
 依据：`memory/curator-tools.ts` 的 `CURATOR_TOOL_NAMES`；`memory/curator.ts` 的 `startMemoryCurator`。
 
@@ -219,15 +221,17 @@ read write edit ls grep find bash read_attachment send_attachment create_reminde
 | 秘书转达过去的一句（转给负责人、转给记忆管理员） | 对方那一轮不能：用户不在那个会话里 |
 | 开了"跑完自动播报"的任务做完、开了"有进展自动播报"的项目来信 | 秘书处理这条通知的那一轮能 |
 | 开关关着的任务做完、审批已批准、状态变化这类运行时通知 | 不能 |
-| 后台在做的任务、定时和事件触发的运行 | 不能 |
+| 后台在做的任务 | 不能 |
+| 定时和事件触发的运行 | 不能，工具回原因、写明这种运行要用 `push_voice` |
 | 还没有参考音色 | 不发，待办里提示去导入 |
 | 有代码、表格、链接这类念不出来的，或者太长 | 不发，回原因 |
 
 依据：`voice/send-voice.ts` 的 `createSendVoice`、`SEND_VOICE_WAIT_MS`；`secretary/notice-tags.ts` 的 `isAutoAnnounceNotice`、`AUTO_ANNOUNCE_TAG`。
 
-- **谁有这个工具**：秘书、项目负责人和任务负责人的每一段、记忆管理员，都是语音插件在运行时才有。子 agent、评审子 agent 没有。依据：`conversation/session-tools.ts` 的 `conversationTools`；`sub-agents/sub-agents.ts` 的 `assemble`；`tasks/review.ts` 的 `createReviewer`。
+- **谁有这个工具**：秘书、项目负责人和任务负责人的每一段、记忆管理员，都是语音插件在运行时才有（`push_voice` 也一样，能不能发在调用时看）。子 agent、评审子 agent 没有。依据：`conversation/session-tools.ts` 的 `conversationTools`；`sub-agents/sub-agents.ts` 的 `assemble`；`tasks/review.ts` 的 `createReviewer`。
 - **用别人的声音转述**：只有秘书的会话能带 `relay`。转述谁只认通知上记着的发信人，发信人没有自己的声音时合成一条秘书的语音。依据：`voice/send-voice.ts` 的 `createSendVoice`、`relaySenders`。
 - **开关谁能开**：用户在任务详情、项目档案里开；秘书只有在用户这一轮点明了时，经快速动作开关。项目内部的任务、作业做完不告诉秘书，也就没有自动播报。依据：`tasks/task-control.ts` 的 `taskRunActions`、`projectAnnounceAction`；`secretary/task-done.ts` 的 `startTaskDoneNotices`。
+- **往主线发语音**（`push_voice`）：调用时现查来源——发起调用的是执行一个不属于项目的定时、事件触发任务的 agent（任务自己的 `tm-<n>`、以前的定时作业的 `jm-<n>`），这一轮在做这个任务的一次运行（定时、事件触发、"立即运行一次"都算）。语音默认落在主线（`session` 也可以写它自己的会话），不叫醒秘书、不挂在主线正在进行的那一轮上，前面一行说明写着是哪个任务的第几次运行发来的；用它自己的声音，带 `relay` 时秘书开场、再接它自己的声音（`relay.source` 只认自己的任务编号）。所有任务加起来每小时最多几条（配置 `voice.push.maxPerHour`，默认 10），超了回原因。发成了、没发成的原因，这次运行做完时交给秘书的通知里由运行时写明。依据：`voice/push-voice.ts` 的 `createPushVoice`；`scheduled-jobs/jobs.ts` 的 `runOfCall`；`secretary/task-done.ts` 的 `pushedVoicesLine`。
 - 用户怎么用见[二狗用语音回话](user-guide/voice.md#二狗用语音回话)。
 
 ## 怎么改这张表

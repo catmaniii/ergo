@@ -147,6 +147,7 @@ Speech synthesis has to be installed first. The built-in voice is **Xiaoman**; t
 | To hear it when a task is done | When a task finishes, the secretary tells you in text, then asks "Want me to read it to you?". Say yes and it reads |
 | A finished task read right away | Tick **Read out when done** when starting the task. After that, use the menu under ⋯ in the task details' title bar to turn it on or off (it says **Read out when done: Off**) |
 | A project's updates read right away | Tick **Read updates aloud** at the top of the project records; off by default |
+| A scheduled task sending you a voice message on time | When creating the scheduled task, write "read it to me by voice" in what it should do; see "Scheduled tasks sending voice" below |
 
 When the switch is off, the owner's updates come as text, and the secretary asks if you want them read. Tasks inside a project have no auto-announce.
 
@@ -157,6 +158,7 @@ When the switch is off, the owner's updates come as text, and the secretary asks
 - From now on, read me the ledger's updates right away
 - You can stop reading now
 - How's the ledger coming along
+- Every morning at 8:30, say good morning to me by voice
 
 **Good to know:**
 
@@ -164,6 +166,20 @@ When the switch is off, the owner's updates come as text, and the secretary asks
 - **Only your voice counts:** replies caused by system messages like task stage notices aren't read, unless auto-announce is on.
 - **One synthesis at a time:** the graphics card may be busy with other things, so the rest queue up.
 - **Nothing is lost if it can't read:** when the synthesis service is off or fails, only text is sent, with a line in the chat: **Couldn't create the voice reply (reason), so this one is text only.** If only part was synthesized, the reply's text still shows as usual.
+
+**Scheduled tasks sending voice:**
+
+When a scheduled or event-triggered task runs (a good-morning greeting every day, reading the weather, reading a daily report), it can send you a voice message directly. It lands in your main session as a normal voice bubble; tap it to listen.
+
+1. When creating the scheduled task, write "read it to me by voice" in what it should do. You can also tell the secretary "Every morning at 8:30, say good morning to me by voice"; it writes that in when it proposes the scheduled task card.
+2. The task runs on its own when the time comes. Your main session first shows a one-line note, such as **t-5 "Good morning" (Run #3) sent a voice message**, followed by the voice bubble.
+3. When the run finishes, the secretary tells you the result as usual and notes that the voice was already sent, so it doesn't ask whether to read it or read it again. The same goes for tasks with **Read out when done** on.
+
+- **Whose voice:** the voice of the task's role; if it has no role set, the default voice.
+- **It doesn't interrupt you:** if a voice message arrives while you're talking to the secretary, that turn's text still shows as usual.
+- **When it isn't sent:** if the synthesis service is off or fails, the text is too long, or there's no recording yet, that message isn't sent. The task still finishes, and the secretary tells you it wasn't sent and why.
+- **At most 10 an hour:** all tasks together can send at most 10 in any rolling hour; any beyond that aren't sent. To change it, write `"voice": { "push": { "maxPerHour": 20 } }` (a positive whole number) in `config\ergo.json` in the data folder, then restart ergo.
+- **Only tasks outside a project:** scheduled tasks inside a project still use text.
 
 ## Autoplay
 
