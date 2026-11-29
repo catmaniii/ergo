@@ -8,7 +8,9 @@
 // - 占着的会话（终端里开着：CLI 不拦第二个写入者，接了会分叉、丢轮；后台会话在跑；查不到占没占）不直接接，先在那边关掉，或者分叉
 //   一份接管（原会话不动）；
 // - 前情：读主线最近一段（运行时给，大会话只读尾部），翻成负责人会话里的消息（prelude：给人看、缩放三档照常，不交给 agent、不采成素材），
-//   前面一行说明从哪读的、后面一行写明接管了、工作目录在哪；读不出来照样接管，写明没读出来；
+//   前面一行说明从哪读的、后面一行写明接管了、工作目录在哪（运行时说原来的模型用不了、改用了别的，也写在这一行）；读不出来照样接管，写明没读出来；
+//   二狗以前接管过、交还过的会话里有二狗写进去的几轮，带着交给 agent 时的包装：用户的话去掉包装，运行时的通知不算用户说的、写成说明
+//   （conversation/agent-input.ts 的 readAgentInput；只读跟随补记的同样）；列会话的标题同样去掉（运行时拿第一句当标题时就是二狗写的那句）；
 // - 建出的：任务是普通任务（第一条输入是用户写的"接着让它做什么"，前情在它之前进会话）；项目不经秘书直接建出（筹备中，不自动开始，
 //   用户在项目的会话里说话时负责人才接着做）。
 // 交给官方 App、再收回来：同一套状态（任务、项目上的 RuntimeTakeover）记着会话现在在哪边——
@@ -44,6 +46,7 @@ import {
   nowIso,
 } from "@ergo/protocol";
 import type { RuntimeGate } from "../agent-host/runtime-gate.ts";
+import { readAgentInput } from "../conversation/agent-input.ts";
 import { buildMessage } from "../conversation/messages.ts";
 import { RequestRejected } from "../errors.ts";
 import type { EventStore, NewEvent } from "../events/event-store.ts";
@@ -116,6 +119,17 @@ interface Holder {
   title: string;
   maintainerId: string;
   takeover: RuntimeTakeover;
+}
+
+/**
+ * 会话的标题：去掉二狗交给 agent 时的包装（运行时拿第一句当标题、那句是二狗写进去的时候）；运行时的通知取开头那一段
+ * （"普通任务 t-1「…」"，后面是要做的事）。去掉之后什么都不剩的照原样
+ */
+export function sessionTitle(title: string): string {
+  const read = readAgentInput(title);
+  // @i18n-ignore-next data：通知里"普通任务 t-1「…」："后面的全角冒号，认格式用，不是给人看的字
+  const text = read.notice ? (read.text.split(/[：\n]/)[0] ?? "") : read.text;
+  return text.replace(/\s+/g, " ").trim() || title;
 }
 
 /** 二狗自己在管的写明是哪个任务 / 项目 */
@@ -320,16 +334,23 @@ export function createTakeoverService(options: TakeoverServiceOptions): Takeover
     }
   };
 
+  /** 运行时列的会话：标题去掉二狗的包装，二狗在管的标上 */
+  const listedOf = async (runtimeId: string): Promise<ResumableSessionView[]> =>
+    markHeld(
+      runtimeId,
+      (await runtimes.sessions(runtimeId)).map((s) => ({ ...s, title: sessionTitle(s.title) })),
+    );
+
   return {
     async sessions(runtimeId) {
-      return { sessions: markHeld(runtimeId, await runtimes.sessions(runtimeId)) };
+      return { sessions: await listedOf(runtimeId) };
     },
 
     async takeOver(runtimeId, body) {
       const done = options.store.eventByIdempotencyKey(body.idempotencyKey);
       if (done) return resultOf(done.payload as Partial<TaskEventPayload & ProjectEventPayload>);
       const title = runtimeTitle(runtimeId);
-      const listed = markHeld(runtimeId, await runtimes.sessions(runtimeId));
+      const listed = await listedOf(runtimeId);
       const session = listed.find((s) => s.id === body.sessionId);
       if (!session) throw new RequestRejected("not_found", t("takeover.noSession", { runtime: title }));
       // 被占着的（二狗自己在管的、别处开着的、查不到的）不直接接：先在那边关掉，或者分叉一份
@@ -474,19 +495,33 @@ export function preludeEvents(input: {
     push("system", [{ type: "text", text: head }], true);
   }
   for (const item of items) {
-    if (item.kind === "user") push("user", [{ type: "text", text: item.text }], true);
-    else if (item.kind === "compacted") push("system", [{ type: "text", text: t("takeover.prelude.compacted", { runtime: runtimeTitle }) }], true);
+    if (item.kind === "user") {
+      const said = userSaid(item.text);
+      if (said) push(said.speaker, [{ type: "text", text: said.text }], true);
+    } else if (item.kind === "compacted") push("system", [{ type: "text", text: t("takeover.prelude.compacted", { runtime: runtimeTitle }) }], true);
     else {
       const parts = item.parts.map((part) => preludePart(part, input));
       if (parts.length > 0) push("agent", parts, true);
     }
   }
   const where = session.branch ? t("takeover.note.whereBranch", { cwd: input.cwd, branch: session.branch }) : t("takeover.note.where", { cwd: input.cwd });
-  const text = input.takeover.forkedFrom
+  const taken = input.takeover.forkedFrom
     ? t("takeover.note.forked", { runtime: runtimeTitle, title: session.title, where })
     : t("takeover.note.taken", { runtime: runtimeTitle, title: session.title, where });
+  const model = history?.modelSwitch;
+  const text = model ? t("takeover.note.withModel", { note: taken, from: model.from, to: model.to }) : taken;
   push("system", [{ type: "text", text }], false);
   return events;
+}
+
+/**
+ * 运行时记录里"用户说的"一句（前情、只读跟随）：二狗写进去的几轮去掉交给 agent 时的包装；运行时的通知不是用户说的，写成说明。
+ * 去掉之后什么都不剩的不记
+ */
+function userSaid(raw: string): { speaker: "user" | "system"; text: string } | undefined {
+  const read = readAgentInput(raw);
+  if (read.text === "") return undefined;
+  return { speaker: read.notice ? "system" : "user", text: read.text };
 }
 
 /** 前情里的一块：文字、思考照搬；工具调用画成二狗的工具调用（没过二狗的守卫：不写处置），读密钥文件的不留结果。只读跟随补记的同样画，调用 id 换个前缀 */
@@ -527,7 +562,10 @@ export function followEvents(input: { holder: { kind: "task" | "project"; id: st
   };
   if (follow.reset === "lost") push("system", [{ type: "text", text: t("takeover.remote.lost", { runtime: runtimeTitle }) }], `lost:${input.after ?? ""}`, undefined);
   for (const item of follow.items) {
-    if (item.kind === "user") push("user", [{ type: "text", text: item.text }], item.key, item.at);
+    if (item.kind === "user") {
+      const said = userSaid(item.text);
+      if (said) push(said.speaker, [{ type: "text", text: said.text }], item.key, item.at);
+    }
     else if (item.kind === "compacted") push("system", [{ type: "text", text: t("takeover.remote.compacted", { runtime: runtimeTitle }) }], item.key, item.at);
     else {
       const parts = item.parts.map((part) => preludePart(part, { conversation, tools: input.tools, key: item.key, prefix: "remote" }));

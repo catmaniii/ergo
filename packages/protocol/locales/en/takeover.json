@@ -20,6 +20,7 @@
   "takeover.note.whereBranch": "working folder {cwd} · branch {branch}",
   "takeover.note.taken": "Took over {runtime} session “{title}”: {where}. While it's held here, only this writes to the session; to use it in a terminal again, hand it back in ⚙ first",
   "takeover.note.forked": "Took over a fork of {runtime} session “{title}” (the original stays as it is): {where}. While it's held here, only this writes to the fork; to use it in a terminal again, hand it back in ⚙ first",
+  "takeover.note.withModel": "{note}. The model this session used, {from}, isn't available any more, so it continues with {to} here",
   "takeover.remote.heldByTask": "Task {id} “{title}” handed it to the official app",
   "takeover.remote.heldByProject": "Project {id} “{title}” handed it to the official app",
   "takeover.remote.notStarted": "Not started yet: {runtime} doesn't have this session yet. Say something here first, then hand it over",

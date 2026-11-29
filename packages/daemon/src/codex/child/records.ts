@@ -24,6 +24,8 @@ export interface CodexSessionRecord {
   model?: string;
   /** 上一轮 Codex 说这个模型用不了（modelNotFound）：不再固定在它上面，用户选了别的就在这个 thread 上换（session.ts 的 prompt） */
   modelUnavailable?: true;
+  /** 原来的模型用不了、没在 ⚙ 选别的时换成的那个（Codex 配置里的、模型列表里默认的）：新开 thread 带它（session.ts 的 replaceUnavailableModel） */
+  fallbackModel?: string;
   contextWindow?: number;
   /** 接管来的：接管的是哪个 thread */
   takenOver?: string;
@@ -54,6 +56,7 @@ function read(file: string): CodexSessionRecord | undefined {
       started: parsed.started === true,
       ...(typeof parsed.model === "string" ? { model: parsed.model } : {}),
       ...(parsed.modelUnavailable === true ? { modelUnavailable: true as const } : {}),
+      ...(isString(parsed.fallbackModel) ? { fallbackModel: parsed.fallbackModel } : {}),
       ...(typeof parsed.contextWindow === "number" ? { contextWindow: parsed.contextWindow } : {}),
       ...(isString(parsed.takenOver) ? { takenOver: parsed.takenOver } : {}),
       ...lineageOf(parsed.lineage),
@@ -74,7 +77,12 @@ function lineageOf(raw: unknown): { lineage?: CodexLineage } {
   for (const [id, thread] of Object.entries(isObject(raw.threads) ? raw.threads : {})) {
     if (!isObject(thread)) continue;
     const origin = point(thread.origin);
-    lineage.threads[id] = { ...(origin === undefined ? {} : { origin }), ...(isString(thread.first) ? { first: thread.first } : {}), ...(thread.fresh === true ? { fresh: true as const } : {}) };
+    lineage.threads[id] = {
+      ...(origin === undefined ? {} : { origin }),
+      ...(isString(thread.first) ? { first: thread.first } : {}),
+      ...(thread.fresh === true ? { fresh: true as const } : {}),
+      ...(isString(thread.carry) ? { carry: thread.carry } : {}),
+    };
   }
   for (const [id, note] of Object.entries(isObject(raw.notes) ? raw.notes : {})) if (isString(note)) lineage.notes[id] = note;
   return { lineage };

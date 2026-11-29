@@ -31,7 +31,7 @@ async function run(request: CodexSessionsRequest): Promise<unknown> {
   });
   try {
     await rpc.initialize();
-    return await handleSessionsRequest(request, rpc);
+    return await handleSessionsRequest(request, rpc, log);
   } finally {
     await rpc.close();
   }

@@ -17,6 +17,7 @@
 // 带着附件、语音、卡片的不算（照常投影）。
 // 转交时用户按 pi 的习惯打的 /<目录名>（或 /skill:<目录名>）是这次装配的 skill、又不是运行时自己的命令（它报过的）时，换成运行时里的写法
 // （Claude Code：工具包 skill 拼成的本地插件 ergo，/ergo:<目录名>），后面的话照留；同名时运行时的命令优先，原样交。会话里记的照旧是用户打的原样。
+// 反过来认回包装（readAgentInput）：接管来的会话里二狗写过的几轮，运行时自己的记录里带着上面这些包装，接管时给人看之前去掉。
 import fs from "node:fs";
 import path from "node:path";
 import { type MessageEnvelope, type MessagePart, settledVoiceText, voiceIdsOf } from "@ergo/protocol";
@@ -30,7 +31,7 @@ import { userMessageIdLine } from "./user-words.ts";
 import { expandSkillCommand, SKILL_COMMAND_PREFIX, type SkillCommand, skillCommandsOfDirs } from "../skills/skill-command.ts";
 import { type ErgoCommand, ergoCommandAt } from "../slash-commands/commands.ts";
 import { getVoice, lateVoicesIn } from "../voice-records/views.ts";
-import { MODEL_PROJECTION_VERSION, projectForModel, type VoiceTranscript } from "./model-projection.ts";
+import { MODEL_PROJECTION_VERSION, projectForModel, timeMarkerLength, type VoiceTranscript } from "./model-projection.ts";
 
 export interface AgentInputContext {
   store: EventStore;
@@ -189,4 +190,35 @@ export async function prepareAgentInput(ctx: AgentInputContext, message: Message
   const body = message.speaker === "user" && ctx.userMessageIds ? `${withNote}\n${userMessageIdLine(message.id)}` : withNote;
   const text = message.speaker === "system" ? `${SYSTEM_NOTICE_TAG}\n${body}` : message.relayedBy === "secretary" ? `${SECRETARY_RELAY_HEAD}\n${body}` : body;
   return { text, images };
+}
+
+/** 消息 id 那一行拆成前后两半用的占位（id 里不会有） */
+const ID_SLOT = "\u0000";
+
+/**
+ * 认回二狗交给 agent 的一条输入（上面 prepareAgentInput 包的那几样）：接管来的会话里二狗写过的几轮，运行时自己的记录（前情、
+ * 只读跟随、拿第一句当的标题）里原样带着这些包装，给人看之前去掉——
+ * - 运行时的通知（SYSTEM_NOTICE_TAG 开头）不是用户说的：notice 是 true，去掉标记；秘书转达的开头那一行去掉；
+ * - 开头的时间标记（哪一版投影写的都认）、末尾的消息 id 那一行（userMessageIdLine；截短了的也认）去掉。
+ * 空白压成一个空格的（标题）一样认。没有包装的原样（去掉首尾空白）
+ */
+export function readAgentInput(text: string): { notice: boolean; text: string } {
+  let rest = text.trim();
+  const notice = rest.startsWith(SYSTEM_NOTICE_TAG);
+  if (notice) rest = rest.slice(SYSTEM_NOTICE_TAG.length).trimStart();
+  else if (rest.startsWith(SECRETARY_RELAY_HEAD)) rest = rest.slice(SECRETARY_RELAY_HEAD.length).trimStart();
+  const marker = timeMarkerLength(rest);
+  if (marker > 0) rest = rest.slice(marker).trimStart();
+  return { notice, text: withoutMessageIdLine(rest) };
+}
+
+/** 去掉末尾的消息 id 那一行：要另起一行（压成一行的是前面有空格），id 里没有空白；截短了没有后半的也算 */
+function withoutMessageIdLine(text: string): string {
+  const [head = "", tail = ""] = userMessageIdLine(ID_SLOT).split(ID_SLOT);
+  const at = text.lastIndexOf(head);
+  if (at < 0 || (at > 0 && text[at - 1]!.trim() !== "")) return text;
+  const rest = text.slice(at + head.length);
+  const id = rest.endsWith(tail) ? rest.slice(0, rest.length - tail.length) : rest;
+  if (id.split("").some((c) => c.trim() === "")) return text;
+  return text.slice(0, at).trimEnd();
 }

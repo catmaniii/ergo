@@ -54,6 +54,8 @@ export interface Projector {
   project(input: ProjectionInput): ModelInput;
   /** 这个文件附件要调用方先准备什么内容 */
   contentNeeded(part: FilePart): ContentNeeded;
+  /** text 开头是不是这一版写的时间标记：是的话交回标记有几个字，不是是 0（认回二狗交出去的话，agent-input.ts 的 readAgentInput） */
+  timeMarkerLength(text: string): number;
 }
 
 const PROJECTORS: Readonly<Record<number, Projector>> = { 1: projectorV1, 2: projectorV2 };
@@ -68,4 +70,13 @@ export function projectorOf(version: number): Projector {
 /** 投影一条消息 */
 export function projectForModel(input: ProjectionInput): ModelInput {
   return projectorOf(input.version).project(input);
+}
+
+/** text 开头是哪一版写的时间标记都认（运行时自己的记录里，以前交出去的话可能是老版本投影的）：标记有几个字，不是是 0 */
+export function timeMarkerLength(text: string): number {
+  for (const projector of Object.values(PROJECTORS)) {
+    const length = projector.timeMarkerLength(text);
+    if (length > 0) return length;
+  }
+  return 0;
 }

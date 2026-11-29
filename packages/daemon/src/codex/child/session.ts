@@ -15,6 +15,8 @@
 //   要 tty 的 exec_command 被 Codex 回错、模型换成管道，管道的 stdin 是关着的（实测）。代价：要人敲键盘的交互程序在 Codex 负责人这里跑不了；
 // 没登录：account/read 看得出来，这一轮按出错收尾，写清怎么登录；关掉 app-server，下一条输入重新起（登录是另一个进程做的，缓存着的还是旧的）。额度用完（usageLimitExceeded……）同样按出错收尾，写明。
 // app-server 自己退出了：手头这一轮按出错收尾，下一条输入重新起、按 thread id 恢复。
+// 现在的模型用不了（这一轮报 modelNotFound 后 ⚙ 选了别的；接管来的会话原来的模型 Codex 的模型列表里没有了，models.ts）：新开 thread 换过去，
+// 之前的记录放进它的上下文（replaceUnavailableModel）。
 // @i18n-ignore-file log：子进程的日志（守护进程记进日志）
 import fs from "node:fs";
 import path from "node:path";
@@ -45,6 +47,7 @@ import { type Bridge, openBridge } from "./bridge.ts";
 import { CODEX_TOOL_NOTE, CodexContext } from "./context.ts";
 import { CodexGuard } from "./guard.ts";
 import { ERGO_MCP_SERVER, HostToolBridge } from "./host-tools.ts";
+import { type CodexModelCatalog, listModels, modelCatalog, replacementFor } from "./models.ts";
 import { type CodexLineage, emptyLineage, navigateCodex } from "./navigation.ts";
 import { type OpenedRecord, openSessionRecord, writeRecord } from "./records.ts";
 import { HISTORY_MESSAGES, HISTORY_TURNS } from "../sessions-protocol.ts";
@@ -196,6 +199,12 @@ export class CodexSessionRunner {
   /** 没登录：这一轮按出错收尾，下一条输入重新起 */
   private loggedIn = true;
   private userInstructions: string | undefined;
+  /** 登录的是哪种账号（account/read；没问到是 undefined） */
+  private accountType: string | undefined;
+  /** Codex 自己配置里的模型和模型服务（config/read） */
+  private codexConfig: { model?: string | null; model_provider?: string | null } | undefined;
+  /** 这个 app-server 的模型列表（核对接管来的会话原来的模型，models.ts）：要用时才问，一个 app-server 问一次 */
+  private catalog: Promise<CodexModelCatalog | undefined> | undefined;
   private compactionSeq = 0;
   /** 接着的会话的模型和负责人选的不一样（没带 handoff：任务执行中途不换） */
   private differs = false;
@@ -258,6 +267,9 @@ export class CodexSessionRunner {
     try {
       await runner.connect();
       await runner.openThread();
+      // 接管来的会话原来的模型用不了了：这时就换（不等第一轮失败，ready 报的就是换成的模型），也不再用它写交接摘要。
+      // 上一轮报了用不了、⚙ 选了别的那种照旧在第一轮开始前换（ready()）
+      await runner.replaceUnavailableModel(runner.rpc!, "takenOver");
       await runner.handoffIfDue();
     } catch (err) {
       await runner.dispose();
@@ -380,6 +392,7 @@ export class CodexSessionRunner {
   /** 起好一个能用的 app-server：开通道、钩子信任好、skill 目录交过去、问登录和用户的 developer_instructions */
   private async connect(): Promise<void> {
     this.loaded.clear();
+    this.catalog = undefined;
     this.bridge ??= await openBridge({
       hook: (payload) => this.guard.hook(payload),
       list: () => this.tools.list(),
@@ -424,12 +437,21 @@ export class CodexSessionRunner {
     } catch (err) {
       this.deps.log(`把工具包里的 skill 交给 Codex 没成：${describe(err)}`);
     }
-    const config = await rpc.request<{ config?: { developer_instructions?: string | null } }>("config/read", { cwd: this.assembly.cwd }).catch((err: unknown) => {
-      this.deps.log(`读 Codex 的配置出错：${describe(err)}`);
-      return undefined;
-    });
+    const config = await rpc
+      .request<{ config?: { developer_instructions?: string | null; model?: string | null; model_provider?: string | null } }>("config/read", { cwd: this.assembly.cwd })
+      .catch((err: unknown) => {
+        this.deps.log(`读 Codex 的配置出错：${describe(err)}`);
+        return undefined;
+      });
     this.userInstructions = config?.config?.developer_instructions ?? undefined;
+    this.codexConfig = config?.config ? { model: config.config.model ?? null, model_provider: config.config.model_provider ?? null } : undefined;
     await this.readAccount(rpc);
+  }
+
+  /** 这个 app-server 的模型列表（见 catalog） */
+  private modelCatalog(rpc: CodexRpc): Promise<CodexModelCatalog | undefined> {
+    this.catalog ??= listModels(rpc, this.deps.log).then((listed) => (listed === undefined ? undefined : modelCatalog(listed, this.codexConfig, this.accountType)));
+    return this.catalog;
   }
 
   /** 登录的是谁：定用量记在哪种计费下，没登录的记着（下一条输入按出错收尾） */
@@ -441,6 +463,7 @@ export class CodexSessionRunner {
     if (!account) return;
     this.loggedIn = account.account != null || account.requiresOpenaiAuth !== true;
     const type = account.account?.type;
+    this.accountType = type;
     this.translator.provider = type === "chatgpt" ? PROVIDER.subscription : type === undefined ? PROVIDER.unknown : PROVIDER.metered;
   }
 
@@ -496,7 +519,8 @@ export class CodexSessionRunner {
       return;
     }
     const before = record.threadId;
-    const { model } = codexChoices(this.assembly.runtimeOptions);
+    // ⚙ 选的；没选、原来的模型用不了换过的，带换成的那个（不带就回到 Codex 配置里的，配置里的可能正是用不了的）
+    const model = codexChoices(this.assembly.runtimeOptions).model ?? record.fallbackModel;
     const started = await rpc.request<StartedThread>("thread/start", { ...this.threadParams(), serviceName: "ergo", ...(model ? { model } : {}) });
     record.threadId = started.thread.id;
     const lineage = this.lineage;
@@ -555,23 +579,44 @@ export class CodexSessionRunner {
   }
 
   /**
-   * 上一轮 Codex 说这个模型用不了（isModelUnavailable）、用户在 ⚙ 选了别的：不然就卡死在它上面（任务中途不换模型，它也写不了交接摘要）。
+   * 现在的模型用不了，换一个新开 thread：
+   * - 上一轮 Codex 说这个模型用不了（isModelUnavailable）、用户在 ⚙ 选了别的：换成选的。不然就卡死在它上面（任务中途不换模型，它也写不了交接摘要）；
+   * - 接着接管来的会话（record.takenOver），它原来的模型 Codex 的模型列表里没有了（models.ts；读前情时按同一条规矩写进了接管说明）：
+   *   不等第一轮失败，换成 ⚙ 选的，没选就是 Codex 配置里的、列表里默认的那个。
    * 只能新开 thread：实测在原来的 thread 上换（turn/start、thread/resume、thread/fork 带 model）都不行，Codex 换模型之前先用旧模型压缩一次，旧模型用不了这一轮就失败。
-   * 之前的对话（第一轮就失败时是用户交代的事）从 thread/turns/list 读原文，放进新 thread 的上下文；读不到照样换
+   * 之前的对话（接管来的是那个会话里的，第一轮就失败时是用户交代的事）从 thread/turns/list 读原文，记在新 thread 名下（lineage.notes：重新拉起也还在），
+   * 下一条输入带给模型；撤回到新 thread 开头时照样带上（carry）。读不到照样换
    */
-  private async replaceUnavailableModel(rpc: CodexRpc): Promise<void> {
+  private async replaceUnavailableModel(rpc: CodexRpc, only?: "takenOver"): Promise<void> {
     const { record } = this.opened;
-    const { model } = codexChoices(this.assembly.runtimeOptions);
-    if (record.modelUnavailable !== true || model === undefined || model === record.model) return;
+    const chosen = codexChoices(this.assembly.runtimeOptions).model;
+    const picked = only === undefined && record.modelUnavailable === true && chosen !== undefined && chosen !== record.model;
+    const target = picked ? chosen : await this.takenOverReplacement(rpc, chosen);
+    if (target === undefined) return;
     const from = record.model ?? "";
     const before = await this.recapOf(rpc, record.threadId);
     delete record.modelUnavailable;
     record.started = false;
     record.threadId = "";
+    if (target === chosen) delete record.fallbackModel;
+    else record.fallbackModel = target;
     await this.openThread();
-    this.deps.log(`模型 ${from} 用不了，换成 ${model} 新开了 thread（${record.threadId}）`);
-    if (before !== "") this.context.note(`这个会话原来的模型（${from}）用不了了，换成 ${model} 新开了会话，下面是之前的记录。接着做，做过的不用重复：\n${before}`);
+    this.deps.log(`模型 ${from} 用不了，换成 ${target} 新开了 thread（${record.threadId}）`);
+    if (before !== "") {
+      const note = `这个会话原来的模型（${from}）用不了了，换成 ${target} 新开了会话，下面是之前的记录。接着做，做过的不用重复：\n${before}`;
+      this.lineage.notes[record.threadId] = note;
+      (this.lineage.threads[record.threadId] ??= {}).carry = note;
+    }
     this.saveRecord();
+  }
+
+  /** 接管来的会话原来的模型用不了时换成哪个（见 replaceUnavailableModel）；照旧接着的是 undefined */
+  private async takenOverReplacement(rpc: CodexRpc, chosen: string | undefined): Promise<string | undefined> {
+    const { record } = this.opened;
+    if (record.takenOver === undefined || !record.started || !record.model) return undefined;
+    const instead = replacementFor(await this.modelCatalog(rpc), record.model);
+    if (instead === undefined) return undefined;
+    return chosen !== undefined && chosen !== record.model ? chosen : instead;
   }
 
   /** 这个 thread 到现在的记录（给人看的原文，见 replaceUnavailableModel）；读不到是空的 */
@@ -715,6 +760,11 @@ export class CodexSessionRunner {
     } catch (err) {
       return fail(describe(err));
     }
+    // 原来的模型用不了、刚换成新开的 thread（replaceUnavailableModel）：还没有可压缩的
+    if (!this.opened.record.started) {
+      this.emit({ type: "compacted", reason: "manual", outcome: "nothing" });
+      return;
+    }
     await new Promise<void>((resolve) => {
       this.phase = { kind: "compacting", turnId: undefined, compacted: false, done: resolve };
       this.translator.beginTurn();
@@ -739,6 +789,8 @@ export class CodexSessionRunner {
     if (!this.opened.record.started) return { error: t("codex.child.noSession") };
     try {
       const rpc = await this.ready();
+      // 原来的模型用不了、刚换成新开的 thread（replaceUnavailableModel）：新的还没开始，没有可写的
+      if (!this.opened.record.started) return { error: t("codex.child.noSession") };
       const forked = await rpc.request<StartedThread>("thread/fork", { threadId: this.opened.record.threadId, ...this.threadParams(), ...this.sessionModel(), ephemeral: true, excludeTurns: true });
       const thread = forked.thread.id;
       const outcome = await new Promise<{ text: string } | { error: string }>((resolve) => {
