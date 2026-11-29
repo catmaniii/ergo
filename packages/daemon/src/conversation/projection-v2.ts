@@ -74,7 +74,11 @@ export const projectorV2: Projector = {
         return undefined;
     }
   },
+  timeMarkerLength: (text) => TIME_MARKER.exec(text)?.[0].length ?? 0,
 };
+
+/** 认 timeMarker 写出的样子（只认，不改投影的输出） */
+const TIME_MARKER = new RegExp(`^\\[\\d{4}-\\d{2}-\\d{2} (?:${Object.values(WEEKDAYS).join("|")}) \\d{2}:\\d{2} [+-]\\d{2}:\\d{2}\\]`);
 
 function project(input: ProjectionInput): ModelInput {
   const blocks: string[] = [];

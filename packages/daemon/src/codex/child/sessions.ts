@@ -2,7 +2,8 @@
 // 不读 ~/.codex 下的任何文件（ADR-0046）。app-server 怎么起由入口给，契约测试给假的。
 // - 列：thread/list（默认的交互来源：终端、VS Code），按最近活动排；二狗自己开的（originator 是 CODEX_CLIENT_NAME）不列，免得被别的任务再接管一次；
 // - 前情：thread/turns/list（itemsView: full，从新往旧读），翻成二狗的样子（用户说的一句、它的一条回复：文字、思考、工具调用——工具名照守卫登记表映射，结果截短）；
-//   老的 legacy 会话这个接口读不了时退到 thread/read（includeTurns）；
+//   老的 legacy 会话这个接口读不了时退到 thread/read（includeTurns）。二狗写进去的几轮带着的包装（时间标记、消息 id、系统通知）原样交回，守护进程那一侧去掉（takeover/）；
+//   顺带核对会话原来的模型现在还能不能用（models.ts）：用不了的写明原来的、改用的（modelSwitch），接管说明里写上，负责人照同一条规矩换；
 // - 分叉：thread/fork（原会话不动，它开着也能分叉，实测）。一次性进程退出后新 thread 在盘上，负责人按 id 接着；
 // - 状况：thread/read 的 status 跨进程永远是 notLoaded，看不出来；开着没有靠 thread/resume 探写入锁（isWriterConflict）。实测探一次不改会话记录（文件大小、修改时间都不变），
 //   代价是这个进程会拉起一次用户配的 MCP 服务，进程退出就收掉。接着就退出了，没有写。
@@ -10,6 +11,7 @@
 import type { RuntimeHistory, RuntimeHistoryItem, RuntimeHistoryPart } from "../../runtime/index.ts";
 import type { CodexSessionInfo, CodexSessionsRequest, CodexSessionsResult } from "../sessions-protocol.ts";
 import { CODEX_CLIENT_NAME, type CodexRpc, isWriterConflict } from "./app-server.ts";
+import { readModelCatalog, replacementFor } from "./models.ts";
 import { type CodexItem, endOfItem, toolOfItem } from "./translator.ts";
 
 /** 前情里一段文字最多留多少字 */
@@ -48,7 +50,7 @@ function sessionInfo(thread: ThreadView): CodexSessionInfo {
   };
 }
 
-export async function handleSessionsRequest(request: CodexSessionsRequest, rpc: Pick<CodexRpc, "request">): Promise<CodexSessionsResult> {
+export async function handleSessionsRequest(request: CodexSessionsRequest, rpc: Pick<CodexRpc, "request">, log: (line: string) => void = () => {}): Promise<CodexSessionsResult> {
   switch (request.op) {
     case "list": {
       const sessions: CodexSessionInfo[] = [];
@@ -65,8 +67,11 @@ export async function handleSessionsRequest(request: CodexSessionsRequest, rpc: 
       const info = sessionInfo(read.thread);
       return { op: "state", state: { updatedAt: info.updatedAt, loaded: info.loaded || (await hasWriter(request.sessionId, rpc)) } };
     }
-    case "history":
-      return { op: "history", history: await readHistory(request.sessionId, request.turns, request.messages, rpc) };
+    case "history": {
+      const history = await readHistory(request.sessionId, request.turns, request.messages, rpc);
+      const modelSwitch = await modelSwitchOf(request.sessionId, rpc, log);
+      return { op: "history", history: modelSwitch ? { ...history, modelSwitch } : history };
+    }
     case "fork": {
       // 实测不带 model 就回到 config.toml 里的，不是这个会话原来的（配置里的用不了时接管后第一轮直接失败）：thread/read 看得到原来的
       const model = await rpc.request<{ thread: ThreadView }>("thread/read", { threadId: request.sessionId }).then(
@@ -77,6 +82,21 @@ export async function handleSessionsRequest(request: CodexSessionsRequest, rpc: 
       return { op: "fork", sessionId: forked.thread.id };
     }
   }
+}
+
+/**
+ * 接着这个会话时还能不能用它原来的模型（models.ts）：用不了的交回原来的、改用的（负责人的适配子进程照同一条规矩换，session.ts）；
+ * 能用、核对不了是 undefined
+ */
+async function modelSwitchOf(threadId: string, rpc: Pick<CodexRpc, "request">, log: (line: string) => void): Promise<{ from: string; to: string } | undefined> {
+  const thread = await rpc.request<{ thread: ThreadView }>("thread/read", { threadId }).then(
+    (read) => read.thread,
+    () => undefined,
+  );
+  const from = thread?.model ?? undefined;
+  if (!from) return undefined;
+  const to = replacementFor(await readModelCatalog(rpc, thread?.cwd, log), from);
+  return to === undefined ? undefined : { from, to };
 }
 
 /** 有别的进程开着这个会话（见文件开头）：探不出来的（别的错）当没有，由最近活动兜着 */

@@ -11,7 +11,8 @@
 // - MCP 中转真的拉起（-c mcp_servers.ergo.*），说 MCP：initialize、tools/list、tools/call；
 // - 第一条用户消息之前 thread 不落盘：resume、fork、turns/list、read 都回 no rollout found；beforeTurnId、additionalContext 要 initialize 声明 experimentalApi；
 // - 写入锁：别的进程开着的（store.activeWriters）thread/resume 回 already has an active writer，thread/fork、read 不受影响；status 跨进程永远是 notLoaded；
-// - 审批策略看 untrusted：命令、补丁走 item/*/requestApproval（放行才执行），审批在 item/started 之后；execpolicy 放行的（approval: false）不问。
+// - 审批策略看 untrusted：命令、补丁走 item/*/requestApproval（放行才执行），审批在 item/started 之后；execpolicy 放行的（approval: false）不问；
+// - 账号用不了的模型（strictModels：模型列表里没有的）：turn/start 照收，这一轮 modelNotFound；已有的几轮是它跑的，在这个 thread 上换了模型也一样失败。
 // 剧本：一轮一组步骤（FakeStep）；FauxStep 由 turnsOfFaux 换成它（主切面的负责人剧本）。线程存进 FakeCodexStore（给了文件就落盘，子进程重启后还在，测试也读它）。
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -94,6 +95,8 @@ export interface FakeThread {
   branch?: string;
   /** 编的状态（默认 notLoaded） */
   status?: Json;
+  /** 已有的几轮是用哪个模型跑的（有轮次的默认是 model）：strictModels 时它用不了的，换了模型也一样失败 */
+  ranWith?: string;
   developerInstructions: string | null;
   usage: { input: number; cached: number; output: number; total: number };
   turns: Array<{ id: string; status: string; items: Json[]; error?: Json | null }>;
@@ -142,6 +145,7 @@ export class FakeCodexStore {
       turns: [],
       ...partial,
     };
+    if (thread.ranWith === undefined && thread.turns.length > 0) thread.ranWith = thread.model;
     this.threads[thread.id] = thread;
     this.save();
     return thread;
@@ -168,6 +172,16 @@ export interface FakeCodexOptions {
   contextWindow?: number;
   /** 默认模型 */
   model?: string;
+  /** model/list 报的模型（不给是 gpt-fake（默认）、gpt-other、gpt-hidden（隐藏）） */
+  models?: Array<{ model: string; isDefault?: boolean; hidden?: boolean }>;
+  /** config/read 报的 Codex 配置里的模型、模型服务 */
+  configModel?: string;
+  modelProvider?: string;
+  /**
+   * 模型列表里没有的用不了（真账号实测，ChatGPT 账号）：这一轮 modelNotFound、不花额度，剧本留给下一轮；已有的几轮是用不了的模型跑的（ranWith），
+   * 换了模型也一样失败（实测 Codex 换模型前先用旧模型压缩一次，test/codex/real-codex.test.ts）
+   */
+  strictModels?: boolean;
   /** 写交接摘要的那一轮怎么回（默认回一段摘要） */
   ephemeralSteps?: FakeStep[];
 }
@@ -513,18 +527,20 @@ export class FakeConnection {
         this.skillRoots.splice(0, this.skillRoots.length, ...((params.extraRoots as string[]) ?? []));
         return {};
       case "config/read":
-        return { config: { developer_instructions: options.userInstructions ?? null }, origins: {} };
+        return { config: { developer_instructions: options.userInstructions ?? null, model: options.configModel ?? null, model_provider: options.modelProvider ?? null }, origins: {} };
       case "account/read": {
         const account = this.server.account;
         return { account: account === null ? null : account === "apiKey" ? { type: "apiKey" } : { type: "chatgpt", email: null, planType: "plus" }, requiresOpenaiAuth: true };
       }
       case "model/list":
         return {
-          data: [
-            { id: "gpt-fake", model: "gpt-fake", displayName: "GPT Fake", description: "", hidden: false, isDefault: true, defaultReasoningEffort: "medium", supportedReasoningEfforts: [{ reasoningEffort: "medium", description: "" }] },
-            { id: "gpt-other", model: "gpt-other", displayName: "GPT Other", description: "", hidden: false, isDefault: false, defaultReasoningEffort: "medium", supportedReasoningEfforts: [] },
-            { id: "gpt-hidden", model: "gpt-hidden", displayName: "Hidden", description: "", hidden: true, isDefault: false, defaultReasoningEffort: "medium", supportedReasoningEfforts: [] },
-          ],
+          data: options.models
+            ? options.models.map((m) => ({ id: m.model, model: m.model, displayName: m.model, description: "", hidden: m.hidden === true, isDefault: m.isDefault === true, defaultReasoningEffort: "medium", supportedReasoningEfforts: [] }))
+            : [
+                { id: "gpt-fake", model: "gpt-fake", displayName: "GPT Fake", description: "", hidden: false, isDefault: true, defaultReasoningEffort: "medium", supportedReasoningEfforts: [{ reasoningEffort: "medium", description: "" }] },
+                { id: "gpt-other", model: "gpt-other", displayName: "GPT Other", description: "", hidden: false, isDefault: false, defaultReasoningEffort: "medium", supportedReasoningEfforts: [] },
+                { id: "gpt-hidden", model: "gpt-hidden", displayName: "Hidden", description: "", hidden: true, isDefault: false, defaultReasoningEffort: "medium", supportedReasoningEfforts: [] },
+              ],
         };
       case "thread/start": {
         const clientName = "ergo_codex";
@@ -563,6 +579,7 @@ export class FakeConnection {
           forkedFromId: source.id,
           // 实测：不带 model 不是接着原来的，是回到配置里的
           model: (params.model as string | undefined) ?? options.model ?? DEFAULT_MODEL,
+          ranWith: turns.length > 0 ? (source.ranWith ?? source.model) : undefined,
           ephemeral: params.ephemeral === true,
           status: undefined as unknown as Json,
           turns: structuredClone(turns),
@@ -648,9 +665,23 @@ export class FakeConnection {
     thread.materialized = true;
     thread.preview ||= turn.input.slice(0, 40);
     thread.updatedAt = Math.floor(Date.now() / 1000);
-    const steps = thread.ephemeral ? (this.server.options.ephemeralSteps ?? [{ kind: "reply" as const, text: "（假 Codex 写的交接摘要）", usage: { cacheHit: 0, cacheMiss: 50, output: 10 } }]) : this.server.nextTurn();
+    const blocked = this.unusableModelOf(thread);
+    const steps: readonly FakeStep[] = blocked
+      ? [{ kind: "fail", message: `The '${blocked}' model is not supported when using Codex with a ChatGPT account.`, codexErrorInfo: "modelNotFound" }]
+      : thread.ephemeral
+        ? (this.server.options.ephemeralSteps ?? [{ kind: "reply" as const, text: "（假 Codex 写的交接摘要）", usage: { cacheHit: 0, cacheMiss: 50, output: 10 } }])
+        : this.server.nextTurn();
     setImmediate(() => void this.playTurn(turn, params, steps));
     return { turn: { id: turn.id, items: [], status: "inProgress" } };
+  }
+
+  /** strictModels：这一轮要用到的、列表里没有的模型（thread 的模型；已有的几轮是别的模型跑的，换模型前先用它压缩一次）；都能用是 undefined */
+  private unusableModelOf(thread: FakeThread): string | undefined {
+    const { options } = this.server;
+    if (options.strictModels !== true) return undefined;
+    const listed = new Set((options.models ?? [{ model: "gpt-fake" }, { model: "gpt-other" }, { model: "gpt-hidden" }]).map((m) => m.model));
+    if (!listed.has(thread.model)) return thread.model;
+    return thread.ranWith !== undefined && thread.ranWith !== thread.model && !listed.has(thread.ranWith) ? thread.ranWith : undefined;
   }
 
   private itemStarted(turn: Pick<ActiveTurn, "id" | "thread">, item: Json): void {
@@ -677,6 +708,7 @@ export class FakeConnection {
     }
     const status = turn.interrupted ? "interrupted" : error ? "failed" : "completed";
     turn.thread.turns.push({ id: turn.id, status, items: turn.items, ...(error ? { error } : {}) });
+    turn.thread.ranWith = turn.thread.model;
     this.active = undefined;
     store.save();
     this.notify("turn/completed", { threadId, turn: { id: turn.id, items: [], status, ...(error ? { error } : {}) } });

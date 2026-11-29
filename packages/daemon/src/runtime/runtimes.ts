@@ -133,6 +133,11 @@ export interface RuntimeFollow {
 export interface RuntimeHistory {
   items: RuntimeHistoryItem[];
   truncated: boolean;
+  /**
+   * 接着这个会话时不再用它原来的模型：原来的现在用不了（运行时核对过，比如 Codex 的模型列表里没有了），接管后改用的那个。
+   * 接管说明里写明；照旧用原来的（或者核对不了）是没有
+   */
+  modelSwitch?: { from: string; to: string };
 }
 
 export type RuntimeHistoryItem = { kind: "user"; text: string } | { kind: "agent"; parts: RuntimeHistoryPart[] } | { kind: "compacted" };

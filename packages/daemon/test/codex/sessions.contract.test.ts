@@ -146,7 +146,9 @@ describe("读前情", () => {
       },
     };
     const result = await handleSessionsRequest({ op: "history", sessionId: "t-1", turns: 1, messages: 60 }, flaky);
-    expect(calls).toEqual(["thread/turns/list", "thread/read"]);
+    // 前两样是读前情（退到 thread/read）；后面是核对原来的模型还能不能用（models.ts），不算读前情
+    expect(calls.slice(0, 2)).toEqual(["thread/turns/list", "thread/read"]);
+    expect(calls.filter((m) => m === "thread/turns/list")).toHaveLength(1);
     expect(result.op === "history" && result.history.truncated).toBe(true);
     expect(result.op === "history" && result.history.items.map((i) => i.kind)).toEqual(["user", "agent"]);
   });
