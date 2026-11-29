@@ -73,7 +73,15 @@ async function loadAll(page: Page): Promise<void> {
 }
 
 /** 会话里看到的每一条（文字，去掉气泡角上的时刻） */
-const texts = (page: Page) => page.$$eval(".conv .msg", (els) => els.map((e) => (e.textContent ?? "").trim().replace(/\d{1,2}:\d{2}$/, "")));
+/** 会话里每条消息的字（不要每条下面「复制」按钮上的字，476；去掉末尾的时间） */
+const texts = (page: Page) =>
+  page.$$eval(".conv .msg", (els) =>
+    els.map((e) => {
+      const copy = e.cloneNode(true) as Element;
+      for (const button of copy.querySelectorAll(".msg-copy")) button.remove();
+      return (copy.textContent ?? "").trim().replace(/\d{1,2}:\d{2}$/, "");
+    }),
+  );
 
 /** 本机存的聊天记录里存了几条消息（库还没建出来是 null；先看有没有，免得这一下把空库建出来）。字符串：在页面里跑，不经 TypeScript */
 const storedMessages = async (page: Page): Promise<number | null> =>

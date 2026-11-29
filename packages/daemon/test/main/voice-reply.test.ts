@@ -151,7 +151,7 @@ describe("设置里的参考音色", () => {
   });
 
   // 471：一个角色 = 名字 + 一段录音。给角色换录音、带录音新建角色经接口一步做完，录音存成参考音色（内部名字取角色名）
-  it("给角色换一段录音、带录音新建角色：导入、用上，旧的那段没人用就删；录音转不了回 400、不留东西", async () => {
+  it("给角色换一段录音、带录音新建角色：导入、用上，旧的那段留着（475：录音不自动删）；录音转不了回 400、不留东西", async () => {
     const { url, dataDir } = await startTestDaemon({ reuse: dataDirWithoutReferenceVoices() });
     const listed = (await agentRolesApi.list(url)).body;
     const defaultId = listed.defaultRoleId;
@@ -174,12 +174,12 @@ describe("设置里的参考音色", () => {
     const plain = (await agentRolesApi.create(url, { name: "小周" })).body.roles.find((role) => role.name === "小周")!;
     expect(plain).toMatchObject({ voiceSource: "default", voiceId: firstVoice.id });
 
-    // 默认角色换一段：旧的那段没有别的角色在用，删掉（目录也没了）
+    // 默认角色换一段：旧的那段没有别的角色在用也留着（475：角色和录音只是关联，能给别的角色再用）
     const second = await agentRolesApi.setVoice(url, defaultId, { audio: makeWav(5), referenceText: "换一段新的。" });
     expect(second.status).toBe(200);
     expect(second.body.defaultVoiceId).not.toBe(firstVoice.id);
-    expect(second.body.voices!.map((voice) => voice.id)).not.toContain(firstVoice.id);
-    expect(voiceDirs(dataDir)).not.toContain(firstVoice.id);
+    expect(second.body.voices!.map((voice) => voice.id)).toContain(firstVoice.id);
+    expect(voiceDirs(dataDir)).toContain(firstVoice.id);
 
     // 录音转不了：400，角色不动、不多出录音
     const before = voiceDirs(dataDir).toSorted();
@@ -192,9 +192,9 @@ describe("设置里的参考音色", () => {
     expect(after.roles.some((role) => role.name === "阿珍")).toBe(false);
     expect(voiceDirs(dataDir).toSorted()).toEqual(before);
 
-    // 删角色：它自己的录音没有别的角色在用，一起删
+    // 删角色：它自己的录音也留着（475）
     expect((await agentRolesApi.remove(url, xiaoming.id)).status).toBe(200);
-    expect(voiceDirs(dataDir)).not.toContain(xiaoming.voiceId);
+    expect(voiceDirs(dataDir)).toContain(xiaoming.voiceId);
   });
 
   it("数据目录里早先放好的参考音色（同样的格式）照常列出；没选过时用最早导入的那个", async () => {

@@ -76,6 +76,7 @@ describe("页面本身不带 pdf.js", () => {
     // pdf.js 自己的代码（worker 的消息处理、字体转换）不在页面里
     expect(html).not.toContain("PDFWorker");
     expect(html).not.toContain("FontLoader");
-    expect(html.length).toBeLessThan(4_000_000);
+    // 页面自己的代码在长（0.4.6 时约 403 万字）；pdf.js 打进来一份就多 100 多万字，上限留出页面长的余地、又看得出它被打进来
+    expect(html.length).toBeLessThan(4_500_000);
   }, 120_000);
 });

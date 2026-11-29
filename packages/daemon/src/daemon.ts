@@ -2227,7 +2227,7 @@ export async function startDaemon(options: StartDaemonOptions): Promise<Daemon> 
     const appBrowserTurn = (call: HostToolCall): AppBrowserTurn | undefined => plugins.service(BROWSING)?.appBrowserTurn(call);
     // 远程接手（488，phone-relay/）：agent 在 ego 里遇到验证码、要用户自己登录的页面时，请用户在手机上看着那一页亲手处理
     // （ego_ask_user，和 ego 浏览器同一个口径配：有 bash、找得到 ego-browser）。中转进程直接起真的 ego-browser（先确保 ego lite 开着，
-    // 和 agent 的 shim 共用"正在开"的占位）；卡放进 agent 自己的会话，通知走手机本地提醒的那条路（inbox 频道的临时事件 notify）。
+    // 和 agent 的 shim 共用"正在开"的占位）；卡放进 agent 自己的会话，通知走手机本地通知的那条路（inbox 频道的临时事件 notify）。
     // 网页看、点经网关（phone_relay_*），画面只推给在看的那条连接
     clearPhoneRelayScripts(layout.phoneRelay);
     registry.register(phoneRelayCardType());
