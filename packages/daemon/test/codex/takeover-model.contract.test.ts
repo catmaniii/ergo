@@ -95,7 +95,7 @@ describe("接管时会话原来的模型用不了", () => {
     expect(history.modelSwitch).toEqual({ from: RETIRED, to: "gpt-6.1-sol" });
     expect(history.items.map((item) => item.kind)).toEqual(["user", "agent"]);
     expect(takeoverNote(history, forked.sessionId, "t-old")).toBe(
-      "分叉了一份 Codex 会话「记账本导出」来接管（原会话不动）：工作目录 D:\\work。管着期间只有这里写这一份；要回终端里用，先在 ⚙ 里交还。这段会话原来的模型 gpt-5.2-codex 现在用不了，这里改用 gpt-6.1-sol",
+      "分叉了一份 Codex 会话「记账本导出」来接管（原会话不动）：工作目录 D:\\work。管着期间只有这里写这一份；要回终端里用，先在 ⚙ 里交还。这段会话原来的模型 gpt-5.2-codex 现在用不了，这里改用 gpt-6.1-sol；它不支持再交还给终端接着用（Codex 不让一段会话中途换模型），就在这里接着用",
     );
 
     const server = new FakeCodexServer({ ...ACCOUNT, store, turns: [[{ kind: "echo" }]] });

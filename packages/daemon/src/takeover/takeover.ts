@@ -509,7 +509,7 @@ export function preludeEvents(input: {
     ? t("takeover.note.forked", { runtime: runtimeTitle, title: session.title, where })
     : t("takeover.note.taken", { runtime: runtimeTitle, title: session.title, where });
   const model = history?.modelSwitch;
-  const text = model ? t("takeover.note.withModel", { note: taken, from: model.from, to: model.to }) : taken;
+  const text = model ? t("takeover.note.withModel", { note: taken, from: model.from, to: model.to, runtime: runtimeTitle }) : taken;
   push("system", [{ type: "text", text }], false);
   return events;
 }
