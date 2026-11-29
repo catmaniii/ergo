@@ -151,6 +151,14 @@ describe.runIf(process.platform === "win32")("孤儿进程回收", () => {
     expect(daemon.agents.live()).toContainEqual({ agentId: "orphan-test", pid: agent.pid });
   }, 30_000);
 
+  it("491：一次性子进程（读会话、分叉、改写会话、模型探查……）和它起的进程跑着时不当孤儿回收，跑完照常交回结果", async () => {
+    const { daemon } = await startTestDaemon({ config: { agents: { orphanSweepSeconds: 0.2 } } });
+    const entry = path.join(import.meta.dirname, "..", "fixtures", "slow-one-shot.mjs");
+    // 修之前：回收每 0.2 秒一轮，一次性子进程不在任何 agent 下面，第一轮就连同孙进程一起结束，报"子进程退出了，没有结果"
+    const result = await daemon.agents.runOneShot<{ grandchildExit: number | null }>(entry, { waitMs: 1500 }, "慢的一次性子进程", 20_000);
+    expect(result).toEqual({ grandchildExit: 0 });
+  }, 30_000);
+
   it("还在跑的通用 bash：管道各段、bash 脚本（Git Bash 交接后 Windows 父进程已退）不当孤儿回收，跑完拿到完整输出", async () => {
     const { daemon } = await startTestDaemon({ config: { agents: { orphanSweepSeconds: 0.2 } } });
     const { agent, log } = spawnTestAgent(daemon, {

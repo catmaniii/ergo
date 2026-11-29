@@ -1097,11 +1097,25 @@ export function createAgentManager(options: AgentManagerOptions): AgentManager {
 
   // 孤儿回收：只在有 Job 对象（Windows）时。还在跑的工具调用期间起的进程先不杀，ego lite 的进程一律不杀（见 orphans.ts）
   const job = options.job;
+  /**
+   * 正在跑的一次性子进程（读会话、分叉、改写会话、模型探查、缩小图片、另起生成）：也在 Job 里，可不在任何 agent 下面，
+   * 跑着时算作回收的根（它和它起的进程——比如 Codex 的 app-server——不当孤儿结束；491：修之前跑过一轮回收的就被结束，报"没有结果"）
+   */
+  const oneShots = new Set<number>();
+  const oneShotJob = job && {
+    assign(pid: number) {
+      job.assign(pid);
+      oneShots.add(pid);
+    },
+    release(pid: number) {
+      oneShots.delete(pid);
+    },
+  };
   const sweepScope = (): SweepScope => {
     const entries = [...live].filter((e) => e.pid !== undefined);
     const busy = entries.flatMap((e) => (e.busySince === undefined ? [] : [e.busySince]));
     return {
-      roots: new Set(entries.map((e) => e.pid!)),
+      roots: new Set([...entries.map((e) => e.pid!), ...oneShots]),
       ...(busy.length === 0 ? {} : { busySince: Math.min(...busy) }),
       keepDirs: options.keepProcessDirs?.() ?? [],
     };
@@ -1155,7 +1169,7 @@ export function createAgentManager(options: AgentManagerOptions): AgentManager {
       // @i18n-ignore-end
       return runSessionRewrite(
         { ...request, sessionDir: agentSessionDir(layout, agentId) },
-        { env: buildChildEnv(options.parentEnv, {}), job: options.job, onLog: (line) => log(`[改写会话 ${agentId}] ${line}`) },
+        { env: buildChildEnv(options.parentEnv, {}), job: oneShotJob, onLog: (line) => log(`[改写会话 ${agentId}] ${line}`) },
       );
     },
     async clearSessions(agentId, stamp) {
@@ -1171,16 +1185,16 @@ export function createAgentManager(options: AgentManagerOptions): AgentManager {
       // 自定义（OpenAI 兼容）服务商：列它的模型、测它的连通性都得先让子进程登记这个 provider
       const custom = options.customProvider?.();
       const probe = custom === undefined || request.custom !== undefined ? request : { ...request, custom };
-      return runModelProbe(probe, { env: buildChildEnv(options.parentEnv, { [CHILD_LANGUAGE_ENV]: activeLanguage() }), job: options.job, onLog: (line) => log(`[模型探查] ${line}`) });
+      return runModelProbe(probe, { env: buildChildEnv(options.parentEnv, { [CHILD_LANGUAGE_ENV]: activeLanguage() }), job: oneShotJob, onLog: (line) => log(`[模型探查] ${line}`) });
     },
     thumbnails(request) {
-      return runThumbnails(request, { env: buildChildEnv(options.parentEnv, {}), job: options.job, onLog: (line) => log(`[缩小图片] ${line}`) });
+      return runThumbnails(request, { env: buildChildEnv(options.parentEnv, {}), job: oneShotJob, onLog: (line) => log(`[缩小图片] ${line}`) });
     },
     runOneShot(entry, request, label, timeoutMs) {
       return runOneShotChild(entry, request, label, timeoutMs, {
         // 组件区：插件的一次性子进程（Claude Code 列会话）要用装在那里的 SDK
         env: buildChildEnv(options.parentEnv, { [CHILD_LANGUAGE_ENV]: activeLanguage(), [COMPONENTS_DIR_ENV]: layout.components }),
-        job: options.job,
+        job: oneShotJob,
         onLog: (line) => log(`[${label}] ${line}`),
       });
     },
@@ -1191,7 +1205,7 @@ export function createAgentManager(options: AgentManagerOptions): AgentManager {
       const result = await runRecordedGeneration(generation, {
         // 没写成的原因按现在的语言写
         env: buildChildEnv(options.parentEnv, { [CHILD_LANGUAGE_ENV]: activeLanguage() }),
-        job: options.job,
+        job: oneShotJob,
         onLog: (line) => log(`[另起生成 ${ledger.agentId}] ${line}`),
         timeoutMs: limits.modelCallMs,
       });
