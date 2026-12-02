@@ -485,10 +485,18 @@ export function quoteArg(arg: string): string {
 }
 
 /**
- * 起一个和这条命令断开的常驻进程（隐藏的窗口），回 pid。经 PowerShell 的 Start-Process（ShellExecute）起：
+ * 起一个和这条命令断开的常驻进程（隐藏的窗口），回 pid。Windows 上经 PowerShell 的 Start-Process（ShellExecute）起：
  * Node 自己的 spawn 会把可继承的句柄（比如调用方接在 ergo 的输出上的管道）一并传给它，常驻进程不退，调用方就一直等不到输出结束
  */
 export function spawnDetachedHidden(file: string, args: readonly string[], cwd: string, env: NodeJS.ProcessEnv): number {
+  // Linux 上没有 PowerShell：自己一个会话、不接任何输出（Node 只把 stdio 交给子进程，别的句柄带 CLOEXEC 不会漏过去）
+  if (process.platform !== "win32") {
+    const child = spawn(file, args, { cwd, env, detached: true, stdio: "ignore" });
+    child.on("error", () => {}); // 起不来时 pid 是 undefined，下面就报；不让 error 事件没人接
+    child.unref();
+    if (child.pid === undefined) throw new Error(`spawn ${file}`);
+    return child.pid;
+  }
   const lit = (s: string) => `'${s.replace(/'/g, "''")}'`;
   const script = `$p = Start-Process -FilePath ${lit(file)} -ArgumentList ${lit(args.map(quoteArg).join(" "))} -WorkingDirectory ${lit(cwd)} -WindowStyle Hidden -PassThru; [Console]::Out.Write($p.Id)`;
   const r = spawnSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", script], { env, encoding: "utf8", windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });

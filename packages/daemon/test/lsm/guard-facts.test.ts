@@ -154,7 +154,8 @@ describe("受保护的进程", () => {
       svcDataDir: dir,
       env: {},
       selfPid: 4242,
-      selfExe: "C:\\apps\\node\\node.exe",
+      // 按这台机器的路径写法取文件名（Linux 上反斜杠是文件名里的字符）
+      selfExe: path.join(dir, "node", "node.exe"),
       snapshot: () => {
         throw new Error("no snapshot");
       },
