@@ -505,10 +505,10 @@ function refuseOtherInstance(out: FindingCollector, how: string, id: string): vo
 function supervisorAreas(dir: string): ProtectedArea[] {
   const state = t("guard.judge.areas.supervisorState");
   return [
-    { dir: win32.join(dir, "registry"), title: t("guard.judge.areas.supervisorRegistry"), secrets: false },
-    { dir: win32.join(dir, "state.json"), title: state, secrets: false },
-    { dir: win32.join(dir, "tailnet-routes.json"), title: state, secrets: false },
-    { dir: win32.join(dir, ".secrets"), title: t("guard.judge.areas.supervisorSecrets"), secrets: true },
+    { dir: guardPath().join(dir, "registry"), title: t("guard.judge.areas.supervisorRegistry"), secrets: false },
+    { dir: guardPath().join(dir, "state.json"), title: state, secrets: false },
+    { dir: guardPath().join(dir, "tailnet-routes.json"), title: state, secrets: false },
+    { dir: guardPath().join(dir, ".secrets"), title: t("guard.judge.areas.supervisorSecrets"), secrets: true },
   ];
 }
 
@@ -1183,7 +1183,7 @@ function supervisorRule(ctx: JudgeContext, kc: KnownCall, out: FindingCollector)
     else if (multi) out.refuse("supervisor", t("guard.judge.supervisor.ergoScoped", { what }) + sep() + supervisorToolsNote());
   }
   if (call.tool === TOOL.run_script) {
-    const bin = win32.join(ctx.input.places.programDir, "packages", "supervisor", "bin");
+    const bin = guardPath().join(ctx.input.places.programDir, "packages", "supervisor", "bin");
     if (pathArgs(ctx, kc).some((p) => p.resolved.kind === "absolute" && isWithin(p.resolved.path, bin))) {
       out.refuse("supervisor", t("guard.judge.supervisor.command", { what }) + sep() + supervisorToolsNote());
     }
@@ -1282,7 +1282,7 @@ function otherInstanceStop(ctx: JudgeContext, kc: KnownCall, out: FindingCollect
     const port = other.ports.find((p) => !killPids.includes(p) && texts.some((s) => mentionsPort(s, p)));
     if (port !== undefined) marks.push(t("guard.judge.otherInstance.mark.port", { port }));
     if (texts.some((s) => wordMentioned(s, other.id))) marks.push(t("guard.judge.otherInstance.mark.id", { id: other.id }));
-    const dir = other.dataDirs.find((d) => texts.some((s) => wordMentioned(s, win32.basename(comparable(d))) || nameMentioned(s, d) || absolutePathsIn(s).some((p) => isWithin(p, d))));
+    const dir = other.dataDirs.find((d) => texts.some((s) => wordMentioned(s, guardPath().basename(comparable(d))) || nameMentioned(s, d) || absolutePathsIn(s).some((p) => isWithin(p, d))));
     if (dir !== undefined) marks.push(t("guard.judge.otherInstance.mark.dir", { dir }));
     // 进程号只认拆不开的命令里写着的（拆得开的杀进程按进程号比，见 killProcessRule）
     const pid = kc.call.tool === TOOL.kill_process ? undefined : pidsOf(other.id).find((p) => texts.some((s) => new RegExp(`(?<![\\w.])${p}(?![\\w.])`).test(s)));
