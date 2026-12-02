@@ -62,7 +62,8 @@ describe("这个仓库的发布包依赖", () => {
   const closure = runtimeClosure(REPO);
   const names = closure.keys.map(packageNameOf);
 
-  it("运行时要的都在（pi、向量模型的运行库、koffi、sharp、服务管家的 yaml / ws）", () => {
+  // 发布包只做 Windows x64：koffi、sharp 的 win32-x64 原生包只在 Windows 上装得上
+  it.runIf(process.platform === "win32")("运行时要的都在（pi、向量模型的运行库、koffi、sharp、服务管家的 yaml / ws）", () => {
     for (const n of [`${PI}/pi-coding-agent`, `${PI}/pi-ai`, "onnxruntime-node", "@huggingface/transformers", "koffi", "@koromix/koffi-win32-x64", "sharp", "@img/sharp-win32-x64", "yaml", "ws", "typebox"]) {
       expect(names).toContain(n);
     }
@@ -74,7 +75,7 @@ describe("这个仓库的发布包依赖", () => {
     for (const n of ["vite", "vitest", "typescript", "oxlint", "react", "react-dom", "@vitejs/plugin-react", "playwright"]) expect(names).not.toContain(n);
   });
 
-  it("复制过去的原生库只有 Windows x64 的", () => {
+  it.runIf(process.platform === "win32")("复制过去的原生库只有 Windows x64 的", () => {
     const natives: string[] = [];
     for (const key of closure.keys) {
       const walk = (dir: string, rel: string) => {

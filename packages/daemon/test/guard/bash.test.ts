@@ -197,6 +197,18 @@ describe("写到别处的选项也看得到", () => {
     for (const command of ["schtasks /create /tn x /tr calc.exe /sc daily", "sc config svc start= auto", "crontab -e", "netsh advfirewall set allprofiles state off"]) {
       expect({ command, categories: taskJudge(command).categories }).toEqual({ command, categories: ["account_security"] });
     }
+    // Linux 上的同类：systemd-run 起的进程不在二狗的 Job 里、二狗停了还在；用户服务没登录也跑；防火墙、内核参数、挂载
+    for (const command of [
+      "systemd-run --user --on-calendar=daily node job.js",
+      "systemctl --user enable --now x.service",
+      "loginctl enable-linger",
+      "ufw disable",
+      "iptables -F",
+      "sysctl -w net.ipv4.ip_forward=1",
+      "mount -o remount,rw /boot",
+    ]) {
+      expect({ command, categories: taskJudge(command).categories }).toEqual({ command, categories: ["account_security"] });
+    }
     expect(tools("msiexec /i app.msi")).toEqual(["install_global"]);
   });
 

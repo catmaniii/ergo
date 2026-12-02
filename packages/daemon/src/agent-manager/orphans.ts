@@ -54,10 +54,16 @@ export function reapable(orphans: readonly number[], createdAt: ReadonlyMap<numb
 /**
  * 孤儿里哪些是 ego lite 的进程（纯函数）：可执行文件的完整路径在 keepDirs 下的；取不到完整路径的按名字（ego.exe、ego-browser.exe）
  */
-export function egoProcesses(orphans: readonly number[], imageOf: ReadonlyMap<number, string>, exeOf: ReadonlyMap<number, string>, keepDirs: readonly string[]): number[] {
+export function egoProcesses(
+  orphans: readonly number[],
+  imageOf: ReadonlyMap<number, string>,
+  exeOf: ReadonlyMap<number, string>,
+  keepDirs: readonly string[],
+  platform: NodeJS.Platform = process.platform,
+): number[] {
   return orphans.filter((pid) => {
     const image = imageOf.get(pid);
-    return image === undefined ? isEgoProgramName(exeOf.get(pid) ?? "") : isUnderDirs(image, keepDirs);
+    return image === undefined ? isEgoProgramName(exeOf.get(pid) ?? "") : isUnderDirs(image, keepDirs, platform);
   });
 }
 

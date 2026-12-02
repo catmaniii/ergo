@@ -7,6 +7,9 @@ import { describe, expect, test } from "vitest";
 import { BUILTIN_TOOL_REGISTRY, type GuardInput, judgeToolCall, replacedPaths, type ToolCall } from "../../src/guard/index.ts";
 import { charterMarkdown, ensureProjectRecords, isAutoVersioned, preserveVersions, projectRecordsPaths } from "../../src/projects/records.ts";
 import { makeTempDir } from "../helpers/temp-dir.ts";
+import { judgeHostPaths } from "../helpers/host-guard-paths.ts";
+
+judgeHostPaths();
 
 const AT = "2026-10-08T10:00:00.000+08:00";
 

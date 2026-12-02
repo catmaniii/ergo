@@ -1,0 +1,36 @@
+# ergo.service：Linux 上二狗的守护进程，由 systemd 用户服务起（不经服务管家）。
+#
+# 这是单元文件的**示例**。复制一份到 ~/.config/systemd/user/ergo.service，把下面两个占位符换成本机的值，然后：
+#   systemctl --user daemon-reload
+#   systemctl --user enable --now ergo
+#   loginctl enable-linger "$USER"     # 没登录（开机、SSH 断了）也跑；有的系统要 sudo
+# 看日志：journalctl --user -u ergo -f。停：systemctl --user stop ergo（守护进程收到 SIGTERM 优雅停止）。
+#
+#   <仓库路径>  主分支的检出目录。源码靠 Node 的类型剥离直接跑，Web UI 用的是 npm run build:web 的构建产物。
+#   <Node 路径> 一份 Node 22（≥22.19，大版本跟着 pi 走，见 ADR-0031）的 node 的绝对路径，不用 PATH 上的。
+#
+# 入口是 systemd-main.ts：Windows 上服务管家注入的模型 key，这里由它从数据目录的密钥区读进环境（填过才有），再加载 main.ts。
+# Delegate=yes：守护进程自己的 cgroup 归它管，agent 和工具起的进程才能整组清理（Job，packages/daemon/src/process/cgroup-job.ts）；
+# 不写的话守护进程照常跑，起动时记一句"没有 Job 对象"。
+# 本机端口 8810、外网端口 8811 是配置里 ports 的默认值；手机经 Tailscale 连时接外网端口 8811（docs/user-guide/mobile.md）。
+
+[Unit]
+Description=ergo daemon
+After=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=<仓库路径>
+ExecStart=<Node 路径> <仓库路径>/packages/daemon/src/systemd-main.ts
+# 数据目录：不写是主目录下的 .ergo
+#Environment=ERGO_DATA_DIR=%h/.ergo
+Restart=on-failure
+RestartSec=5
+# 起动一直失败（端口被占……）时重起的间隔逐步拉长到 10 分钟，不一直每 5 秒空转（RestartSteps 要 systemd 254 或更新的）
+RestartSteps=10
+RestartMaxDelaySec=10min
+Delegate=yes
+TimeoutStopSec=30
+
+[Install]
+WantedBy=default.target

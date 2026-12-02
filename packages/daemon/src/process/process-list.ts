@@ -1,9 +1,12 @@
 // @i18n-ignore-file log：底层出错的说明只进日志（给开发者看）
-// 本机进程的父子关系和创建时间（只在 Windows 上有，孤儿回收用）：CreateToolhelp32Snapshot 拍一张进程快照，
+// 本机进程的父子关系和创建时间（孤儿回收用）：Windows 上 CreateToolhelp32Snapshot 拍一张进程快照，
 // 读出每个进程的父进程 id 和可执行文件名；创建时间按需用 GetProcessTimes 取，占的内存按需用 K32GetProcessMemoryInfo 取（439 体检"二狗占的内存"），
 // 可执行文件的完整路径按需用 QueryFullProcessImageNameW 取（466：孤儿回收认出 ego lite 的进程、体检看 ego lite 在不在跑），
 // 进程在哪个会话按需用 ProcessIdToSessionId 取（466：替 agent 打开 ego lite 前先看用户的桌面外壳 explorer.exe 和自己在不在同一个会话）。
 // 用 koffi 直接调 kernel32（和 job-object.ts 一样）。
+// Linux 上读 /proc：父进程 id 和启动时刻在 /proc/<pid>/stat，可执行文件名取 /proc/<pid>/exe 的文件名（读不了的用 comm）。
+import fs from "node:fs";
+import path from "node:path";
 import koffi from "koffi";
 
 const TH32CS_SNAPPROCESS = 0x2;
@@ -77,8 +80,88 @@ export interface ProcessEntry {
   exe: string;
 }
 
+/** /proc/<pid>/stat 里 comm 之后的字段（comm 带括号、里面可能有空格和括号，按最后一个右括号切）；读不了是 undefined */
+function procStat(pid: number): { comm: string; fields: string[] } | undefined {
+  try {
+    const text = fs.readFileSync(`/proc/${pid}/stat`, "utf8");
+    const open = text.indexOf("(");
+    const close = text.lastIndexOf(")");
+    if (open < 0 || close < open) return undefined;
+    // fields[0] 是 state（第 3 项），fields[1] 是 ppid（第 4 项），fields[19] 是 starttime（第 22 项）
+    return { comm: text.slice(open + 1, close), fields: text.slice(close + 2).split(" ") };
+  } catch {
+    return undefined;
+  }
+}
+
+function linuxSnapshot(): Map<number, ProcessEntry> {
+  const processes = new Map<number, ProcessEntry>();
+  for (const name of fs.readdirSync("/proc")) {
+    if (!/^\d+$/.test(name)) continue;
+    const pid = Number(name);
+    const stat = procStat(pid);
+    if (!stat) continue;
+    let exe = stat.comm;
+    try {
+      exe = path.basename(fs.readlinkSync(`/proc/${pid}/exe`));
+    } catch {
+      // 别的用户的、内核线程：用 comm（最多 15 个字符）
+    }
+    processes.set(pid, { parent: Number(stat.fields[1]), exe });
+  }
+  return processes;
+}
+
+/** Linux 上可执行文件的完整路径：/proc/<pid>/exe 指向的文件（别的用户的、内核线程读不了，不在结果里） */
+function linuxImagePaths(pids: readonly number[]): Map<number, string> {
+  const result = new Map<number, string>();
+  for (const pid of pids) {
+    try {
+      result.set(pid, fs.readlinkSync(`/proc/${pid}/exe`));
+    } catch {
+      // 已经退出、没权限
+    }
+  }
+  return result;
+}
+
+/** 每秒的时钟滴答数（/proc 里的 starttime 按它算）；几乎所有 Linux 都是 100 */
+const CLOCK_TICKS = 100;
+
+/**
+ * Linux 上一个进程的身份：这次开机的编号（/proc/sys/kernel/random/boot_id）加上它从开机起算的启动时刻（/proc/<pid>/stat 的 starttime）。
+ * 不随墙上时钟变（树莓派没有实时时钟，联网后 NTP 一拨就是几个小时，按时钟换算的启动时间会跟着跳）；换一次开机、换一个进程就不同。
+ * 进程不在、读不了是 undefined
+ */
+export function linuxProcessIdentity(pid: number): string | undefined {
+  const ticks = procStat(pid)?.fields[19];
+  if (ticks === undefined || !/^\d+$/.test(ticks)) return undefined;
+  try {
+    return `${fs.readFileSync("/proc/sys/kernel/random/boot_id", "utf8").trim()}:${ticks}`;
+  } catch {
+    return undefined;
+  }
+}
+
+function linuxCreationTimes(pids: readonly number[]): Map<number, number> {
+  const times = new Map<number, number>();
+  let bootedAt: number;
+  try {
+    // 开机时刻 = 现在 − 开机以来的秒数（/proc/uptime 精确到百分之一秒；/proc/stat 的 btime 只到秒）
+    bootedAt = Date.now() - Number(fs.readFileSync("/proc/uptime", "utf8").split(" ")[0]) * 1000;
+  } catch {
+    return times;
+  }
+  for (const pid of pids) {
+    const ticks = Number(procStat(pid)?.fields[19]);
+    if (Number.isFinite(ticks)) times.set(pid, Math.round(bootedAt + (ticks / CLOCK_TICKS) * 1000));
+  }
+  return times;
+}
+
 /** 本机全部进程：进程 id → 父进程 id、可执行文件名 */
 export function processSnapshot(): Map<number, ProcessEntry> {
+  if (process.platform === "linux") return linuxSnapshot();
   const api = load();
   const snapshot = Number(api.CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0));
   if (snapshot === INVALID_HANDLE_VALUE || snapshot === 0) throw new Error(`CreateToolhelp32Snapshot 失败，错误码 ${api.GetLastError()}`);
@@ -106,6 +189,7 @@ export function parentProcessIds(): Map<number, number> {
  * 这些进程的创建时间（Unix 毫秒，和 Date.now() 同一个系统时钟）。打不开的（已经退出、没权限）不在结果里
  */
 export function processCreationTimes(pids: readonly number[]): Map<number, number> {
+  if (process.platform === "linux") return linuxCreationTimes(pids);
   const api = load();
   const times = new Map<number, number>();
   const creation = Buffer.alloc(8);
@@ -175,6 +259,7 @@ const IMAGE_PATH_CHARS = 32_768;
 
 /** 这些进程的可执行文件的完整路径（C:\…\ego.exe）。打不开的（已经退出、没权限）不在结果里 */
 export function processImagePaths(pids: readonly number[]): Map<number, string> {
+  if (process.platform === "linux") return linuxImagePaths(pids);
   const api = load();
   const result = new Map<number, string>();
   const buffer = Buffer.alloc(IMAGE_PATH_CHARS * 2);

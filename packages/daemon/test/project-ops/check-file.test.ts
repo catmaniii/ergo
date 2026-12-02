@@ -190,7 +190,8 @@ const run = (args: string[]) =>
   });
 
 describe("命令行：npm run check:ops", () => {
-  it("过了 0；没过 1，原因写在输出里；用法不对、读不了、不是 JSON、地址不是本机都是 2", async () => {
+  // 一条用例起十次命令行进程：慢机器上（树莓派一次约 4 秒）超过默认的 30 秒，超时放宽
+  it("过了 0；没过 1，原因写在输出里；用法不对、读不了、不是 JSON、地址不是本机都是 2", { timeout: 120_000 }, async () => {
     const dir = makeTempDir();
     const file = (name: string, content: string) => {
       const p = path.join(dir, name);

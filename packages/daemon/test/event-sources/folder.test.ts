@@ -11,6 +11,9 @@ import { realPathOf } from "../../src/util/real-path.ts";
 import { ManualClock } from "../helpers/clock.ts";
 import { waitUntil } from "../helpers/process.ts";
 import { makeTempDir } from "../helpers/temp-dir.ts";
+import { judgeHostPaths } from "../helpers/host-guard-paths.ts";
+
+judgeHostPaths();
 
 const SETTLE = 300;
 const RETRY = 5_000;
@@ -152,7 +155,7 @@ describe("不许监视的地方", () => {
     expect(check(file)[0]).toContain("这不是文件夹");
   });
 
-  it("换个写法绕不过去：大小写不同、尾斜杠、绕一圈的写法、UNC 和设备路径、目录联接指进去的", () => {
+  it.runIf(process.platform === "win32")("换个写法绕不过去：大小写不同、尾斜杠、绕一圈的写法、UNC 和设备路径、目录联接指进去的", () => {
     const parent = folderOf("ergo-forbid-bypass-");
     const data = path.join(parent, "Data");
     const secrets = path.join(data, "Secrets");
@@ -181,6 +184,33 @@ describe("不许监视的地方", () => {
     // 联接指到数据目录的上一级：含子文件夹时里面有数据目录；不含子文件夹的可以
     const up = path.join(outside, "上一级");
     fs.symlinkSync(parent, up, "junction");
+    expect(check(up, { recursive: true })[0]).toContain("它里面有二狗的数据目录");
+    expect(check(up)).toEqual([]);
+  });
+
+  it.runIf(process.platform === "linux")("Linux 上换个写法也绕不过去：尾斜杠、绕一圈的写法、双斜杠、符号链接指进去的", () => {
+    const parent = folderOf("ergo-forbid-bypass-");
+    const data = path.join(parent, "Data");
+    const secrets = path.join(data, "Secrets");
+    fs.mkdirSync(secrets, { recursive: true });
+    const h = harness(makeTempDir("ergo-state-"), [
+      { dir: secrets, title: "数据目录的密钥区" },
+      { dir: data, title: "二狗的数据目录" },
+    ]);
+    const check = (folder: string, extra: Record<string, string | boolean> = {}) => h.source.check(subscription(folder, ["added"], extra).trigger);
+    expect(check(`${secrets}/`)[0]).toContain("它在数据目录的密钥区里");
+    expect(check(`${parent}/Data/../Data/Secrets/`)[0]).toContain("它在数据目录的密钥区里");
+    expect(check(`${parent}//Data///Secrets`)[0]).toContain("它在数据目录的密钥区里");
+    // 大小写不同在 Linux 上是另一个目录（不存在）
+    expect(check(secrets.toUpperCase())[0]).toContain("文件夹不在");
+    // 符号链接：外面一个链接指到密钥区（真实路径、目录的身份都在里面）
+    const outside = folderOf("ergo-forbid-link-");
+    const link = path.join(outside, "看着像普通文件夹");
+    fs.symlinkSync(secrets, link);
+    expect(check(link)[0]).toContain("它在数据目录的密钥区里");
+    // 链接指到数据目录的上一级：含子文件夹时里面有数据目录；不含子文件夹的可以
+    const up = path.join(outside, "上一级");
+    fs.symlinkSync(parent, up);
     expect(check(up, { recursive: true })[0]).toContain("它里面有二狗的数据目录");
     expect(check(up)).toEqual([]);
   });

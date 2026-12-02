@@ -14,6 +14,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import type { BackupRunner } from "@ergo/protocol";
 import type { DataDirLayout } from "../config/data-dir.ts";
 import { processRunning } from "../process/pid-file.ts";
+import { linuxProcessIdentity } from "../process/process-list.ts";
 
 export const BACKUP_LOCK_FILE = "backup.lock";
 /** 后来的最多等这么久（第一次往同步目录写全部大文件可能要很久） */
@@ -28,6 +29,8 @@ export interface BackupLockOwner {
   pid: number;
   /** 那个进程的启动时间（ISO）：进程号被复用时对不上 */
   processStartedAt: string;
+  /** 那个进程的身份（Linux 上有，和 pid 文件一样：不随时钟跳） */
+  processIdentity?: string;
   by: BackupRunner;
   /** 从什么时候起拿着（协议时间） */
   since: string;
@@ -37,13 +40,21 @@ export const backupLockFile = (layout: Pick<DataDirLayout, "backups">): string =
 
 /** 这个进程的启动时间（和 pid 文件同一种算法：现在减去已经运行了多久） */
 const PROCESS_STARTED_AT = new Date(Date.now() - process.uptime() * 1000).toISOString();
+/** 这个进程的身份（Linux 上） */
+const PROCESS_IDENTITY = process.platform === "linux" ? linuxProcessIdentity(process.pid) : undefined;
 
 /** 读锁文件；没有、读不懂是 undefined */
 export function readLockOwner(file: string): BackupLockOwner | undefined {
   try {
     const value = JSON.parse(fs.readFileSync(file, "utf8")) as Partial<BackupLockOwner>;
     if (typeof value.pid === "number" && typeof value.processStartedAt === "string" && (value.by === "daemon" || value.by === "script") && typeof value.since === "string") {
-      return { pid: value.pid, processStartedAt: value.processStartedAt, by: value.by, since: value.since };
+      return {
+        pid: value.pid,
+        processStartedAt: value.processStartedAt,
+        ...(typeof value.processIdentity === "string" ? { processIdentity: value.processIdentity } : {}),
+        by: value.by,
+        since: value.since,
+      };
     }
   } catch {
     // 没有锁，或者刚建出来还没写完
@@ -54,7 +65,7 @@ export function readLockOwner(file: string): BackupLockOwner | undefined {
 /** 锁的主人还活着（自己这个进程也算） */
 function ownerAlive(owner: BackupLockOwner): boolean {
   if (owner.pid === process.pid) return owner.processStartedAt === PROCESS_STARTED_AT;
-  return processRunning({ pid: owner.pid, startedAt: owner.processStartedAt });
+  return processRunning({ pid: owner.pid, startedAt: owner.processStartedAt, ...(owner.processIdentity === undefined ? {} : { identity: owner.processIdentity }) });
 }
 
 /** 现在拿着锁、而且还活着的那一份；没有锁、主人已经不在了是 undefined */
@@ -148,7 +159,13 @@ export async function acquireBackupLock(options: AcquireBackupLockOptions): Prom
   let waitingFor: string | undefined;
   for (;;) {
     signal?.throwIfAborted();
-    const mine: BackupLockOwner = { pid: process.pid, processStartedAt: PROCESS_STARTED_AT, by: options.by, since: options.nowIso() };
+    const mine: BackupLockOwner = {
+      pid: process.pid,
+      processStartedAt: PROCESS_STARTED_AT,
+      ...(PROCESS_IDENTITY === undefined ? {} : { processIdentity: PROCESS_IDENTITY }),
+      by: options.by,
+      since: options.nowIso(),
+    };
     const attempt = tryAcquire(file, mine);
     if (attempt.kind === "held") {
       return {

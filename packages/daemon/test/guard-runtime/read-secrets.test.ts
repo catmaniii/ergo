@@ -7,6 +7,9 @@ import { BUILTIN_TOOL_REGISTRY, judgeToolCall, type GuardAgent, type GuardInput,
 import { createReadSecrets, scopeOf } from "../../src/guard-runtime/read-secrets.ts";
 import { makeTempDir } from "../helpers/temp-dir.ts";
 import { fakeSecret, pemBegin, pemEnd } from "../helpers/fake-secrets.ts";
+import { judgeHostPaths } from "../helpers/host-guard-paths.ts";
+
+judgeHostPaths();
 
 function maintainer(cwd: string): GuardAgent {
   return { kind: "maintainer", agentId: "m-1", cwd, toolkit: { bash: true, network: true }, projectRecords: [], workingDirs: [cwd] };

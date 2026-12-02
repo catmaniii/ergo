@@ -11,6 +11,9 @@ import { AUTHORIZED_FOLDERS_BLOCK_ID, agentFoldersBlock, foldersContribution } f
 import { openLocalFolders } from "../../src/folders/local-folders.ts";
 import { QuickActionRegistry } from "../../src/quick-actions/index.ts";
 import { makeTempDir } from "../helpers/temp-dir.ts";
+import { judgeHostPaths } from "../helpers/host-guard-paths.ts";
+
+judgeHostPaths();
 
 /** 一份授权的文件夹（临时目录里的 local-folders.json）和登记好的快速动作 */
 function setup() {
@@ -65,7 +68,10 @@ describe("规范化和执行", () => {
     folders.set([pictures]);
     const normalized = action.normalizeChecked({ change: "add", folders: [pictures, downloads] });
     expect(run(normalized.params).summary).toBe(`已授权 1 个文件夹：${downloads}（${pictures} 本来就授权了）。设置 · 目录授权里能看、能改`);
-    expect(rejection(() => action.normalizeChecked({ change: "add", folders: [pictures.toUpperCase()] }))).toBe(`这些文件夹已经授权了：${pictures}`);
+    // 换个大小写：Windows 上是同一个文件夹；Linux 上是另一个（这里不存在）
+    expect(rejection(() => action.normalizeChecked({ change: "add", folders: [pictures.toUpperCase()] }))).toBe(
+      process.platform === "win32" ? `这些文件夹已经授权了：${pictures}` : `这台电脑上没有这个文件夹：${pictures.toUpperCase()}`,
+    );
   });
 
   it("拿掉：要在授权的文件夹里（不分大小写；找不到了的也能拿掉），设置里跟着少一行", () => {

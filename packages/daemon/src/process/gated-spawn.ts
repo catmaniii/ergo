@@ -1,6 +1,6 @@
 // @i18n-ignore-file log：底层出错的说明只进日志（给开发者看）
 // 经闸门进程起一个放进 Job 对象的程序（带类型的 bash 工具的每次调用、每个 MCP 服务进程共用）：
-// 先起闸门（gate-main.ts），放进调用方给的 Job（KILL_ON_JOB_CLOSE、不允许脱离；不是 Windows 时没有）之后，才告诉它要跑什么
+// 先起闸门（gate-main.ts），放进调用方给的 Job（KILL_ON_JOB_CLOSE、不允许脱离；Linux 上是 cgroup；建不了时没有）之后，才告诉它要跑什么
 // （launch），要跑的程序和它起的一切因此都在 Job 里：关掉 Job 整棵进程树一起结束，守护进程怎么死都跟着结束。
 // 不放进 agent 管家的那个 Job：那里按"从活着的 agent 子进程走不到"回收孤儿，守护进程直接起的进程会被当成孤儿。
 import { type ChildProcessWithoutNullStreams, spawn } from "node:child_process";
@@ -22,7 +22,7 @@ export interface GateSpec {
 export interface GatedChild {
   /** 闸门进程：它的 stdout / stderr 就是要跑的程序的（继承句柄）；stdin 在 launch 之后按 GateSpec.stdin 用 */
   child: ChildProcessWithoutNullStreams;
-  /** 这次的 Job 对象（只在 Windows 上有）：调用方结束时关掉它 */
+  /** 这次的 Job 对象（建不了时没有）：调用方结束时关掉它 */
   job: JobObject | undefined;
   /** 放好 Job 之后告诉闸门要跑什么 */
   launch(spec: GateSpec): void;

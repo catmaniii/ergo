@@ -383,7 +383,8 @@ describe("事后核对（第三道：拦不住，只能记录、打断）", () =
       expect(fine.server.callsOf("turn/interrupt")).toHaveLength(0);
     });
 
-    it("和工作目录相同：不多一条记录；盘符大小写、斜杠方向、末尾分隔符、短文件名都不算不同", async () => {
+    // 盘符大小写、斜杠方向、短文件名都是 Windows 上的写法
+    it.runIf(process.platform === "win32")("和工作目录相同：不多一条记录；盘符大小写、斜杠方向、末尾分隔符、短文件名都不算不同", async () => {
       // 系统临时目录常是短文件名（CATMAN~1）：负责人的工作目录照它写，真实路径算同一个
       const cwd = makeTempDir("ergo-codex-same-");
       const same = [cwd, cwd.replaceAll("\\", "/"), `${cwd}\\`, cwd.toUpperCase(), cwd.toLowerCase(), fs.realpathSync.native(cwd)];

@@ -31,7 +31,7 @@ import { startTestDaemon, type StartTestDaemonOptions } from "../helpers/daemon.
 import { TestFrontend } from "../helpers/frontend.ts";
 import { GIT_BASH_SHELL, hasGitBash } from "../helpers/git-bash.ts";
 import { bareRemote, git, head, initRepo, put } from "../helpers/git-repo.ts";
-import { isProcessAlive, waitUntil } from "../helpers/process.ts";
+import { hasJobObjects, isProcessAlive, waitUntil } from "../helpers/process.ts";
 import { saveOrCheckRecording } from "../helpers/recording.ts";
 import { makeTempDir } from "../helpers/temp-dir.ts";
 
@@ -65,7 +65,7 @@ const NODE_PROJECT: Record<string, string> = {
 /** PATH 上排在最前面的一个假的 pnpm（bash 脚本）：把收到的参数一行一个打出来 */
 function fakePackageManagerDir(): string {
   const bin = makeTempDir("ergo-fake-pm-");
-  fs.writeFileSync(path.join(bin, "pnpm"), "#!/bin/sh\nfor a in \"$@\"; do printf 'fake-pm-arg:[%s]\\n' \"$a\"; done\n");
+  fs.writeFileSync(path.join(bin, "pnpm"), "#!/bin/sh\nfor a in \"$@\"; do printf 'fake-pm-arg:[%s]\\n' \"$a\"; done\n", { mode: 0o755 });
   return bin;
 }
 
@@ -301,7 +301,7 @@ describe.skipIf(!hasGitBash)("时序规则和通用 bash 一致", () => {
 });
 
 describe.skipIf(!hasGitBash)("执行失败、超时、进程和环境", () => {
-  it.runIf(process.platform === "win32")(
+  it.runIf(hasJobObjects)(
     "单次调用超过声明的超时（可配置）：管家中止这一轮，工具起的进程（孙进程、孤儿）随这次调用的 Job 一起结束；算执行失败，不进效果日志",
     async () => {
       const pids = makeTempDir("ergo-pids-");

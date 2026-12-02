@@ -9,8 +9,7 @@
 // - 网址是不是二狗自己（本机的、端口是守护进程实际监听的本机端口或外网端口；"发往本机不算对外"的例外不包括它）；
 // - 网址是不是服务管家的管理器（本机的、管理器端口：发往它的不是查询的请求一律拒绝，419）。
 import { t } from "@ergo/protocol";
-import { win32 } from "node:path";
-import { absolutePathsIn, comparable, isWithin, isWithinAny } from "./paths.ts";
+import { absolutePathsIn, comparable, guardPath, guardPathFlavor, guardSep, isWithin, isWithinAny } from "./paths.ts";
 
 /** 一个受保护区域（judge.ts 的 ProtectedArea 同形） */
 export interface RiskArea {
@@ -24,11 +23,15 @@ const WILDCARD = /[*?[]/;
 
 /** 路径里带通配符时，通配符之前的那段目录（第一个带通配符的那一段之前）；不带通配符的是 undefined */
 export function wildcardPrefix(p: string): string | undefined {
-  const { root } = win32.parse(p);
-  const segments = p.slice(root.length).split(/[\\/]+/).filter((s) => s !== "");
+  const { root } = guardPath().parse(p);
+  // POSIX 语义里反斜杠是文件名里的字符，只按 / 分段
+  const segments = p
+    .slice(root.length)
+    .split(guardPathFlavor() === "win32" ? /[\\/]+/ : /\/+/)
+    .filter((s) => s !== "");
   const first = segments.findIndex((s) => WILDCARD.test(s));
   if (first < 0) return undefined;
-  return win32.join(root, ...segments.slice(0, first));
+  return guardPath().join(root, ...segments.slice(0, first));
 }
 
 /**
@@ -50,11 +53,11 @@ export function globCanReach(glob: string, dir: string): boolean {
 
 function segmentsOf(p: string): { root: string; segments: string[] } {
   const c = comparable(p);
-  const { root } = win32.parse(c);
-  return { root, segments: c.slice(root.length).split("\\").filter((s) => s !== "") };
+  const { root } = guardPath().parse(c);
+  return { root, segments: c.slice(root.length).split(guardSep()).filter((s) => s !== "") };
 }
 
-/** 一段带通配符的名字换成正则：* 任意几个字符，? 一个字符，[...] 其中一个；不分大小写 */
+/** 一段带通配符的名字换成正则：* 任意几个字符，? 一个字符，[...] 其中一个；Windows 语义不分大小写 */
 function globSegment(segment: string): RegExp {
   let source = "";
   for (let i = 0; i < segment.length; i++) {
@@ -69,7 +72,7 @@ function globSegment(segment: string): RegExp {
       i = close;
     } else source += c.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   }
-  return new RegExp(`^${source}$`, "i");
+  return new RegExp(`^${source}$`, guardPathFlavor() === "win32" ? "i" : "");
 }
 
 /** 两个目录有没有包含关系（任一方向） */
@@ -127,11 +130,13 @@ export function dataDirMentions(text: string, ctx: MentionContext): Mentions {
 /** 路径里的一段（前后是分隔符、引号、空白，或者开头结尾） */
 const segment = (body: string) => new RegExp(String.raw`(?:^|[\\/'"\s=:])${body}(?=$|[\\/'"\s;,)])`, "i");
 
-/** 数据目录的目录名（`.ergo`）和它的 8.3 短名（`ERGO~1`），作为路径里的一段来认 */
+/** 数据目录的目录名（`.ergo`）和它的 8.3 短名（`ERGO~1`，只有 Windows 有），作为路径里的一段来认 */
 function dataDirNames(dataDir: string): RegExp[] {
-  const base = win32.basename(comparable(dataDir));
+  const base = guardPath().basename(comparable(dataDir));
   if (base.length < 3) return [];
   const escaped = base.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  // Linux 上分大小写，也没有 8.3 短名
+  if (guardPathFlavor() === "posix") return [new RegExp(segment(escaped).source)];
   const short = base.replace(/[^a-z0-9_\-$!#%&@'`^~{}]/gi, "").slice(0, 6).replace(/[.*+?^${}()|[\]\\-]/g, "\\$&");
   return [segment(escaped), ...(short.length > 0 ? [segment(`${short}~\\d+`)] : [])];
 }
@@ -149,8 +154,9 @@ function hasSegment(p: string, names: readonly RegExp[]): boolean {
   return names.some((n) => n.test(p));
 }
 
-/** 把文字里写死的盘符路径、Git Bash 写法去掉（剩下的再看有没有只写了目录名的） */
+/** 把文字里写死的绝对路径（Windows 语义是盘符路径、Git Bash 写法）去掉（剩下的再看有没有只写了目录名的） */
 function stripAbsolutePaths(text: string): string {
+  if (guardPathFlavor() === "posix") return text.replace(/(?<![\w.:\\/~$-])\/[^\s'"\x60<>|,;()[\]{}]*/g, " ");
   return text.replace(/(?<![\w])[a-z]:[\\/][^\s'"\x60<>|,;()[\]{}]*/gi, " ").replace(/(?<![\w.:\\/~-])\/(?:mnt\/|cygdrive\/)?[a-z]\/[^\s'"\x60<>|,;()[\]{}]*/gi, " ");
 }
 

@@ -71,7 +71,7 @@ describe("466：ego lite 的进程一律不杀", () => {
       [6, "chrome.exe"],
     ]);
     // 5：取不到路径、名字是 ego.exe → 留；6：取不到路径、名字不是 → 照旧回收；3：路径在别的目录（名字一样也不算）
-    expect(egoProcesses([1, 2, 3, 4, 5, 6], imageOf, exeOf, dirs)).toEqual([1, 2, 5]);
+    expect(egoProcesses([1, 2, 3, 4, 5, 6], imageOf, exeOf, dirs, "win32")).toEqual([1, 2, 5]);
   });
 
   it("认出来的 ego 进程当根：它下面的进程也留着", () => {
@@ -86,7 +86,7 @@ describe("466：ego lite 的进程一律不杀", () => {
     const job = [10, 20, 21, 22, 30];
     const orphans = findOrphans(job, parentOf, new Set([10]));
     expect(orphans.toSorted()).toEqual([20, 21, 22, 30]);
-    const ego = egoProcesses(orphans, new Map([[20, `${EGO_ROOT}\\Application\\ego.exe`]]), new Map([[20, "ego.exe"], [21, "ego.exe"], [22, "crashpad.exe"], [30, "node.exe"]]), dirs);
+    const ego = egoProcesses(orphans, new Map([[20, `${EGO_ROOT}\\Application\\ego.exe`]]), new Map([[20, "ego.exe"], [21, "ego.exe"], [22, "crashpad.exe"], [30, "node.exe"]]), dirs, "win32");
     // 21 取不到路径、名字是 ego.exe；22 取不到路径但挂在 ego 下面
     expect(findOrphans(job, parentOf, new Set([10, ...ego]))).toEqual([30]);
   });
@@ -116,7 +116,7 @@ describe("466：ego lite 的进程一律不杀", () => {
   });
 });
 
-describe.runIf(process.platform === "win32")("进程快照和创建时间（Windows）", () => {
+describe.runIf(process.platform === "win32" || process.platform === "linux")("进程快照和创建时间（Windows、Linux）", () => {
   it("快照里有父进程号和可执行文件名；创建时间按毫秒（和 Date.now 同一个钟）；不存在的进程取不到", () => {
     const self = processSnapshot().get(process.pid);
     expect(self?.parent).toBe(process.ppid);

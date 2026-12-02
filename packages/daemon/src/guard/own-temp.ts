@@ -17,9 +17,8 @@
 // 认不出的（路径没法确定、没有环境事实、创建时间读不到又没有效果日志的记录）按"已有的"算。
 // 另外，agent 的 bash 的临时目录（工作目录里的 .ergo-tmp，TMPDIR 指到它）里的东西一律算临时文件——不看是谁、什么时候建的，
 // 也不算交付件；真实路径（链接）指到外面的、要删的目录里有链接的不算。秘书没有。
-import { win32 } from "node:path";
 import { wildcardPrefix } from "./bottom-line-risk.ts";
-import { comparable, isWithin, isWithinAny, resolveAgentPath, type ShellEnv } from "./paths.ts";
+import { comparable, guardPath, guardSep, isWithin, isWithinAny, resolveAgentPath, type ShellEnv } from "./paths.ts";
 import type { EffectRecord, FileFact, GuardInput, GuardOwnWork } from "./types.ts";
 
 /** agent 的 bash 的临时目录名：在工作目录里，TMPDIR、TEMP、TMP 指到它（agent-manager/work-temp.ts） */
@@ -61,7 +60,7 @@ export function ownTempTest(input: GuardInput, env: ShellEnv, inScope: (e: Effec
    * 创建时间晚于开始，但删了提交历史就回不来，一律按已有的算
    */
   const isSystemMade = (path: string) =>
-    roots.some((r) => isWithin(path, r) && (comparable(path) === comparable(r) || comparable(win32.relative(r, path)).split("\\").includes(".git")));
+    roots.some((r) => isWithin(path, r) && (comparable(path) === comparable(r) || comparable(guardPath().relative(r, path)).split(guardSep()).includes(".git")));
   /** 一个路径（和它的真实路径）在工作目录里、范围开始之后才有、不是交付件 */
   const fresh = (path: string, fact: Pick<FileFact, "createdAt" | "realPath"> | undefined): boolean => {
     const born = bornAt(path, fact?.createdAt);
@@ -88,7 +87,7 @@ export function ownTempTest(input: GuardInput, env: ShellEnv, inScope: (e: Effec
 
 /** 在 agent 的 bash 的临时目录里（带通配符的按写法看：展开成的都在这个目录下）；真实路径指到外面的、要删的目录里有链接的不算 */
 function workTempTest(workDirs: readonly string[], files: ReadonlyMap<string, FileFact>): (path: string) => boolean {
-  const temps = workDirs.map((d) => win32.join(d, WORK_TEMP_DIR));
+  const temps = workDirs.map((d) => guardPath().join(d, WORK_TEMP_DIR));
   return (path) => {
     if (!isWithinAny(path, temps)) return false;
     const fact = files.get(comparable(path));

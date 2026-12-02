@@ -1,13 +1,13 @@
-// 起动前的两项检查（preflight.ts）：只支持 Windows、Node 版本跟着 pi（ADR-0031，engines.node 写最低要求）。
+// 起动前的两项检查（preflight.ts）：只支持 Windows 和 Linux、Node 版本跟着 pi（ADR-0031，engines.node 写最低要求）。
 // 入口（main.ts）在加载组合根之前做；不对就一句话、不启动。
 import { describe, expect, it } from "vitest";
 import { checkNodeVersion, enginesNode, platformProblem, preflight } from "../src/preflight.ts";
 
 describe("起动前的检查", () => {
-  it("只支持 Windows：别的系统一句话说明不支持（中英都有），Windows 上没问题", () => {
+  it("只支持 Windows 和 Linux：别的系统一句话说明不支持（中英都有），Windows、Linux 上没问题", () => {
     expect(platformProblem("win32")).toBeUndefined();
-    expect(platformProblem("darwin")).toBe("二狗现在只支持 Windows（10 / 11），这台电脑是 macOS，不启动（ergo only runs on Windows for now）。");
-    expect(platformProblem("linux")).toContain("这台电脑是 Linux");
+    expect(platformProblem("linux")).toBeUndefined();
+    expect(platformProblem("darwin")).toBe("二狗现在只支持 Windows（10 / 11）和 Linux，这台电脑是 macOS，不启动（ergo only runs on Windows and Linux for now）。");
     expect(platformProblem("haiku")).toContain("这台电脑是 haiku");
   });
 
@@ -29,7 +29,7 @@ describe("起动前的检查", () => {
     expect(enginesNode()).toBe(">=22.19.0");
     expect(preflight("win32", process.version).problem).toBeUndefined();
     // 不是 Windows 的先说系统
-    expect(preflight("darwin", "v18.0.0").problem).toContain("只支持 Windows");
+    expect(preflight("darwin", "v18.0.0").problem).toContain("只支持 Windows（10 / 11）和 Linux");
     expect(preflight("win32", "v22.0.0").problem).toContain("Node 版本不够");
     expect(preflight("win32", "v26.0.0").notes).toHaveLength(1);
   });

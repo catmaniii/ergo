@@ -6,6 +6,10 @@ import { writeBackupConfig } from "../../src/config/config.ts";
 import { editJsonSection } from "../../src/config/json-text-edit.ts";
 import { makeTempDir } from "../helpers/temp-dir.ts";
 
+/** 原来另存的文件夹：这台机器上的绝对路径（Windows 上带盘符，JSON 里反斜杠转义过） */
+const OLD_SYNC = process.platform === "win32" ? "D:\\旧的\\ergo-backup" : "/旧的/ergo-backup";
+const OLD_SYNC_LINE = `"syncDir": ${JSON.stringify(OLD_SYNC)}`;
+
 /** 故意写得不规整：顶层有手排的缩进、注释不了但能有中文和转义、数组挤在一行、CRLF 换行 */
 const HAND_WRITTEN = [
   "{",
@@ -13,7 +17,7 @@ const HAND_WRITTEN = [
   '    "note": "带 { 花括号 } 和 \\" 引号的字：备份 backup",',
   '    "backup": {',
   '        "time": "04:10",',
-  '        "syncDir": "D:\\\\旧的\\\\ergo-backup",',
+  `        ${OLD_SYNC_LINE},`,
   '        "schedule": "internal",',
   '        "future": [1,  2,   3]',
   "    },",
@@ -46,11 +50,11 @@ describe("改 JSON 文本里的一节（editJsonSection）", () => {
 
   it("去掉一个键：前后的逗号收拾好，第一个、中间、最后一个都行", () => {
     const first = editJsonSection(HAND_WRITTEN, "backup", { time: undefined });
-    expect(JSON.parse(first).backup).toEqual({ syncDir: "D:\\旧的\\ergo-backup", schedule: "internal", future: [1, 2, 3] });
+    expect(JSON.parse(first).backup).toEqual({ syncDir: OLD_SYNC, schedule: "internal", future: [1, 2, 3] });
     const middle = editJsonSection(HAND_WRITTEN, "backup", { syncDir: undefined });
     expect(JSON.parse(middle).backup).toEqual({ time: "04:10", schedule: "internal", future: [1, 2, 3] });
     const last = editJsonSection(HAND_WRITTEN, "backup", { future: undefined });
-    expect(JSON.parse(last).backup).toEqual({ time: "04:10", syncDir: "D:\\旧的\\ergo-backup", schedule: "internal" });
+    expect(JSON.parse(last).backup).toEqual({ time: "04:10", syncDir: OLD_SYNC, schedule: "internal" });
     // 别的键的写法一个字节不变
     expect(middle).toContain('"future": [1,  2,   3]');
   });
@@ -89,7 +93,7 @@ describe("写进配置文件（writeBackupConfig）", () => {
     const next = writeBackupConfig(configFile, dataDir, { syncDir: target });
     expect(next).toEqual({ time: "04:10", schedule: "internal", syncDir: target });
     const written = fs.readFileSync(configFile, "utf8");
-    expect(written).toBe(HAND_WRITTEN.replace('"syncDir": "D:\\\\旧的\\\\ergo-backup"', `"syncDir": ${JSON.stringify(target)}`));
+    expect(written).toBe(HAND_WRITTEN.replace(OLD_SYNC_LINE, `"syncDir": ${JSON.stringify(target)}`));
   });
 
   it("清掉：backup.syncDir 这一项去掉，backup 节以外按字节不变，节里别的键照旧", () => {

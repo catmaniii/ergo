@@ -26,7 +26,8 @@ describe("按装法写命令", () => {
     expect(commandsOf(view)).toEqual(["ergo stop", "ergo restore --list", "ergo restore 2026-10-15", "ergo start"]);
   });
 
-  it("自己 git clone 的：经代码目录里的服务管家停、起，用同一份 Node 跑 restore.ts；定时在代码目录里 npm run backup -- --scheduled；路径都带引号能直接贴进 PowerShell", () => {
+  // 写的是贴进 PowerShell 的命令（Windows 路径、& 调用）
+  it.runIf(process.platform === "win32")("自己 git clone 的：经代码目录里的服务管家停、起，用同一份 Node 跑 restore.ts；定时在代码目录里 npm run backup -- --scheduled；路径都带引号能直接贴进 PowerShell", () => {
     const view = backupCommands({ layout: DEV, dataDir: "C:\\Users\\me\\.ergo", customDataDir: false, date: "2026-10-15", hasSync: true });
     expect(view.install).toBe("source");
     expect(view.scheduled).toBe("cd 'D:\\apps\\ergo'; npm run backup -- --scheduled");

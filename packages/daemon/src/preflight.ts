@@ -1,5 +1,5 @@
 // 起动前的两项检查（给第一次装二狗的人）：在装组合根之前做，不对就一句话说清、不启动，不是一堆报错。
-// - 只支持 Windows（Job 对象、目录联接、Windows 沙箱、LSM 都只在 Windows 上）：别的系统上一句话说明不支持；
+// - 支持 Windows 和 Linux（Linux 上进程组换成 cgroup，见 process/job-object.ts）：别的系统上一句话说明不支持；
 // - Node 版本（ADR-0031：大版本跟着 pi 走，最低要求写在 packages/daemon/package.json 的 engines）：比最低要求旧的不启动、说该装哪个；
 //   比测过的大版本新的照常启动、记一句提醒（pi 联网那一层没在那一版上测过）。
 // 比 22.18 还旧的 Node 读不了 .ts 入口（没有类型剥离），走不到这里——那种情况靠安装时的检查和 npm 的 engines 提示。
@@ -28,11 +28,11 @@ function compare(a: readonly number[], b: readonly number[]): number {
 
 const PLATFORM_NAMES: Readonly<Record<string, string>> = { darwin: "macOS", linux: "Linux", freebsd: "FreeBSD", openbsd: "OpenBSD", sunos: "SunOS", aix: "AIX" };
 
-/** 不是 Windows 时的那一句；是 Windows 是 undefined */
+/** 不是 Windows、Linux 时的那一句；支持的系统是 undefined */
 export function platformProblem(platform: string): string | undefined {
-  if (platform === "win32") return undefined;
+  if (platform === "win32" || platform === "linux") return undefined;
   const name = PLATFORM_NAMES[platform] ?? platform;
-  return `二狗现在只支持 Windows（10 / 11），这台电脑是 ${name}，不启动（ergo only runs on Windows for now）。`;
+  return `二狗现在只支持 Windows（10 / 11）和 Linux，这台电脑是 ${name}，不启动（ergo only runs on Windows and Linux for now）。`;
 }
 
 export interface NodeVersionCheck {

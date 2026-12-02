@@ -10,7 +10,7 @@
 // GitHub 命令行，二狗不另外注入凭据），联网开关关着时另加一组无效代理（OFFLINE_SHELL_ENV）；每次调用一个 Job 对象（runner.ts）。
 import type { HostTool } from "../agent-manager/host-tools.ts";
 import { buildChildEnv, OFFLINE_SHELL_ENV, SCRIPT_UTF8_ENV } from "../process/child-env.ts";
-import { createJobObject, type JobObject } from "../process/job-object.ts";
+import { newJobObject, type JobObject } from "../process/job-object.ts";
 import { findGitBash } from "./git-bash.ts";
 import { runShell, type ShellRunResult } from "./runner.ts";
 import { typedShellTools } from "./tools.ts";
@@ -66,7 +66,7 @@ const SHELL_ENV: Readonly<Record<string, string>> = Object.freeze({
 });
 
 export function createTypedShell(options: TypedShellOptions): TypedShell {
-  const newJob = options.newJob ?? (() => (process.platform === "win32" ? createJobObject() : undefined));
+  const newJob = options.newJob ?? newJobObject;
   let bash: string | undefined;
   /** 在 Git Bash 里跑一段脚本：环境照联网开关，每次一个 Job 对象 */
   const run = (input: { cwd: string; script: string; args?: readonly string[]; network: boolean; timeoutMs: number; signal?: AbortSignal | undefined }): Promise<ShellRunResult> => {

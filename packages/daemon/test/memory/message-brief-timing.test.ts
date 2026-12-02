@@ -251,7 +251,8 @@ describe("记忆简报：各步耗时（日志一行、体检的统计）", () =
     expect(briefs.stats().counts).toMatchObject({ asked: 1, timeout: 1 });
     await sleep(250);
     const late = logs.find((l) => l.includes("超时的那一份后来算完了"));
-    expect(late).toMatch(/一共 \d+ 毫秒；各步：检索 30、三条路找结论 120/);
+    // 慢机器上（树莓派满载）第一条的"往回认带过的"也会记成一步、排在最前面
+    expect(late).toMatch(/一共 \d+ 毫秒；各步：(?:往回认带过的 \d+、)?检索 30、三条路找结论 120/);
     const [run] = briefs.stats().recent;
     expect(run!.outcome).toBe("timeout");
     expect(run!.lateMs).toBeGreaterThanOrEqual(150);

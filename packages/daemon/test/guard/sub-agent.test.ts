@@ -4,6 +4,7 @@
 //   负责人推进任务的工具（宣布阶段完成、提议并行……）子 agent 不给；
 // - 写项目档案一律拒绝（不问），写工作目录（含自己的 worktree）照常判定，写受保护区域一律永不，读密钥区照常拒绝；
 // - 按负责人所属任务的计划、子 agent 所在的阶段和授权项判定：别的阶段的授权项用不到（拉回）。
+import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { GRANT_OTHER_STAGE, type Grant, type GuardAgent, judgementExecutes, judgeToolCall, type ToolCall } from "../../src/guard/index.ts";
 import type { MaintainerAssembly } from "../../src/agent-host/assembly.ts";
@@ -45,8 +46,8 @@ describe("子 agent 的工具包是负责人的子集", () => {
     const sub = subAgentAssembly(m, { agentId: "sa-1", cwd: WORKTREE, hostTools: ["git_commit"] });
     expect(sub.piTools).toEqual(m.piTools);
     expect(sub.toolkit).toEqual({ bash: true, network: true });
-    // 开了 bash 的有自己的临时目录（它工作目录里的 .ergo-tmp），守卫按同样的 TMPDIR、TEMP、TMP 展开
-    const temp = `${WORKTREE}\\.ergo-tmp`;
+    // 开了 bash 的有自己的临时目录（它工作目录里的 .ergo-tmp，按本机的写法拼），守卫按同样的 TMPDIR、TEMP、TMP 展开
+    const temp = path.join(WORKTREE, ".ergo-tmp");
     expect(sub.tempDir).toBe(temp);
     expect(sub.guardAgent).toEqual({
       kind: "sub_agent",

@@ -10,7 +10,7 @@
 //
 // 规范化是幂等的：效果日志里存的就是规范化之后的参数（"未知"存成 `{"$unknown": 原值}`），读回来再规范化一遍不变。
 // @i18n-ignore-file data：规则引擎里的值（"未知"值的原话；默认远端、当前分支是对外对象的身份，比对用），不翻
-import { agentScope, comparable, isWindowsAbsolutePath, isWithin, isWithinAny, resolveAgentPath, type ShellEnv } from "./paths.ts";
+import { agentScope, comparable, isAbsoluteGuardPath, isWithin, isWithinAny, resolveAgentPath, type ShellEnv } from "./paths.ts";
 import { MISSING, Unknown, canonical, isUnknown } from "./planguard/expr.ts";
 import { normalizeValue } from "./planguard/spec.ts";
 import { isSecretFile } from "./secret-files.ts";
@@ -61,8 +61,8 @@ export function normalizeArgs(
 }
 
 /**
- * 一次调用里的路径参数：参数名和规范化后的路径（默认取工作目录的也算）。只要盘符或 UNC 开头的绝对路径
- * （/dev/null 这类伪设备、没法确定的不算）。调用方按它现取文件事实（guard-runtime/facts.ts）、标出真实路径在项目之外的步骤
+ * 一次调用里的路径参数：参数名和规范化后的路径（默认取工作目录的也算）。只要绝对路径（Windows 上盘符或 UNC 开头的，
+ * Linux 上 / 开头的；/dev/null 这类伪设备、没法确定的不算）。调用方按它现取文件事实（guard-runtime/facts.ts）、标出真实路径在项目之外的步骤
  */
 export function absolutePathArgs(call: Pick<JudgedCall, "tool" | "args">, tools: ToolRegistry, env: ShellEnv): Array<{ arg: string; path: string }> {
   const descriptor = findTool(tools, call.tool);
@@ -72,7 +72,7 @@ export function absolutePathArgs(call: Pick<JudgedCall, "tool" | "args">, tools:
   for (const [arg, rule] of Object.entries(descriptor.args)) {
     if (rule.kind !== "path") continue;
     const value = normalized[arg];
-    for (const p of Array.isArray(value) ? value : [value]) if (typeof p === "string" && isWindowsAbsolutePath(p)) out.push({ arg, path: p });
+    for (const p of Array.isArray(value) ? value : [value]) if (typeof p === "string" && isAbsoluteGuardPath(p)) out.push({ arg, path: p });
   }
   return out;
 }

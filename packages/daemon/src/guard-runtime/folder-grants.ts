@@ -4,10 +4,9 @@
 //   bash 拆出来的只记守卫看得到的路径参数，不是程序实际读写了哪些文件（viaShell，设置页上如实写）。设置 · 目录授权里看最近的；
 // - 审批卡上的"以后都允许"：对话里因为越出项目目录要问的一次调用，登记一个目录就会整个放开的（照这次要的操作、在这个 agent 的
 //   表里加上它再判一遍，判出来会执行才算），审批卡上带着它；用户点了由审批卡登记（approvals/approvals.ts）。
-import { win32 } from "node:path";
 import { type ApprovalFolderGrant, FOLDER_GRANT_MODES, type FolderGrantMode } from "@ergo/protocol";
 import type { EventStore, NewEvent } from "../events/event-store.ts";
-import { comparable, type GuardInput, type GuardJudgement, isWithin, judgementExecutes, judgeToolCall } from "../guard/index.ts";
+import { comparable, guardPath, type GuardInput, type GuardJudgement, isWithin, judgementExecutes, judgeToolCall } from "../guard/index.ts";
 import { GUARD_CHANNEL } from "./events.ts";
 
 /** 一处使用记录的事件类型 */
@@ -82,7 +81,7 @@ export function folderGrantSuggestion(input: GuardInput, judgement: GuardJudgeme
   if (asking.length === 0 || asking.some((f) => f.kind !== "category" || f.id !== "outside_project" || f.keepAsking === true)) return undefined;
   const candidates = judgement.folderGrantCandidates ?? [];
   if (candidates.length === 0) return undefined;
-  const dirs = candidates.map((c) => (c.isDirectory ? c.realPath : win32.dirname(c.realPath)));
+  const dirs = candidates.map((c) => (c.isDirectory ? c.realPath : guardPath().dirname(c.realPath)));
   const dir = dirs.toSorted((a, b) => comparable(a).length - comparable(b).length)[0]!;
   if (!dirs.every((d) => isWithin(d, dir)) || !exists(dir)) return undefined;
   const modes = FOLDER_GRANT_MODES.filter((m) => candidates.some((c) => c.mode === m));

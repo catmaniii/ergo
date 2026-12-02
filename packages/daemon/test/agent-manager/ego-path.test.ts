@@ -17,18 +17,20 @@ import { piRuntime } from "../../src/runtime/index.ts";
 import { makeTempDir } from "../helpers/temp-dir.ts";
 
 const ECHO_ENTRY = fileURLToPath(new URL("../fixtures/echo-assembly-child.ts", import.meta.url));
-const EGO_DIR = "C:\\Users\\u\\.ergo\\cache\\ego-browser";
+// 按这台机器的路径写法（PATH 用 path.delimiter 切，Linux 上是冒号，Windows 盘符会被切开）
+const EGO_DIR = process.platform === "win32" ? "C:\\Users\\u\\.ergo\\cache\\ego-browser" : "/home/u/.ergo/cache/ego-browser";
 const EGO = { dir: EGO_DIR, env: { ERGO_EGO_SHIM_NODE: "C:\\node\\node.exe", ERGO_EGO_SHIM_ENTRY: "C:\\ergo\\ego-browser-shim-main.ts" } };
 const pathOf = (env: Record<string, string | undefined>) => env[Object.keys(env).find((k) => k.toUpperCase() === "PATH")!]!;
 const agentBrowserKeys = (env: Record<string, unknown>) => Object.keys(env).filter((k) => k.toUpperCase().startsWith("AGENT_BROWSER_"));
 const shimKeys = (env: Record<string, unknown>) => Object.keys(env).filter((k) => k.startsWith("ERGO_EGO_"));
 
 describe("PATH 前面加 ego 浏览器的目录", () => {
-  it("加在最前面；变量名照原样的大小写；已经在里面的挪到前面、不重复；原来的不改", () => {
-    const env = { Path: `C:\\Windows;${EGO_DIR.toUpperCase()};C:\\Git`, X: "1" };
+  it("加在最前面；变量名照原样的大小写；已经在里面的挪到前面、不重复（Windows 上不分大小写）；原来的不改", () => {
+    const inPath = process.platform === "win32" ? EGO_DIR.toUpperCase() : EGO_DIR;
+    const env = { Path: `C:\\Windows;${inPath};C:\\Git`, X: "1" };
     const out = prependPath(env, EGO_DIR, ";");
     expect(out).toEqual({ Path: `${EGO_DIR};C:\\Windows;C:\\Git`, X: "1" });
-    expect(env.Path).toBe(`C:\\Windows;${EGO_DIR.toUpperCase()};C:\\Git`);
+    expect(env.Path).toBe(`C:\\Windows;${inPath};C:\\Git`);
     expect(prependPath({}, EGO_DIR, ";")).toEqual({ PATH: EGO_DIR });
   });
 

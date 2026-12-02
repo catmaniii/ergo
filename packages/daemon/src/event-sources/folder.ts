@@ -76,6 +76,9 @@ interface Change {
 /** 本机盘上的路径（D:\…）；UNC（\\server\share）、\\?\、\\.\ 这类网络位置、设备路径不是 */
 const LOCAL_DRIVE = /^[a-z]:[\\/]/i;
 
+/** 本机的路径：Windows 上是本机盘上的；Linux 上 / 开头的都算（挂上来的网络盘认不出，和本机盘一样监视） */
+const isLocalPath = (p: string) => (process.platform === "win32" ? LOCAL_DRIVE.test(p) : p.startsWith("/") && !p.startsWith("//"));
+
 /** 底子里的相对路径用 / 隔开（存盘、比对都用它），给人和 agent 看的换回本机的写法 */
 const toKey = (rel: string) => rel.split(path.sep).join("/");
 const toNative = (key: string) => key.split("/").join(path.sep);
@@ -170,7 +173,7 @@ function lineageOf(dir: string): Set<string> {
  * 含子文件夹时里面有的，倒过来说最大的那一块
  */
 function forbiddenProblem(areas: readonly ForbiddenArea[], real: string, recursive: boolean, written: string): string | undefined {
-  if (!LOCAL_DRIVE.test(real)) return folderRefusal.notLocal(written);
+  if (!isLocalPath(real)) return folderRefusal.notLocal(written);
   const ups = lineageOf(real);
   const inside = areas.find((a) => {
     const id = identityOf(a.dir);
@@ -202,7 +205,7 @@ export function createFolderSource(options: FolderSourceOptions): EventSourceImp
     const written = filterValue(trigger, "path");
     if (typeof written !== "string") return [];
     if (!path.isAbsolute(written)) return [folderRefusal.notAbsolute(written)];
-    if (!LOCAL_DRIVE.test(written)) return [folderRefusal.notLocal(written)];
+    if (!isLocalPath(written)) return [folderRefusal.notLocal(written)];
     const st = statOf(written);
     if (!st) return [folderRefusal.missing(written)];
     if (!st.isDirectory()) return [folderRefusal.notDirectory(written)];

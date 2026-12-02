@@ -180,7 +180,7 @@ describe("发卡前先查", () => {
     const s = setup();
     const first = await s.ask("secretary", { path: s.notes, modes: ["read"], why: "整理" });
     expect(first.cardIds).toHaveLength(1);
-    const again = await s.ask("secretary", { path: `${s.notes}\\`, modes: ["write"], why: "再要写" });
+    const again = await s.ask("secretary", { path: `${s.notes}${path.sep}`, modes: ["write"], why: "再要写" });
     expect(again.isError).toBeFalsy();
     expect(again.text).toContain("在等用户确认");
     expect(again.cardIds).toBeUndefined();
@@ -196,7 +196,8 @@ describe("申请卡", () => {
     const s = setup();
     s.grants.add({ agentId: "tm-1", path: s.notes, modes: ["read"], addedBy: "user" });
     s.authorized.push(s.root);
-    const result = await s.ask("tm-1", { path: s.notes.toUpperCase(), modes: ["delete", "write"], days: 3, why: " 按书归档 " });
+    // Windows 上换个大小写也是同一个目录；Linux 上分大小写，用原样的
+    const result = await s.ask("tm-1", { path: process.platform === "win32" ? s.notes.toUpperCase() : s.notes, modes: ["delete", "write"], days: 3, why: " 按书归档 " });
     expect(result.isError).toBeFalsy();
     expect(result.text).toContain("已发给用户，等确认");
     const [card] = s.latest();

@@ -13,15 +13,19 @@ const MAX_EXPANDED = 1000;
  * （和项目目录比包含关系时，它是任何一个展开结果的上级，宁可多算）。名字里本来就有 [ ] 的现有文件照原样
  */
 export function expandWildcards(p: string): string[] {
-  const { root } = path.win32.parse(p);
-  const segments = p.slice(root.length).split(/[\\/]+/).filter((s) => s !== "");
+  const { root } = path.parse(p);
+  // Linux 上反斜杠是文件名里的字符，只按 / 分段
+  const segments = p
+    .slice(root.length)
+    .split(process.platform === "win32" ? /[\\/]+/ : /\/+/)
+    .filter((s) => s !== "");
   const first = segments.findIndex((s) => WILDCARD.test(s));
   if (first < 0 || fs.existsSync(p)) return [p];
-  const prefix = path.win32.join(root, ...segments.slice(0, first));
+  const prefix = path.join(root, ...segments.slice(0, first));
   let current = [prefix];
   for (const segment of segments.slice(first)) {
     if (!WILDCARD.test(segment)) {
-      current = current.map((dir) => path.win32.join(dir, segment));
+      current = current.map((dir) => path.join(dir, segment));
       continue;
     }
     if (segment.includes("**")) return [prefix];
@@ -33,7 +37,7 @@ export function expandWildcards(p: string): string[] {
         return fs
           .readdirSync(dir)
           .filter((name) => pattern.test(name))
-          .map((name) => path.win32.join(dir, name));
+          .map((name) => path.join(dir, name));
       } catch {
         return [];
       }
@@ -45,7 +49,7 @@ export function expandWildcards(p: string): string[] {
   return existing.length > 0 ? existing : [prefix];
 }
 
-/** 一段带通配符的名字换成正则：* 任意几个字符，? 一个字符，[...] 其中一个（[!...]、[^...] 不是其中的）；不分大小写（Windows）。拼不成正则的回 undefined */
+/** 一段带通配符的名字换成正则：* 任意几个字符，? 一个字符，[...] 其中一个（[!...]、[^...] 不是其中的）；Windows 上不分大小写。拼不成正则的回 undefined */
 function wildcardPattern(segment: string): RegExp | undefined {
   let source = "";
   for (let i = 0; i < segment.length; i++) {
@@ -61,7 +65,7 @@ function wildcardPattern(segment: string): RegExp | undefined {
     } else source += c.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   }
   try {
-    return new RegExp(`^${source}$`, "i");
+    return new RegExp(`^${source}$`, process.platform === "win32" ? "i" : "");
   } catch {
     return undefined;
   }

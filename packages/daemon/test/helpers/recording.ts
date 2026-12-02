@@ -61,13 +61,15 @@ function escapeRegExp(text: string): string {
 }
 
 /** 本机路径的几种写法（临时目录在用户主目录里面，排在前面） → 占位符 */
-export function localPathPatterns(): Array<{ pattern: RegExp; placeholder: string }> {
+export function localPathPatterns(): Array<{ pattern: RegExp; placeholder: string; form: string }> {
   // 临时目录常是用户主目录的 8.3 短名写法（C:/Users/ABCDEF~1/AppData/Local/Temp）：从它推出主目录的短名写法
   const shortHome = /^(.*)[\\/]AppData[\\/]Local[\\/]Temp$/i.exec(os.tmpdir())?.[1];
   const homes = [...pathForms(os.homedir()), ...(shortHome === undefined ? [] : pathForms(shortHome))].toSorted((a, b) => b.length - a.length);
+  // 只认在一个路径开头的（前面不是路径里的字符）：Linux 的临时目录就是 /tmp，不然别的路径中间的 /tmp（数据目录里的 tmp）也被认成它
+  const at = (p: string) => new RegExp(`(?<![\\w.~\\\\/-])${escapeRegExp(p)}`, "gi");
   return [
-    ...pathForms(os.tmpdir()).map((p) => ({ pattern: new RegExp(escapeRegExp(p), "gi"), placeholder: "<临时目录>" })),
-    ...homes.map((p) => ({ pattern: new RegExp(escapeRegExp(p), "gi"), placeholder: "<用户主目录>" })),
+    ...pathForms(os.tmpdir()).map((p) => ({ pattern: at(p), placeholder: "<临时目录>", form: p })),
+    ...homes.map((p) => ({ pattern: at(p), placeholder: "<用户主目录>", form: p })),
   ];
 }
 
@@ -79,8 +81,7 @@ const CUT_MARK = "…";
  * 路径的任何一段开头（至少盘符加分隔符）紧跟着省略号的，也换成占位符——和先换路径再截短的结果一样，
  * 不依赖临时目录在用户主目录下面（那样的话主目录那一段才碰巧换掉）
  */
-function cutPathPattern({ pattern, placeholder }: { pattern: RegExp; placeholder: string }): { pattern: RegExp; placeholder: string } {
-  const form = pattern.source.replace(/\\(.)/g, "$1");
+function cutPathPattern({ form, placeholder }: { form: string; placeholder: string }): { pattern: RegExp; placeholder: string } {
   const prefixes: string[] = [];
   for (let length = form.length - 1; length >= 3; length--) prefixes.push(escapeRegExp(form.slice(0, length)));
   return { pattern: new RegExp(`(?:${prefixes.join("|")})${CUT_MARK}`, "gi"), placeholder: `${placeholder}${CUT_MARK}` };

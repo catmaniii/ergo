@@ -230,6 +230,8 @@ describe("老配置", () => {
         oldConfig(ME, PASSWORD_ME)(layout);
         file = path.join(layout.dataSourceSecrets, `${SOURCE}.json`);
         fs.chmodSync(file, 0o444);
+        // Linux 上写文件是先写临时文件再改名，改名只看目录：目录也只读才写不了（Windows 上只读文件就挡得住）
+        if (process.platform !== "win32") fs.chmodSync(layout.dataSourceSecrets, 0o555);
       },
     });
     // 转不成：老键原样
@@ -243,6 +245,7 @@ describe("老配置", () => {
     expect((await call(k, GMAIL_SEARCH_TOOL, { keyword: "查得到" })).text).toContain("一共 1 封");
     const dir = k.dir;
     await k.close();
+    if (process.platform !== "win32") fs.chmodSync(path.dirname(file), 0o755);
     fs.chmodSync(file, 0o644);
     const again = await startKernel(imap, { dataDir: dir });
     expect(secretValues(again)).toMatchObject({ accounts: ID_ME, "backup.pre-344.password": PASSWORD_ME });

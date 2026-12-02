@@ -10,7 +10,7 @@ import { createJobObject, type JobObject } from "../../src/process/job-object.ts
 import { createProcessRecognizer, type Recognizer, RecognizerUnavailable } from "../../src/voice/index.ts";
 import { type ProcessRecognizerOptions, recognizeTimeoutMs } from "../../src/voice/recognizer.ts";
 import { compileStripRules } from "../../src/voice/transcript-filter.ts";
-import { isProcessAlive, waitUntil } from "../helpers/process.ts";
+import { hasJobObjects, isProcessAlive, waitUntil } from "../helpers/process.ts";
 import { makeTempDir } from "../helpers/temp-dir.ts";
 import { type FakeAsr, fakeRecognizerCommand, fakeRecording, recognizerLog, setFakeLoad } from "../helpers/voice.ts";
 
@@ -267,7 +267,7 @@ describe("识别进程", () => {
   });
 });
 
-describe.runIf(process.platform === "win32")("识别进程的 Job 对象", () => {
+describe.runIf(hasJobObjects)("识别进程的 Job 对象", () => {
   it("识别进程放进它自己的 Job 对象；闲置退出、close 时 Job 关掉", async () => {
     const jobs: JobObject[] = [];
     const { recognizer, log, recording } = setup({

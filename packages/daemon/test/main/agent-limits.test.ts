@@ -14,7 +14,7 @@ import type { FauxStep } from "../../src/runtime/index.ts";
 import { spawnTestAgent, startTestDaemon, fauxModel } from "../helpers/daemon.ts";
 import { TestFrontend } from "../helpers/frontend.ts";
 import { submitPlanStep } from "../helpers/plans.ts";
-import { isProcessAlive, waitUntil } from "../helpers/process.ts";
+import { hasJobObjects, isProcessAlive, waitUntil } from "../helpers/process.ts";
 import { makeTempDir } from "../helpers/temp-dir.ts";
 
 const { secretary: SECRETARY, cards: CARDS, board: BOARD, activity: ACTIVITY } = CHANNELS;
@@ -129,7 +129,7 @@ describe("超时", () => {
   }, 30_000);
 });
 
-describe.runIf(process.platform === "win32")("孤儿进程回收", () => {
+describe.runIf(hasJobObjects)("孤儿进程回收", () => {
   it("bash 起的进程在父进程退出后成了孤儿：按周期被回收；agent 子进程本身不动", async () => {
     const { daemon } = await startTestDaemon({ config: { agents: { orphanSweepSeconds: 0.3 } } });
     const pidDir = makeTempDir("ergo-orphan-");

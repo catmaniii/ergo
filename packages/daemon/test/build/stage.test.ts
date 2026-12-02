@@ -89,7 +89,8 @@ describe("网页产物里有演示数据", () => {
 });
 
 describe("版本目录里有什么", () => {
-  it("版本信息、Node 和它的许可证、启动器（批处理是 CRLF）", () => {
+  // 版本目录是 Windows 的发布包：node.exe 和它的许可证、批处理启动器
+  it.runIf(process.platform === "win32")("版本信息、Node 和它的许可证、启动器（批处理是 CRLF）", () => {
     expect(JSON.parse(fs.readFileSync(path.join(out, "ergo.json"), "utf8"))).toMatchObject({ format: 1, version: "9.9.9", kind: "release", node: process.versions.node, commit: "abc123" });
     expect(fs.statSync(path.join(out, "node", "node.exe")).size).toBe(fs.statSync(process.execPath).size);
     expect(fs.readFileSync(path.join(out, "node", "LICENSE"), "utf8")).toMatch(/Node\.js/);
@@ -142,7 +143,7 @@ describe("版本目录里有什么", () => {
     expect(fs.lstatSync(path.join(app, "node_modules")).isSymbolicLink()).toBe(true);
   });
 
-  it("许可证清单：Node、随包的第三方（sharp 的 libvips、onnxruntime、pi）、打进网页的（react、字体 OFL）", () => {
+  it.runIf(process.platform === "win32")("许可证清单：Node、随包的第三方（sharp 的 libvips、onnxruntime、pi）、打进网页的（react、字体 OFL）", () => {
     const notices = fs.readFileSync(path.join(out, "THIRD_PARTY_NOTICES.txt"), "utf8");
     const list = JSON.parse(fs.readFileSync(path.join(out, "third-party-licenses.json"), "utf8")) as Array<{ name: string; license: string; where: string }>;
     const find = (name: string) => list.find((i) => i.name === name);
@@ -252,7 +253,8 @@ describe("版本目录里的 ergo notify", () => {
     expect(r.stderr).toContain("二狗不替你存");
   }, 60_000);
 
-  it("报上了 0、二狗拒了 1；启动器 ergo.cmd 把退出码转出来", async () => {
+  // 启动器是 ergo.cmd，要 cmd.exe
+  it.runIf(process.platform === "win32")("报上了 0、二狗拒了 1；启动器 ergo.cmd 把退出码转出来", async () => {
     const seen: unknown[] = [];
     const api = http.createServer((req, res) => {
       const chunks: Buffer[] = [];

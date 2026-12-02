@@ -1,6 +1,13 @@
 // 进程相关的测试辅助：判断进程是否还活着、等条件成立、兜底强杀。
 import { type ChildProcess, spawnSync } from "node:child_process";
+import { jobObjectProblem } from "../../src/process/job-object.ts";
 import { hasGitBash, NO_GIT_BASH } from "./git-bash.ts";
+
+/**
+ * 这台机器上建得了 Job（Windows；Linux 上要测试进程自己的 cgroup 可写，比如 `systemd-run --user -p Delegate=yes --scope npm test`）。
+ * 靠 Job 整组清理的用例用它 runIf
+ */
+export const hasJobObjects = jobObjectProblem() === undefined;
 
 /** pid 对应的进程是否还活着（Windows 上已结束、只剩句柄的进程算不活着） */
 export function isProcessAlive(pid: number): boolean {

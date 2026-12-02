@@ -23,7 +23,7 @@ const call = (name: string, args: Record<string, unknown>): FauxStep => ({ kind:
 /** PATH 上排在最前面的一个假的 agent-browser：只把参数打出来，不起浏览器（万一放行了也不会真开） */
 function fakeBrowserDir(): string {
   const bin = makeTempDir("ergo-fake-browser-");
-  fs.writeFileSync(path.join(bin, "agent-browser"), "#!/bin/sh\necho \"fake-agent-browser $*\"\n");
+  fs.writeFileSync(path.join(bin, "agent-browser"), "#!/bin/sh\necho \"fake-agent-browser $*\"\n", { mode: 0o755 });
   return bin;
 }
 
